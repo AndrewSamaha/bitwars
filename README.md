@@ -21,12 +21,11 @@ Open [http://localhost:8001/redis-stack/browser](http://localhost:8001/redis-sta
 
 ### Battle sandbox (development only)
 
-Set a dedicated `BATTLE_DEV_KEY` in the root `.env` (generate one with
-`openssl rand -hex 32`; do not reuse the player auth secret). Visit
-**Content → Unlock Battle** on the exact `BATTLE_ORIGIN`, which defaults to
-`http://localhost:$PORT` (`3000` if `PORT` is unset). The key unlocks a 12-hour
-HTTP-only developer session; a player login does not grant access. The page and
-API are disabled in production. Keep development bound to a trusted machine.
+Open **Content → Battle** in development; no key or player login is required.
+Use the exact `BATTLE_ORIGIN`, which defaults to `http://localhost:$PORT`
+(`3000` if `PORT` is unset). The page and API are disabled in production.
+Anyone who can reach the dev server can use the sandbox, so keep it on a
+trusted machine.
 
 `pnpm dev` supervises `@bitwars/battle-runner` alongside the web app. To run the
 editor and runner **without** the live engine or Redis:

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import ContentReloadPanel from "./ContentReloadPanel";
-import { useBattleAccess } from "../battle/BattleNavigation";
+import { useBattleEnabled } from "../battle/BattleNavigation";
 
 const tabs = [
   ["entities", "Entities"],
@@ -13,8 +13,7 @@ const tabs = [
   ["balance", "Balance"],
 ];
 export default function ContentNavigation({ active, confirmLeave }: { active: string; confirmLeave?: () => boolean }) {
-  const access = useBattleAccess();
-  const links = access === "hidden" ? tabs : [...tabs, ["battle", access === "locked" ? "Unlock Battle" : "Battle"]];
+  const links = useBattleEnabled() ? [...tabs, ["battle", "Battle"]] : tabs;
   return (
     <>
     <nav

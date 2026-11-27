@@ -10,7 +10,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 ## [Unreleased]
 
 ### Added
-- Added the developer-only Battle Sandbox at `/content/battle`: deploy and tune opposing units, save browser-local setups against pinned authored revisions, and replay deterministic production combat from an isolated Rust runner. Sandbox edits and runs do not publish or touch live game state.
+- Added the development-only Battle Sandbox at `/content/battle`: deploy and tune opposing units, save browser-local setups against pinned authored revisions, and replay deterministic production combat from an isolated Rust runner. Sandbox edits and runs do not publish or touch live game state.
 - Military factories can build a kinetic fighter armed only with a projectile weapon. Shots fly in a straight line, hit the first hostile hull along both objects' movement paths, and expire at their own travel limit. Shots grant no vision; unseen kinetic kills and shot terminations are not reported as removals.
 - Kinetic attacks accept `combat.attacks[].projectile.error_radians`, a non-negative maximum aim deviation sampled uniformly per shot. The sample derives from tick, attacker, target, and weapon ID, so spread replays identically after checkpoint restore without persisting RNG state. Defaults to 0; the kinetic fighter authors 0.005 rad.
 - Self-destruct in the entity details panel now requires a four-word randomized NATO confirmation sequence. Wrong letters, Escape, clicking away, or changing selection cancel the sequence before any order is sent.
@@ -32,6 +32,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 - Documentation index and links surfaced in `README.md` (see `docs/`).
 
 ### Changed
+- Battle opens directly in development without a key or unlock prompt. An automatic browser session still scopes run and replay access.
 - Pinned Rust to 1.100.0 locally and in schema-check CI, and upgraded the engine's Redis client from 0.25.4 to 1.8.2; migrated response parsing and preserved blocking stream reads across the new client timeouts.
 - Bumped the engine and web intent protocol major from 22 to 23; deploy them together to avoid protocol mismatch rejections.
 - Indexed shareable depot storage by owner and resource once per operating tick, avoiding repeated full-world scans while preserving live inventory debits and existing depot eligibility rules.
@@ -42,7 +43,6 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 - Set maximum energy storage to 200 for all three defense pylon types.
 
 ### Fixed
-- The battle developer-unlock form now uses an explicit POST with an unnamed, hydration-gated password field, so native or pre-hydration submission cannot place `BATTLE_DEV_KEY` in the URL, browser history, or access logs.
 - The shared engine `load_env` now loads `services/rts-engine/.env` before the cwd-relative and root `.env`, and the battle runner pins its working directory to the engine package. A service-local `GAME_TPS`/friction override takes the same precedence for live and sandbox outcomes regardless of launch directory.
 - Battle replay frames now record pursuit-snap and wall-clamped hull motion as `[id, start, stop, fraction]`; playback moves to the stop at that fraction and holds it, keeping nonlethal contact markers aligned with the authoritative stationary hull after a wall stop. Playback also clamps the cursor to the available frame range, fixing a runtime crash when the first animation frame preceded the effect start.
 - The battle replay's decorative launch flash now honors `prefers-reduced-motion: reduce` while shot positions, contact/expiry/casualty markers, and the event log remain.
