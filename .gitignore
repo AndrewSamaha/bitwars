@@ -63,6 +63,7 @@ yarn-error.log*
 
 # vercel
 .vercel
+/.vercel_api_key
 
 # typescript
 *.tsbuildinfo
