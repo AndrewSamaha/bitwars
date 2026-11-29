@@ -286,10 +286,6 @@ fn listen(workspace: &Path) -> Result<(PrivateSocket, UnixListener)> {
 /// Run from the engine package directory, like the live engine dev task.
 /// The private socket is worktree-scoped.
 pub async fn run() -> Result<()> {
-    if !std::env::var("BATTLE_DEV_KEY").is_ok_and(|key| key.len() >= 32) {
-        eprintln!("Battle runner disabled: set BATTLE_DEV_KEY (at least 32 bytes).");
-        return Ok(());
-    }
     let workspace = std::env::current_dir()?.join("../..").canonicalize()?;
     let root = workspace.join("packages/content/.battle-revisions");
     ensure!(root.parent().unwrap().join("entities.yaml").is_file(), "Start the battle runner from services/rts-engine.");

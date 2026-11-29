@@ -1,0 +1,11 @@
+{
+    auto_https disable_redirects
+}
+
+bitwars-lan.ioi.quest {
+    bind 192.168.1.11
+    tls {
+        dns vercel {env.VERCEL_API_TOKEN}
+    }
+    reverse_proxy 127.0.0.1:3001
+}

@@ -1,0 +1,19 @@
+services:
+  caddy:
+    build: ./caddy
+    network_mode: host
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.vercel_api_key:/run/secrets/vercel_api_key:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export VERCEL_API_TOKEN="$$(cat /run/secrets/vercel_api_key)"
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

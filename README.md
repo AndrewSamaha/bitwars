@@ -19,14 +19,39 @@ pnpm -C apps/web run db:init
 
 Open [http://localhost:8001/redis-stack/browser](http://localhost:8001/redis-stack/browser) with your browser to connect to Redis Stack.
 
+### LAN HTTPS (development)
+
+The optional `compose.lan.yml` runs Caddy on the Linux host with a public
+certificate for `bitwars-lan.ioi.quest`. It proxies to the local Next.js dev
+server on port 3001. The Caddy image includes the Vercel DNS module; certificate
+issuance and renewal use DNS-01, so no internet-facing port forwarding is needed.
+
+1. Make LAN DNS resolve `bitwars-lan.ioi.quest` to `192.168.1.11` on every client.
+   Vercel's wildcard DNS alone does not route LAN clients to this machine.
+2. Put a Vercel API token with access to the DNS-owning account/team in the
+   root `.vercel_api_key`, then run `chmod 600 .vercel_api_key`. This file is
+   gitignored and mounted read-only; never put the token in the Caddyfile.
+3. Keep `PORT=3001` in the root `.env`. To use the Battle sandbox, set
+   `BATTLE_ORIGIN=https://bitwars-lan.ioi.quest` there as well.
+4. Start Redis with `docker compose up -d`, run `pnpm dev`, then start Caddy
+   with `docker compose -f compose.lan.yml up -d --build`. Visit
+   `https://bitwars-lan.ioi.quest` from a LAN client.
+
+Caddy binds only `192.168.1.11:443`; its certificate storage survives container
+recreation. If the server IP changes, update the Caddyfile and LAN DNS.
+Restrict direct access to port 3001 with the host firewall; Redis ports 6379 and
+8001 bind only to loopback in the default Compose file. No router port forwarding
+is required. This is a trusted-LAN dev setup, not a public deployment: dev
+administration routes and unauthenticated game-query endpoints remain reachable
+to LAN clients.
+
 ### Battle sandbox (development only)
 
-Set a dedicated `BATTLE_DEV_KEY` in the root `.env` (generate one with
-`openssl rand -hex 32`; do not reuse the player auth secret). Visit
-**Content → Unlock Battle** on the exact `BATTLE_ORIGIN`, which defaults to
-`http://localhost:$PORT` (`3000` if `PORT` is unset). The key unlocks a 12-hour
-HTTP-only developer session; a player login does not grant access. The page and
-API are disabled in production. Keep development bound to a trusted machine.
+Open **Content → Battle** in development; no key or player login is required.
+Use the exact `BATTLE_ORIGIN`, which defaults to `http://localhost:$PORT`
+(`3000` if `PORT` is unset). The page and API are disabled in production.
+Anyone who can reach the dev server can use the sandbox, so keep it on a
+trusted machine.
 
 `pnpm dev` supervises `@bitwars/battle-runner` alongside the web app. To run the
 editor and runner **without** the live engine or Redis:
