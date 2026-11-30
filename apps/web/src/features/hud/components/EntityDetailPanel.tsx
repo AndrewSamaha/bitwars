@@ -46,7 +46,11 @@ export default function EntityDetailPanel() {
   const { selectors, actions } = useHUD();
   const { effectivePlayerId } = useSession();
   const contentRevision = useSyncExternalStore(contentManager.subscribe, contentManager.getContentVersion, () => "");
-  const { selectedEntities, selectedAction, isMeasuring } = selectors;
+  const { selectedEntities, selectedAction } = selectors;
+  const actionKind = typeof selectedAction === "string" ? selectedAction : selectedAction?.kind ?? null;
+  const hasOpenPicker = selectedAction !== null && typeof selectedAction === "object"
+    || actionKind === "Collect" || actionKind === "Build" || actionKind === "Upgrade"
+    || actionKind === "Research" || actionKind === "SelfDestruct";
   const selectedIdsKey = selectedEntities.join(",");
   const donorId = typeof selectedAction === "object" && selectedAction?.kind === "Transport" ? selectedAction.donorId : undefined;
   const statusBarRef = useRef<HTMLDivElement>(null);
@@ -57,11 +61,11 @@ export default function EntityDetailPanel() {
     confirmationRef.current = confirmation;
     setSelfDestructConfirmation(confirmation);
   };
+  const cancelConfirmation = () => {
+    updateConfirmation(null);
+    actions.setSelectedAction(null);
+  };
   const [, forceRerender] = useState(0);
-  const [buildMenuOpen, setBuildMenuOpen] = useState(false);
-  const [upgradeMenuOpen, setUpgradeMenuOpen] = useState(false);
-  const [researchMenuOpen, setResearchMenuOpen] = useState(false);
-  const [collectMenuOpen, setCollectMenuOpen] = useState(false);
   const buildStateById = useSyncExternalStore(
     buildProgressStore.subscribe,
     buildProgressStore.getSnapshot,
@@ -110,15 +114,13 @@ export default function EntityDetailPanel() {
       window.removeEventListener(GAMESTATE_UPDATED_EVENT, onGameStateUpdated);
       if (trailingRefresh !== undefined) window.clearTimeout(trailingRefresh);
     };
-  }, [selectedEntities, selectedIdsKey, donorId, buildMenuOpen, upgradeMenuOpen, researchMenuOpen]);
+  }, [selectedEntities, selectedIdsKey, donorId, actionKind]);
 
   useEffect(() => {
-    setBuildMenuOpen(false);
-    setUpgradeMenuOpen(false);
-    setResearchMenuOpen(false);
-    setCollectMenuOpen(false);
-    updateConfirmation(null);
-    if (typeof selectedAction === "object" && selectedAction) actions.setSelectedAction(null);
+    if (confirmationRef.current) updateConfirmation(null);
+    if (hasOpenPicker) {
+      actions.setSelectedAction(null);
+    }
   }, [selectedIdsKey]);
 
   // Build a quick lookup of current positions and entity_type_id by entity id (stringified)
@@ -260,8 +262,10 @@ export default function EntityDetailPanel() {
   });
   useEffect(() => {
     const confirmation = confirmationRef.current;
-    if (confirmation && (!canSelfDestruct || confirmation.playerId !== effectivePlayerId)) updateConfirmation(null);
-  }, [canSelfDestruct, effectivePlayerId]);
+    if (!confirmation) return;
+    if (selectedAction !== "SelfDestruct") updateConfirmation(null);
+    else if (!canSelfDestruct || confirmation.playerId !== effectivePlayerId) cancelConfirmation();
+  }, [selectedAction, canSelfDestruct, effectivePlayerId]);
   const canJettisonCargo = !!effectivePlayerId && selectedEntities.length > 0 && selectedEntities.every(id => {
     const entity = entities.find(e => String(e.id) === id);
     const def = contentManager.getEntityType(entity?.entity_type_id ?? "");
@@ -307,10 +311,6 @@ export default function EntityDetailPanel() {
       ? current.filter((id) => id !== resource) : [...current, resource] });
   };
   const availableActions = getActionsForEntity(firstId);
-  const isCollectActiveForSelection = selectedEntities.length > 0 && selectedEntities.every((id) => {
-    const ai = idToActiveIntent.get(id);
-    return (ai?.kind ?? "").toLowerCase() === "collect";
-  });
   const isSelectedEntityBuilding = selectedEntities.length === 1 &&
     ["build", "upgrade", "research"].includes((idToActiveIntent.get(firstId)?.kind ?? "").toLowerCase());
 
@@ -328,76 +328,33 @@ export default function EntityDetailPanel() {
     return () => cancelAnimationFrame(frame);
   }, [buildStateById, firstId, isSelectedEntityBuilding]);
 
-  const onClickAction = (val: ActionDef["value"]) => {
-    if (val === "JettisonCargo") {
-      if (!canJettisonCargo) return;
-      for (const id of selectedEntities) intentQueue.handleJettisonCargoCommand(Number(id));
-      return;
-    }
+  const activateAction = (val: ActionDef["value"]) => {
     if (val === "SelfDestruct") {
       if (!canSelfDestruct || !effectivePlayerId) return;
-      actions.setSelectedAction(null);
-      actions.setMeasuring(false);
-      setCollectMenuOpen(false); setBuildMenuOpen(false); setUpgradeMenuOpen(false); setResearchMenuOpen(false);
       updateConfirmation(createSelfDestructConfirmation(selectedIdsKey, effectivePlayerId));
+      actions.setSelectedAction(val);
       return;
     }
     if (confirmationRef.current) updateConfirmation(null);
-    if (val === "Measure") {
-      actions.setMeasuring(!isMeasuring);
-      return;
-    }
-    actions.setMeasuring(false);
-    if (val !== "Deliver" && val !== "Transport" && deliverySelection) actions.setSelectedAction(null);
-    if (val === "Build" || val === "Upgrade" || val === "Research") {
+    if (val === "JettisonCargo") {
+      if (!canJettisonCargo) return;
       actions.setSelectedAction(null);
-    }
-    if (val === "Build") {
-      setBuildMenuOpen((open) => !open);
-      setUpgradeMenuOpen(false);
+      for (const id of selectedEntities) intentQueue.handleJettisonCargoCommand(Number(id));
       return;
     }
-    if (val === "Upgrade") {
-      setUpgradeMenuOpen((open) => !open);
-      setBuildMenuOpen(false);
-      return;
-    }
-    if (val === "Research") {
-      setResearchMenuOpen((open) => !open);
-      setBuildMenuOpen(false);
-      setUpgradeMenuOpen(false);
-      return;
-    }
-    if (val === "Resupply") {
-      if (resupplySelection) { actions.setSelectedAction(null); return; }
-      actions.setSelectedAction({ kind: "Resupply", resourceTypeIds: [] });
-      setCollectMenuOpen(false); setBuildMenuOpen(false); setUpgradeMenuOpen(false); setResearchMenuOpen(false);
-      return;
-    }
-    if (val === "Assign") {
-      actions.setSelectedAction(selectedAction === "Assign" ? null : "Assign");
-      setCollectMenuOpen(false); setBuildMenuOpen(false); setUpgradeMenuOpen(false); setResearchMenuOpen(false);
+    if (actionKind === val) {
+      actions.setSelectedAction(null);
       return;
     }
     if (val === "Collect") {
-      openCollectPicker();
-      return;
+      if (collectOptions.length === 0) return;
+      if (collectOptions.length === 1) {
+        startCollection({ resourceTypeId: collectOptions[0], nearestCompatible: false });
+        return;
+      }
     }
-    if (val === "Deliver" || val === "Transport") {
-      actions.setSelectedAction(deliverySelection?.kind === val ? null : { kind: val, resourceTypeIds: [] });
-      setCollectMenuOpen(false);
-      setBuildMenuOpen(false);
-      setUpgradeMenuOpen(false);
-      setResearchMenuOpen(false);
-      return;
-    }
-    if (val === "Repair") {
-      actions.setSelectedAction(selectedAction === "Repair" ? null : "Repair");
-      return;
-    }
-    // Toggle Move mode selection
-    const action = val === "Escort" ? "Escort" : val === "Sentry" ? "Sentry" : val === "Convoy" ? "Convoy" : "Move";
-    actions.setSelectedAction(selectedAction === action ? null : action);
+    actions.setSelectedAction(val === "Deliver" || val === "Transport" || val === "Resupply"
+      ? { kind: val, resourceTypeIds: [] } : val);
   };
 
   const selectedType = idToType.get(firstId) ?? "";
@@ -429,24 +386,9 @@ export default function EntityDetailPanel() {
         intentQueue.handleCollectCommand(entityIdNum, assignment, "REPLACE_ACTIVE");
       }
     }
-    setCollectMenuOpen(false);
   };
-  const openCollectPicker = () => {
-    if (collectOptions.length === 0) return;
-    actions.setSelectedAction(null);
-    if (collectOptions.length === 1) {
-      startCollection({ resourceTypeId: collectOptions[0], nearestCompatible: false });
-      return;
-    }
-    setCollectMenuOpen((open) => !open);
-    setBuildMenuOpen(false);
-    setUpgradeMenuOpen(false);
-    setResearchMenuOpen(false);
-  };
-  const buildKeys = "qwetasdfgzxcvb";
-  // Reserve n for the explicit nearest-compatible collection mode. The rest
-  // mirrors the option-key ordering used by build and upgrade menus.
-  const collectKeys = "qwetasdfgzxcvb";
+  // Reserve n for the explicit nearest-compatible collection mode.
+  const optionKeys = "qwetasdfgzxcvb";
   const canAffordCosts = (entityId: string, costs: Record<string, number>) =>
     canAffordAction(entityId, entities, entityTypes, costs);
   const canAfford = (entityTypeId: string, entityIds = selectedEntities) => {
@@ -460,14 +402,12 @@ export default function EntityDetailPanel() {
       const entityId = Number(id);
       if (Number.isSafeInteger(entityId)) intentQueue.handleBuildCommand(entityId, entityTypeId, append);
     }
-    setBuildMenuOpen(false);
   };
   const startUpgrade = (entityTypeId: string) => {
     if (!canAfford(entityTypeId, [firstId])) return;
     actions.setSelectedAction(null);
     const entityId = Number(firstId);
     if (Number.isFinite(entityId)) intentQueue.handleUpgradeCommand(entityId, entityTypeId);
-    setUpgradeMenuOpen(false);
   };
   const startResearch = (technologyId: string) => {
     const costs = contentManager.getContent()?.technologies?.[technologyId]?.research_cost ?? {};
@@ -475,168 +415,100 @@ export default function EntityDetailPanel() {
     actions.setSelectedAction(null);
     const entityId = Number(firstId);
     if (Number.isFinite(entityId)) intentQueue.handleResearchCommand(entityId, technologyId);
-    setResearchMenuOpen(false);
   };
-
-  useEffect(() => {
-    window.addEventListener("bitwars:open-collect-picker", openCollectPicker);
-    return () => window.removeEventListener("bitwars:open-collect-picker", openCollectPicker);
-  }, [collectOptions, selectedIdsKey]);
 
   const confirmSelfDestructLetter = (key: string) => {
     const confirmation = confirmationRef.current;
-    if (!confirmation) return;
+    if (!confirmation || selectedAction !== "SelfDestruct") return;
     if (confirmation.selectionKey !== selectedIdsKey || confirmation.playerId !== effectivePlayerId || !canSelfDestruct) {
-      updateConfirmation(null);
+      cancelConfirmation();
       return;
     }
     const next = advanceSelfDestructConfirmation(confirmation, key);
-    updateConfirmation(next === "confirmed" ? null : next);
+    if (!next || next === "confirmed") cancelConfirmation();
+    else updateConfirmation(next);
     if (next === "confirmed") {
       for (const id of selectedEntities) intentQueue.handleSelfDestructCommand(Number(id));
     }
   };
 
   useEffect(() => {
-    if (!confirmationRef.current) return;
+    if (selectedAction !== "SelfDestruct" || !selfDestructConfirmation) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!confirmationRowRef.current?.contains(event.target as Node)) updateConfirmation(null);
+      if (!confirmationRowRef.current?.contains(event.target as Node)) cancelConfirmation();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [selfDestructConfirmation]);
+  }, [selectedAction, selfDestructConfirmation]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!bootReadyRef.current || !gameConnection.check()) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-      if (event.key === "Escape" && collectMenuOpen) {
-        event.preventDefault();
-        setCollectMenuOpen(false);
-        return;
-      }
-      if (event.key === "Escape" && buildMenuOpen) {
-        event.preventDefault();
-        setBuildMenuOpen(false);
-        return;
-      }
-      if (event.key === "Escape" && upgradeMenuOpen) {
-        event.preventDefault();
-        setUpgradeMenuOpen(false);
-        return;
-      }
-      if (!buildMenuOpen && (event.key === "b" || event.key === "B") && buildOptions.length > 0) {
-        event.preventDefault();
-        actions.setSelectedAction(null);
-        actions.setMeasuring(false);
-        setBuildMenuOpen(true);
-        return;
-      }
-      if (!upgradeMenuOpen && (event.key === "u" || event.key === "U") && upgradeOptions.length > 0) {
-        event.preventDefault();
-        actions.setSelectedAction(null);
-        actions.setMeasuring(false);
-        setUpgradeMenuOpen(true);
-        return;
-      }
-      if (collectMenuOpen) {
-        const key = event.key.toLowerCase();
-        if (key === "n") {
-          event.preventDefault();
-          startCollection({ nearestCompatible: true });
-          return;
-        }
-        const index = collectKeys.indexOf(key);
-        const resourceType = index >= 0 ? collectOptions[index] : undefined;
-        if (resourceType) {
-          event.preventDefault();
-          startCollection({ resourceTypeId: resourceType, nearestCompatible: false });
-          return;
-        }
-      }
-      if (buildMenuOpen) {
-        const index = buildKeys.indexOf(event.key.toLowerCase());
-        const option = index >= 0 ? buildOptions[index] : undefined;
-        if (option) {
-          event.preventDefault();
-          startBuild(option.entity_type_id, event.shiftKey);
-        }
-      }
-      if (upgradeMenuOpen) {
-        const index = buildKeys.indexOf(event.key.toLowerCase());
-        const option = index >= 0 ? upgradeOptions[index] : undefined;
-        if (option) {
-          event.preventDefault();
-          startUpgrade(option.entity_type_id);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [buildMenuOpen, buildOptions, collectMenuOpen, collectOptions, firstId, selectedIdsKey, upgradeMenuOpen, upgradeOptions]);
-
-  useEffect(() => {
-    const onDeliverKey = (event: KeyboardEvent) => {
-      if (!bootReadyRef.current || !gameConnection.check()) return;
-      if (confirmationRef.current) {
+      if (!bootReadyRef.current || !gameConnection.check() || event.defaultPrevented) return;
+      if (selectedAction === "SelfDestruct" && confirmationRef.current) {
         if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (!event.repeat) {
-          if (event.key === "Escape") updateConfirmation(null);
+          if (event.key === "Escape") cancelConfirmation();
           else confirmSelfDestructLetter(event.key.toLowerCase());
         }
         return;
       }
+      if (event.key === "Escape" && selectedAction) {
+        event.preventDefault();
+        actions.setSelectedAction(null);
+        return;
+      }
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable=true]")) return;
+      if (!selectedEntities.length || target?.closest?.("input, textarea, [contenteditable=true]")
+        || event.ctrlKey || event.metaKey || event.altKey) return;
+
       const key = event.key.toLowerCase();
-      if (key === "j" && canJettisonCargo && !event.ctrlKey && !event.metaKey && !event.altKey
-        && !collectMenuOpen && !buildMenuOpen && !upgradeMenuOpen && !researchMenuOpen && !deliverySelection && !resupplySelection) {
-        event.preventDefault(); event.stopImmediatePropagation();
-        if (!event.repeat) onClickAction("JettisonCargo");
-        return;
-      }
-      if (key === "s" && canSelfDestruct && !event.ctrlKey && !event.metaKey && !event.altKey
-        && !collectMenuOpen && !buildMenuOpen && !upgradeMenuOpen && !researchMenuOpen && !deliverySelection && !resupplySelection) {
-        event.preventDefault(); event.stopImmediatePropagation();
-        if (!event.repeat) onClickAction("SelfDestruct");
-        return;
-      }
-      if (key === "h" && canResupply && !collectMenuOpen && !buildMenuOpen && !upgradeMenuOpen && !researchMenuOpen) {
-        event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
-        if (!event.repeat) onClickAction("Resupply");
-        return;
-      }
-      if (resupplySelection) {
-        if (key === "escape") { event.preventDefault(); event.stopImmediatePropagation(); actions.setSelectedAction(null); }
-        return;
-      }
-      if (key === "a" && !deliverySelection && !collectMenuOpen && !buildMenuOpen && !upgradeMenuOpen && !researchMenuOpen
-        && availableActions.some(action => action.value === "Assign")) {
+      const shortcut = availableActions.find(action => action.key === key && action.enabled !== false);
+      // B and U have always switched to their menus before using an option key.
+      if (shortcut && (shortcut.value === "Build" || shortcut.value === "Upgrade") && actionKind !== shortcut.value) {
         event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!event.repeat) onClickAction("Assign");
+        if (!event.repeat) activateAction(shortcut.value);
         return;
       }
-      if (((key === "l" && canDeliver) || (key === "o" && canTransport)) && !collectMenuOpen && !buildMenuOpen && !upgradeMenuOpen && !researchMenuOpen) {
+
+      if (deliverySelection && (key === "a" || /^[1-9]$/.test(key))) {
         event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!event.repeat) onClickAction(key === "o" ? "Transport" : "Deliver");
-      } else if (deliverySelection && (key === "a" || key === "escape" || /^[1-9]$/.test(key))) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (key === "escape") actions.setSelectedAction(null);
-        else if (key === "a" && !transportSelection) actions.setSelectedAction({ ...deliverySelection!, kind: deliverySelection?.kind ?? "Deliver", resourceTypeIds: deliveryOptions });
-        else {
+        if (event.repeat) return;
+        if (key === "a" && !transportSelection) {
+          actions.setSelectedAction({ ...deliverySelection, resourceTypeIds: deliveryOptions });
+        } else {
           const resource = deliveryOptions[Number(key) - 1];
           if (resource) toggleDeliveryResource(resource);
         }
+        return;
+      }
+      const index = optionKeys.indexOf(key);
+      if (actionKind === "Collect" && (key === "n" || collectOptions[index])) {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (key === "n") startCollection({ nearestCompatible: true });
+          else startCollection({ resourceTypeId: collectOptions[index], nearestCompatible: false });
+        }
+        return;
+      }
+      if (actionKind === "Build" && buildOptions[index]) {
+        event.preventDefault();
+        if (!event.repeat) startBuild(buildOptions[index].entity_type_id, event.shiftKey);
+        return;
+      }
+      if (actionKind === "Upgrade" && upgradeOptions[index]) {
+        event.preventDefault();
+        if (!event.repeat) startUpgrade(upgradeOptions[index].entity_type_id);
+        return;
+      }
+      if (shortcut && !(hasOpenPicker && (shortcut.value === "JettisonCargo" || shortcut.value === "SelfDestruct"))) {
+        event.preventDefault();
+        if (!event.repeat) activateAction(shortcut.value);
       }
     };
-    window.addEventListener("keydown", onDeliverKey, true);
-    return () => window.removeEventListener("keydown", onDeliverKey, true);
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   });
 
   if (!selectedEntities?.length) return null;
@@ -754,41 +626,20 @@ export default function EntityDetailPanel() {
                 <AvailableAction
                   key={a.value}
                   action={a}
-                  active={
-                    a.value === "Measure"
-                      ? isMeasuring
-                      : a.value === "Resupply"
-                      ? !!resupplySelection
-                      : a.value === "Deliver" || a.value === "Transport"
-                      ? deliverySelection?.kind === a.value
-                      : a.value === "Assign" || a.value === "Escort" || a.value === "Move" || a.value === "Convoy" || a.value === "Sentry"
-                      ? selectedAction === a.value
-                      : a.value === "Collect"
-                        ? collectMenuOpen || isCollectActiveForSelection
-                        : a.value === "Repair"
-                          ? selectedAction === "Repair"
-                          : a.value === "Build"
-                            ? buildMenuOpen
-                            : a.value === "Upgrade"
-                              ? upgradeMenuOpen
-                              : a.value === "Research"
-                                ? researchMenuOpen
-                                : a.value === "SelfDestruct"
-                                  ? !!selfDestructConfirmation
-                                  : false
-                  }
-                  onClick={(action) => action.enabled !== false && onClickAction(action.value)}
+                  active={a.value === actionKind}
+                  onClick={(action) => activateAction(action.value)}
                 />
               ))}
             </div>
-            {selfDestructConfirmation && selfDestructConfirmation.selectionKey === selectedIdsKey
+            {selectedAction === "SelfDestruct" && selfDestructConfirmation
+              && selfDestructConfirmation.selectionKey === selectedIdsKey
               && selfDestructConfirmation.playerId === effectivePlayerId && canSelfDestruct && (
               <div ref={confirmationRowRef} className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Confirm self-destruct sequence:</span>
                 {selfDestructConfirmation.words.map((word, index) => (
                   <button key={index} type="button"
                     onClick={() => index === confirmationRef.current?.index
-                      ? confirmSelfDestructLetter(word[0]!) : updateConfirmation(null)}
+                      ? confirmSelfDestructLetter(word[0]!) : cancelConfirmation()}
                     className={`rounded border px-2 py-1 ${index === selfDestructConfirmation.index
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-muted text-muted-foreground"}`}>
@@ -812,7 +663,7 @@ export default function EntityDetailPanel() {
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">{transportSelection ? `Transport${transportSelection.donorId ? ` from ${transportSelection.donorId}` : ""}:` : "Deliver:"}</span>
                 {!transportSelection && <button type="button" className="rounded border border-border bg-muted px-2 py-1 hover:bg-accent disabled:opacity-40"
-                  onClick={() => actions.setSelectedAction({ ...deliverySelection!, kind: deliverySelection?.kind ?? "Deliver", resourceTypeIds: deliveryOptions })}>
+                  onClick={() => actions.setSelectedAction({ ...deliverySelection, resourceTypeIds: deliveryOptions })}>
                   [A]ll
                 </button>}
                 {deliveryOptions.map((resource, index) => (
@@ -829,7 +680,7 @@ export default function EntityDetailPanel() {
                   : deliverySelection.resourceTypeIds.length ? "Click a friendly destination depot" : deliveryOptions.length ? "Select a resource first" : "Donor has no compatible resources available"} · [Esc] cancel</span>
               </div>
             )}
-            {collectMenuOpen && (
+            {selectedAction === "Collect" && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Collect:</span>
                 <button
@@ -846,13 +697,13 @@ export default function EntityDetailPanel() {
                     onClick={() => startCollection({ resourceTypeId: resourceType, nearestCompatible: false })}
                     className="rounded border border-border bg-muted px-2 py-1 hover:bg-accent"
                   >
-                    [{collectKeys[index]}] {contentManager.getResourceType(resourceType)?.display_name ?? resourceType}
+                    [{optionKeys[index]}] {contentManager.getResourceType(resourceType)?.display_name ?? resourceType}
                   </button>
                 ))}
                 <span className="text-muted-foreground">[Esc] cancel</span>
               </div>
             )}
-            {buildMenuOpen && (
+            {selectedAction === "Build" && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Build:</span>
                 {buildOptions.map((option, index) => {
@@ -867,14 +718,14 @@ export default function EntityDetailPanel() {
                       onClick={event => startBuild(option.entity_type_id, event.shiftKey)}
                       className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}
                     >
-                      [{buildKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
+                      [{optionKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
                     </button>
                   );
                 })}
                 <span className="text-muted-foreground">[Esc] cancel</span>
               </div>
             )}
-            {upgradeMenuOpen && (
+            {selectedAction === "Upgrade" && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Upgrade:</span>
                 {upgradeOptions.map((option, index) => {
@@ -889,14 +740,14 @@ export default function EntityDetailPanel() {
                       onClick={() => startUpgrade(option.entity_type_id)}
                       className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}
                     >
-                      [{buildKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
+                      [{optionKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
                     </button>
                   );
                 })}
                 <span className="text-muted-foreground">[Esc] cancel</span>
               </div>
             )}
-            {researchMenuOpen && (
+            {selectedAction === "Research" && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Research:</span>
                 {researchOptions.map((technologyId) => {
@@ -906,6 +757,7 @@ export default function EntityDetailPanel() {
                   const costText = Object.entries(costs).map(([resource, amount]) => `${amount} ${resource}`).join(", ");
                   return <button key={technologyId} type="button" disabled={!enabled} onClick={() => startResearch(technologyId)} className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}>{technology?.display_name ?? technologyId} — {costText}</button>;
                 })}
+                <span className="text-muted-foreground">[Esc] cancel</span>
               </div>
             )}
           </div>
