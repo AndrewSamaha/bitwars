@@ -59,7 +59,6 @@ export default function EntityDetailPanel() {
   };
   const [, forceRerender] = useState(0);
   const [buildMenuOpen, setBuildMenuOpen] = useState(false);
-  const [queueBuild, setQueueBuild] = useState(false);
   const [upgradeMenuOpen, setUpgradeMenuOpen] = useState(false);
   const [researchMenuOpen, setResearchMenuOpen] = useState(false);
   const [collectMenuOpen, setCollectMenuOpen] = useState(false);
@@ -454,7 +453,7 @@ export default function EntityDetailPanel() {
     const costs = contentManager.getEntityType(entityTypeId)?.build_cost ?? {};
     return entityIds.length > 0 && entityIds.every((id) => canAffordCosts(id, costs));
   };
-  const startBuild = (entityTypeId: string, append = queueBuild) => {
+  const startBuild = (entityTypeId: string, append: boolean) => {
     if (!buildOptions.some((option) => option.entity_type_id === entityTypeId) || (!append && !canAfford(entityTypeId))) return;
     actions.setSelectedAction(null);
     for (const id of selectedEntities) {
@@ -561,7 +560,7 @@ export default function EntityDetailPanel() {
         const option = index >= 0 ? buildOptions[index] : undefined;
         if (option) {
           event.preventDefault();
-          startBuild(option.entity_type_id, event.shiftKey || queueBuild);
+          startBuild(option.entity_type_id, event.shiftKey);
         }
       }
       if (upgradeMenuOpen) {
@@ -575,7 +574,7 @@ export default function EntityDetailPanel() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [buildMenuOpen, buildOptions, collectMenuOpen, collectOptions, firstId, selectedIdsKey, upgradeMenuOpen, upgradeOptions, queueBuild]);
+  }, [buildMenuOpen, buildOptions, collectMenuOpen, collectOptions, firstId, selectedIdsKey, upgradeMenuOpen, upgradeOptions]);
 
   useEffect(() => {
     const onDeliverKey = (event: KeyboardEvent) => {
@@ -853,23 +852,19 @@ export default function EntityDetailPanel() {
                 <span className="text-muted-foreground">[Esc] cancel</span>
               </div>
             )}
-            {buildMenuOpen && <label className="mt-2 flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={queueBuild} onChange={event => setQueueBuild(event.target.checked)} />
-              Queue build after current orders
-            </label>}
             {buildMenuOpen && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">Build:</span>
                 {buildOptions.map((option, index) => {
                   const costs = contentManager.getEntityType(option.entity_type_id)?.build_cost ?? {};
-                  const enabled = queueBuild || canAfford(option.entity_type_id);
+                  const enabled = canAfford(option.entity_type_id);
                   const costText = Object.entries(costs).map(([resource, amount]) => `${amount} ${resource}`).join(", ");
                   return (
                     <button
                       key={option.entity_type_id}
                       type="button"
                       disabled={!enabled}
-                      onClick={event => startBuild(option.entity_type_id, event.shiftKey || queueBuild)}
+                      onClick={event => startBuild(option.entity_type_id, event.shiftKey)}
                       className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}
                     >
                       [{buildKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
