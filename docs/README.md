@@ -7,6 +7,7 @@ This directory contains specifications, designs, and decision records for the pr
 ## Index
 
 - Requirements
+  - [Configurable keyboard controls (draft)](./requirements/configurable-keyboard-controls.md)
   - [Entity Intent System Requirements](./requirements/entity-intents.md)
   - [Entities and Abilities Requirements](./requirements/entities-and-abilities.md)
   - [Localized Resources](./requirements/localized_resources.md)
