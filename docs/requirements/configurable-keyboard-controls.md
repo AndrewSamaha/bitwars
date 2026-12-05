@@ -1,145 +1,88 @@
-# Configurable keyboard controls
+# Keyboard action mapping
 
-Status: draft for discussion. Updated: 2026-12-05.
+Status: v1 draft for discussion. Updated: 2026-12-05.
 
 ## Goal
 
-Let players choose which keys activate existing actions in the web game. For
-example, binding Move to `G` makes `G` enter the same targeting mode as clicking
-Move. It does not issue a move until the player chooses a target. The action,
-its eligibility, and its effect do not change when its key changes.
+Separate which key was pressed from what the game does about it. In v1 the
+mapping is fixed in code and ships with the current controls. Players should
+not notice a change. The mapping gives a later release a place to supply user
+preferences without changing action handlers.
 
-## First release
+## V1 scope
 
-List these actions in Controls even when the current selection cannot use them:
+- Add an immutable default mapping from keyboard input to stable client action
+  IDs. Action IDs describe behavior, such as `camera.panLeft` or `entity.move`,
+  not keys, display labels, or network intent kinds.
+- Route existing gameplay shortcuts through that mapping. A pure lookup can
+  return candidates by scope; the input handlers use current gameplay context
+  to decide which candidate, if any, handles the event. The mapping does not
+  own selection, picker state, eligibility, or action dispatch.
+- Keep existing keyboard hints in sync with the shipped mapping where hints
+  already exist, without changing the UI or its visibility rules.
+- Do not add rebinding, a settings UI, conflict editing, mutable profiles,
+  storage, or synchronization. Do not add a new state store. Existing runtime
+  state, such as which pan keys are held or which picker is open, stays with
+  its current owner.
 
-| Group | Actions and shipped defaults |
+## Shipped mapping
+
+| Scope | Existing bindings |
 | --- | --- |
 | Camera | Pan up `W` / `Up`, left `A` / `Left`, down `S` / `Down`, right `D` / `Right`; center on selection `Z`; jump to latest minimap alert `X` |
 | Selection and interface | Cycle owned selection `Space`; open and focus terminal `I` |
 | Entity actions | Move `M`, Convoy `V`, Escort `E`, Sentry `P`, Assign `A`, Collect `C`, Resupply `H`, Deliver `L`, Transport `O`, Build `B`, Upgrade `U`, Research `T`, Repair `R`, Jettison Cargo `J`, Self-Destruct (open confirmation) `S`, Measure distance `D` |
+| Contextual actions | Cancel current gameplay mode with `Escape`; Build, Upgrade, and Collect option slots use `QWETASDFGZXCVB`; Collect nearest uses `N`; resource pickers use `1`-`9` and Deliver uses `A` for Select All |
 
-Each pan direction has two independently editable slots; other actions have
-one. Any slot can be cleared. `Escape` is fixed: the surface that owns focus
-handles it. Build, Upgrade and Collect option slots, Collect's nearest option,
-resource picker keys, and the self-destruct confirmation sequence keep their
-existing context-specific keys. `Shift` plus a Build option still appends that
-build. No changes to pointer gestures, picker contents, terminal commands, or
-confirmation requirements.
+Picker slot IDs identify the slot, not a blueprint or resource. The active
+picker still decides what's in a slot. `Shift` + Build slot still appends a
+build. Preserve physical `KeyboardEvent.code` matching for camera and selection
+keys and logical `KeyboardEvent.key` matching for Terminal and entity keys.
+V1 does not standardize layout, modifier, focus, or repeat behavior. Terminal
+text editing and the self-destruct confirmation sequence are local inputs, not
+bindings to gameplay actions.
 
-Out of scope: macros, sequential bindings, new modifier bindings, controller
-bindings, import/export, account sync, and per-unit profiles.
+## Routing and behavior
 
-## Player flow
+Preserve the current `EntityDetailPanel` and `GameStage` priority after their
+existing readiness, focus, and event guards:
 
-1. Open **Controls** from a visible, keyboard-accessible button on the play
-   screen. No shortcut or selection is required. The dialog lists actions and
-   assigned keys by group and explains fixed keys and context priority.
-2. Choose **Change** for a slot and press a key. Only that slot captures the
-   press; gameplay shortcuts are off throughout the dialog. Unsupported keys
-   leave the draft unchanged and explain why. `Escape` exits capture without
-   changing the slot; at dialog level it acts like Cancel. Tab navigation works
-   normally. **Clear** unbinds a slot; **Reset to defaults** stages a full reset.
-3. Show conflicts by naming both actions. Duplicate keys within Entity actions
-   or within Camera + Selection and interface block Apply, including duplicate
-   aliases on the same action. Reuse across those groups, or with a fixed picker
-   shortcut, is allowed with a warning that explains which action wins and when.
-   The shipped `A`/`S`/`D` overlaps are valid. Never silently reassign a key.
-4. **Apply** makes the whole draft live, refreshes hints, and closes the dialog
-   on a successful save. **Cancel** discards unapplied edits. Restore focus to
-   the opening control on close. Store settings on this browser and origin,
-   across reloads, logins, and game runs; no live cross-tab sync is required.
-   If saving fails, apply for this page session and keep the dialog open with
-   an "Active for this session only; not saved" notice and a Close action.
+1. An active self-destruct confirmation owns its input. Otherwise `Escape`
+   cancels an active gameplay mode as it does today.
+2. An available Build or Upgrade shortcut can switch into its picker before
+   the current picker handles an option key.
+3. The active picker claims its existing keys. Preserve the resource picker's
+   existing reservations and do not fall through when a claimed option cannot
+   run (for example, an unaffordable Build option).
+4. An available entity action claims its shortcut, subject to the current
+   picker restrictions on Jettison Cargo and Self-Destruct.
+5. Camera, selection, and terminal shortcuts handle unclaimed input.
 
-HUD badges, help, and tooltips use the effective profile. Omit the shortcut
-badge when an action is unbound or its key would resolve to something else in
-this selection or picker context; leave the action label and pointer control
-intact. Controls still shows the assigned key and explains contextual overlap.
-Apply does not restart or pause the game.
+For example, on QWERTY `A` can pan left, open Assign if available, or select all
+in the Deliver picker. An unavailable top-level action does not take the key
+from the camera. One key press does not dispatch both an entity and a camera
+action. Keep the current handling of hold and key release; the lookup does not
+track pressed keys or implement new keyboard lifecycle behavior.
 
-## Key resolution
+Once resolved, a shortcut calls the same existing action path as before. Move
+still enters targeting mode and waits for a target; the self-destruct shortcut
+still opens confirmation and cannot confirm it. No changes to pointer gestures,
+intent payloads, server checks, or pending, accepted, rejected, stale, and
+visibility-limited feedback. The server remains authoritative for outcomes.
 
-Capture and match logical key names (`KeyboardEvent.key`): ASCII letters
-case-insensitively, digits `0`-`9`, arrow keys, and Space. Defaults follow the
-character, not the physical QWERTY position. This deliberately changes the
-existing physical-letter camera bindings on non-QWERTY layouts; arrows still
-work by default. Do not claim Ctrl, Meta, Alt, AltGraph, composing, or dead-key
-events. Shift combinations are not assignable; only the existing Shift+Build
-option gesture has gameplay meaning. Tab, Enter, and Escape are not bindable.
-A shortcut the browser or OS never delivers cannot be captured.
+## Performance
 
-One play-surface router takes the first applicable claim:
-
-| Priority | Owner |
-| --- | --- |
-| 1 | Focused editable (including Terminal and contenteditable), open modal/capture, or focused control using its own native navigation or activation keys. Already-handled events and keys outside the play surface are not gameplay input. |
-| 2 | Active self-destruct confirmation, then fixed Escape cancellation of the current gameplay mode. Confirmation input cannot fall through. Opening Controls cancels confirmation. |
-| 3 | An available Build or Upgrade shortcut switching into its picker from a different mode. This preserves the existing ability to switch pickers. |
-| 4 | A fixed shortcut for an option in the active picker. An unaffordable option still claims its key but keeps the existing affordability rules, including the Build append gesture. A slot without an option does not claim a key. |
-| 5 | A currently available entity action, respecting the existing open-picker restrictions on Jettison Cargo and Self-Destruct. |
-| 6 | An available camera, selection, or terminal action. |
-
-For example, `A` pans left when Assign is unavailable, opens Assign when it is
-available, and selects all resources in the Deliver picker. Left Arrow still
-pans in those cases unless it is unbound or claimed by a higher priority.
-An unavailable top-level action does not claim the key. Once claimed, the press
-never falls through, even if the action is refused later. Prevent browser
-behavior only for claimed keys where needed. Empty Deliver/Transport picker
-slots (and `A` when there is no Select All control) no longer swallow shortcuts.
-
-Tap actions fire once per press, not on OS repeat. Resolve a held pan on
-keydown and track release by physical key identity so a layout or focus change
-cannot strand it. Holding both aliases for one direction is equivalent to
-holding one; releasing one leaves the other active. Keep normalized diagonal
-speed. Stop a hold on keyup, loss of gameplay focus (including window blur or
-page hide), opening a dialog, loss of game readiness, unmount, or profile Apply.
-Also stop it if a gameplay context change gives the held key to another owner.
-A context change or repeat never starts or resumes a hold; the player must
-release and press again.
-
-## Client design and authority
-
-- Replace the competing keyboard handlers in `GameStage` and
-  `EntityDetailPanel` with a play-shell router. A registry owns stable action
-  IDs, labels, shipped defaults, and tap/hold behavior. Existing action owners
-  provide current eligibility and behavior; keyboard and pointer share action
-  handlers and follow the same selection and targeting rules.
-- Save a versioned local profile of overrides by ID and slot. Missing overrides
-  inherit shipped defaults; explicit empty slots stay empty. Ignore unknown
-  action IDs. If storage is unreadable, the version unsupported, or known
-  overrides invalid or conflicting, use shipped defaults and show a notice in
-  Controls. Do not overwrite the stored profile until explicit Apply.
-- Use existing intent submission and lifecycle feedback. Local selection, mode,
-  camera, and binding changes can update immediately. Pending, accepted,
-  rejected, stale, and visibility-limited orders follow existing paths. A remap
-  cannot bypass ownership, target/visibility, resource, or confirmation checks,
-  change an intent payload, or expose unseen state. The server remains
-  authoritative for outcomes.
-- Rebuild lookup tables on profile changes. Resolution checks a fixed number
-  of priority groups using existing eligibility state, with no world scan.
-  Existing action costs remain unchanged (for example, cycling owned selection
-  can scan client entities once per press). The render loop reads four held
-  directions in constant time without new per-frame allocations. No server tick
-  work, wire changes, or added simulation I/O.
+Look up bindings on keyboard events, using a fixed number of scopes and current
+eligibility checks. No new world scan or per-frame work. An action can still
+perform its existing work after dispatch (for example, cycling owned selection
+scans client entities). No server tick work, network changes, or added I/O.
 
 ## Acceptance checks
 
 | Scenario | Pass condition |
 | --- | --- |
-| Defaults | On QWERTY, test the inventory in its applicable contexts, including `A`/`S`/`D`, Build-to-Upgrade, Shift+Build option, and Escape. Existing picker and targeting flows work. |
-| Rebind and recover | Set Move to `G`. After Apply, `G` and clicking Move enter the same mode, `M` no longer invokes Move, and picking a valid target submits the same intent. Reload preserves overrides and explicit clears. Cancel discards drafts; reset + Apply restores defaults. |
-| Conflicts and hints | A same-group duplicate blocks Apply. A shared key warns and routes once to its documented winner. HUD hints match routing as selection and picker change. |
-| Focus and modifiers | Type in Terminal and a contenteditable, navigate Controls by keyboard, and activate a focused button with Space. No gameplay action or pan leaks through. Escape in Terminal does not cancel a gameplay mode. IME and browser-modifier keys are not claimed. |
-| Holds and repeats | Holding a tap invokes it once. Exercise aliases, diagonals, blur, field focus, disconnection, remapping, and a context change that shadows a held key. Pan stops and does not resume until a fresh press. Verify a logical letter on a non-QWERTY layout. |
-| Stale state and confirmation | A rebound self-destruct key only opens confirmation; opening Controls cancels it. Losing selection identity or eligibility does not send an order. An order rejected by the server retains existing feedback. |
-| Storage errors | Corrupt and unsupported profiles fall back visibly. A failed write leaves the applied mapping usable for the session without claiming it will survive a reload. |
-
-## Decisions to confirm
-
-1. Are fixed picker shortcuts enough for v1, or should players also rebind
-   picker slots? Prefer slots over per-blueprint bindings if this expands.
-2. Should letter bindings follow the typed character (recommended here) or the
-   physical key position, as the current camera letters do?
-3. Are browser-local settings and single-key bindings enough, or are account
-   sync or modifier combinations needed in v1?
+| Mapping seam | Gameplay handlers consume action IDs or picker slots from the shipped mapping instead of deciding which raw key invokes each gameplay action. Existing shortcut labels read from the same defaults where applicable. |
+| Priority | Exercise `A`/`S`/`D` with and without an eligible entity, `A` in Deliver, Build-to-Upgrade switching, and an unaffordable Build slot. The same owner claims the key as before; no second action fires. |
+| Key semantics | Verify physical camera/selection bindings and logical Terminal/entity bindings on a layout where they differ. Confirm existing focus guards, tap repeat behavior, pan with either alias, and pan release still work as before. |
+| Action parity | Move still waits for a target, `Shift` + Build slot still appends, and Self-Destruct still requires the existing confirmation. Escape still cancels in the existing applicable contexts. The same inputs produce the same intents. |
+| Scope | No new screens, settings state, persistence, or server changes. |
