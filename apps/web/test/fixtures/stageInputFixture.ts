@@ -1,12 +1,14 @@
-import React, { act } from "react";
+import React, { act, useEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { World } from "miniplex";
 import { afterEach, expect, vi } from "vitest";
 import type { Entity } from "@/features/gamestate/world";
 import { HUDProvider, useHUD, type HUDState } from "@/features/hud/components/HUDContext";
 
-// Mount the actual effect and HUD state. Only renderer, transport and boot dependencies
+// Mount the actual effects and HUD state. Only renderer, transport and boot dependencies
 // are doubled. Delivery is explicit (child before Stage); this is not a Pixi hit test.
+// mountClient adds the real EntityDetailPanel so the window capture claim and the Stage
+// bubble handler run against the same phase-aware window, as they do in the browser.
 type Point = { x: number; y: number };
 type Modifiers = { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 type PixiPointer = Point & Modifiers;
@@ -91,11 +93,47 @@ class DetailEvent<T> extends Event {
 class InputElement {}
 class TextAreaElement {}
 
-const state = { boot: { ready: true }, connected: true };
+// Model window-capture -> target -> window-bubble from actual registrations.
+// Capture registrations go to their own target; every other registration is a
+// bubble-phase listener on the window itself, so delivery order matches the DOM.
+class PhaseWindow extends EventTarget {
+  private captures = new Map<string, EventTarget>();
+
+  override addEventListener(...[type, listener, options]: Parameters<EventTarget["addEventListener"]>) {
+    if (typeof options === "boolean" ? options : options?.capture) {
+      const target = this.captures.get(type) ?? new EventTarget();
+      target.addEventListener(type, listener);
+      this.captures.set(type, target);
+    } else {
+      super.addEventListener(type, listener, options);
+    }
+  }
+
+  override removeEventListener(...[type, listener, options]: Parameters<EventTarget["removeEventListener"]>) {
+    if (typeof options === "boolean" ? options : options?.capture) {
+      this.captures.get(type)?.removeEventListener(type, listener);
+    } else {
+      super.removeEventListener(type, listener, options);
+    }
+  }
+
+  deliver(event: Event, target: EventTarget, stopped: () => boolean) {
+    // In a browser event.target is the same node at all three phases.
+    Object.defineProperty(event, "target", { value: target, configurable: true });
+    this.captures.get(event.type)?.dispatchEvent(event);
+    const claimedBeforeBubble = event.defaultPrevented;
+    if (!stopped()) target.dispatchEvent(event);
+    if (!stopped()) this.dispatchEvent(event);
+    return { claimedBeforeBubble };
+  }
+}
+
+const state = { boot: { ready: true }, connected: true, playerId: "me" };
 const game = { ready: true, runId: "", last: 0, world: new World<Entity>(), tick: vi.fn() };
 const queue = {
   setSendCallback: vi.fn(),
   getActiveEntityIds: () => [],
+  getEntityState: () => undefined,
   handleMoveCommand: vi.fn(),
   handleSentryCommand: vi.fn(),
   handleConvoyCommand: vi.fn(),
@@ -104,12 +142,27 @@ const queue = {
   handleRepairCommand: vi.fn(),
   handleResupplyCommand: vi.fn(),
   handleDeliverCommand: vi.fn(),
+  handleJettisonCargoCommand: vi.fn(),
+  handleCollectCommand: vi.fn(),
+  handleBuildCommand: vi.fn(),
+  handleUpgradeCommand: vi.fn(),
+  handleResearchCommand: vi.fn(),
+  handleSelfDestructCommand: vi.fn(),
 };
-const defs = {
+
+const makeEntityTypes = () => ({
   worker: { speed: 5, health: 50, hull_radius: 3, repair: true, collector: { collects: ["ore"] }, max_capacity: { ore: 11, gas: 0 } },
   hauler: { speed: 3, health: 100, hull_radius: 7, max_capacity: { ore: 30, gas: 5 } },
   depot: { depot: true, depot_range: 100, health: 100, max_capacity: { ore: 100, gas: 100 } },
+});
+type EntityTypes = ReturnType<typeof makeEntityTypes> & Record<string, Record<string, unknown>>;
+// Mutable so combined fixtures can add blueprints and eligibility without a second mock set.
+const content = {
+  entity_types: makeEntityTypes() as EntityTypes,
+  technologies: {} as Record<string, Record<string, unknown>>,
+  resource_types: {} as Record<string, Record<string, unknown>>,
 };
+const contentVersion = { value: "1" };
 
 vi.mock("pixi.js", () => ({
   Application, Container, Graphics, Sprite: Container,
@@ -121,13 +174,16 @@ vi.mock("pixi.js", () => ({
 vi.mock("@/features/gamestate/world", () => ({ game }));
 vi.mock("@/features/gamestate/components/BootContext", () => ({ useBoot: () => state.boot }));
 vi.mock("@/features/gamestate/connection", () => ({ gameConnection: { check: () => state.connected } }));
-vi.mock("@/features/users/components/identity/SessionContext", () => ({ useSession: () => ({ effectivePlayerId: "me" }) }));
+vi.mock("@/features/users/components/identity/SessionContext", () => ({ useSession: () => ({ effectivePlayerId: state.playerId }) }));
 vi.mock("@/features/intent-queue/intentQueueManager", () => ({ intentQueue: queue }));
 vi.mock("@/features/collection-routing/collectionRouting", () => ({ collectionRouting: {} }));
 vi.mock("@/features/pixijs/renderer/collectionRoute", () => ({ drawCollectionRoute: vi.fn() }));
 vi.mock("@/features/content/contentManager", () => ({ contentManager: {
-  getContent: () => ({ entity_types: defs }),
-  getEntityType: (id: keyof typeof defs) => defs[id],
+  getContent: () => content,
+  getContentVersion: () => contentVersion.value,
+  subscribe: () => () => {},
+  getEntityType: (id: string) => content.entity_types[id],
+  getResourceType: (id: string) => content.resource_types[id],
   registerRenderer: () => () => {},
   reportRendererFailure: vi.fn(),
 } }));
@@ -147,8 +203,12 @@ vi.mock("@/features/hud/graphics/hoverIndicator", () => ({ createHoverIndicator:
 vi.mock("@/features/hud/components/CoordsOverlay", () => ({ CoordsOverlay: () => null }));
 vi.mock("@/features/hud/components/FpsOverlay", () => ({ FpsOverlay: () => null }));
 vi.mock("@/features/hud/components/TooltipOverlay", () => ({ TooltipOverlay: () => null }));
-vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: { setIds() {}, getSnapshot: () => ({}), removeSource() {} } }));
-vi.mock("@/features/build-state/buildProgressMetrics", () => ({ buildProgressMetrics: { recordRenderedFrame() {} } }));
+vi.mock("@/features/hud/components/CollectionAssignment", () => ({ CollectionAssignment: () => null }));
+const buildProgressSnapshot = {};
+vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: {
+  subscribe: () => () => {}, getSnapshot: () => buildProgressSnapshot, setIds() {}, removeSource() {},
+} }));
+vi.mock("@/features/build-state/buildProgressMetrics", () => ({ buildProgressMetrics: { recordRenderedFrame() {}, recordPanelPaint() {} } }));
 vi.mock("@/features/input-actions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/input-actions")>();
   return { ...actual, gestureId: vi.fn(actual.gestureId), lookupStageKey: vi.fn(actual.lookupStageKey), isPanCode: vi.fn(actual.isPanCode) };
@@ -167,14 +227,33 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-export async function mountStage(...entities: Entity[]) {
+type MountOptions = {
+  entities: Entity[];
+  selected?: string[];
+  includePanel?: boolean;
+};
+
+async function mount({ entities, selected, includePanel = false }: MountOptions) {
   vi.clearAllMocks();
+  content.entity_types = makeEntityTypes();
+  content.technologies = {};
+  content.resource_types = {};
+  contentVersion.value = "1";
+  state.playerId = "me";
   game.world = new World<Entity>();
   for (const entity of entities) game.world.add(entity);
   game.ready = true;
   state.boot.ready = state.connected = true;
-  const browser = Object.assign(new EventTarget(), { setInterval: () => 1, clearInterval() {} });
-  const doc = Object.assign(new EventTarget(), { activeElement: null as object | null });
+  const browser = Object.assign(new PhaseWindow(), {
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+  });
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null as object | null,
+    documentElement: { style: { setProperty: () => {} } },
+  });
   const raf: FrameRequestCallback[] = [];
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -184,6 +263,7 @@ export async function mountStage(...entities: Entity[]) {
   vi.stubGlobal("HTMLInputElement", InputElement);
   vi.stubGlobal("HTMLTextAreaElement", TextAreaElement);
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => raf.push(cb));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("fetch", async (url: string) => {
     if (url !== "/api/players/palettes") throw new Error(`Unexpected stage test request: ${url}`);
     return { ok: true, json: async () => ({ palettes: {} }) };
@@ -192,12 +272,25 @@ export async function mountStage(...entities: Entity[]) {
   const query = vi.spyOn(game.world, "with");
   let hud!: ReturnType<typeof useHUD>;
   function Probe() { hud = useHUD(); return null; }
+  function SelectEntities() {
+    useEffect(() => { hud.actions.setSelection(selected ?? []); }, []);
+    return null;
+  }
   const { default: GameStage } = await import("@/features/pixijs/components/GameStage");
+  const { default: EntityDetailPanel } = includePanel
+    ? await import("@/features/hud/components/EntityDetailPanel")
+    : { default: undefined };
   const tree = () => React.createElement(HUDProvider, { persist: false, children: [
-    React.createElement(Probe, { key: "probe" }), React.createElement(GameStage, { key: "stage" }),
+    React.createElement(Probe, { key: "probe" }),
+    ...(includePanel ? [
+      React.createElement(SelectEntities, { key: "selection" }),
+      React.createElement(EntityDetailPanel as React.ComponentType, { key: "panel" }),
+    ] : []),
+    React.createElement(GameStage, { key: "stage" }),
   ] });
+  const nodeMock = () => ({ appendChild: vi.fn(), getBoundingClientRect: () => ({ height: 0 }), contains: () => false });
   await act(async () => {
-    root = create(tree(), { createNodeMock: () => ({ appendChild: vi.fn() }) });
+    root = create(tree(), { createNodeMock: nodeMock });
   });
   if (!app) throw new Error("Stage did not initialize");
   const { stage, canvas, ticker } = app;
@@ -238,16 +331,32 @@ export async function mountStage(...entities: Entity[]) {
     await act(async () => { browser.dispatchEvent(ev); });
     return ev.defaultPrevented;
   };
+  const deliverKey = async (key: string, props: Modifiers & { code?: string; repeat?: boolean; prevented?: boolean } = {}) => {
+    const { code, prevented, ...modifiers } = props;
+    const target = Object.assign(new EventTarget(), { closest: () => null });
+    const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), modifiers, { key, code });
+    if (prevented) event.preventDefault();
+    const stop = vi.spyOn(event, "stopImmediatePropagation");
+    const stopped = () => stop.mock.calls.length > 0 || event.cancelBubble;
+    let claimedBeforeBubble = false;
+    await act(async () => { claimedBeforeBubble = browser.deliver(event, target, stopped).claimedBeforeBubble; });
+    return { claimed: claimedBeforeBubble, stopped: stopped(), prevented: event.defaultPrevented };
+  };
   const doubleClick = async (button = 0, shiftKey = false) => {
     await act(async () => { canvas.dispatchEvent(Object.assign(new Event("dblclick"), { button, shiftKey })); });
   };
 
   return {
-    game, queue, world, minimap, box, query, pointer, key, doubleClick, tick, raf, windowRegistrations,
-    browser,
+    game, queue, world, minimap, box, query, pointer, key, deliverKey, doubleClick, tick, raf, windowRegistrations,
+    browser, content, get root() { return root!; },
     get hud() { return hud; },
     setMode: async (mode: HUDState["selectedAction"]) => { await act(async () => hud.actions.setSelectedAction(mode)); },
     select: async (...ids: string[]) => { await act(async () => hud.actions.setSelection(ids)); },
+    player: (id: string) => { state.playerId = id; },
+    refresh: async () => {
+      contentVersion.value = String(Number(contentVersion.value) + 1);
+      await act(async () => root?.update(tree()));
+    },
     focus: (where: "input" | "textarea" | "contenteditable" | null) => {
       doc.activeElement = where === "input" ? new InputElement() : where === "textarea" ? new TextAreaElement()
         : where === "contenteditable" ? { isContentEditable: true } : null;
@@ -261,4 +370,13 @@ export async function mountStage(...entities: Entity[]) {
       await act(async () => { browser.dispatchEvent(new DetailEvent(type, { detail })); });
     },
   };
+}
+
+export async function mountStage(...entities: Entity[]) {
+  return mount({ entities });
+}
+
+/** Mount the reviewed Stage slice together with the reviewed EntityDetailPanel seam. */
+export async function mountClient(entities: Entity[], selected: string[]) {
+  return mount({ entities, selected, includePanel: true });
 }

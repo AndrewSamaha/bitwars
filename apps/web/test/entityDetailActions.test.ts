@@ -121,7 +121,10 @@ const deliverKey = async (key: string, options: KeyOptions = {}) => {
   const atTarget = vi.fn((_claimed: boolean) => {});
   target.addEventListener("keydown", event => atTarget(event.defaultPrevented));
   bubble.mockClear();
-  const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), keyboard, { key });
+  // A browser KeyboardEvent always carries boolean modifier flags; a bare Event
+  // leaves them undefined, which would silently skip the handler's Shift branch.
+  const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }),
+    { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, keyboard, { key });
   const stop = vi.spyOn(event, "stopImmediatePropagation");
   if (prevented) event.preventDefault();
   const stopped = () => stop.mock.calls.length > 0;
