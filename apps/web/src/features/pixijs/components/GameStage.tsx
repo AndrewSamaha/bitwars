@@ -92,7 +92,7 @@ export default function GameStage() {
   const [moveDebug, setMoveDebug] = useState<string>("idle");
   const { effectivePlayerId } = useSession();
   const {
-    actions: { setHovered, setApp, clearApp, setCamera, setSelection, addSelection, removeSelection, setSelectedAction, setMeasuring, setTerminalOpen },
+    actions: { setHovered, setApp, clearApp, setCamera, setSelection, addSelection, removeSelection, setSelectedAction, setTerminalOpen },
     selectors,
     refs: { inputRef },
   } = useHUD();
@@ -833,53 +833,14 @@ export default function GameStage() {
           buildProgressStore.setIds(buildProgressSource, entityIds);
         };
 
-        // Keyboard shortcuts for local modes and commands.
+        // Entity action shortcuts are handled by the HUD before camera and terminal keys.
         const onKeyDown = (ev: KeyboardEvent) => {
-          if (!bootReadyRef.current || !gameConnection.check()) return;
+          if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check()) return;
           const sel = latestSelectorsRef.current;
           if ((ev.key === "i" || ev.key === "I") && !isFocusInEditable()) {
             setTerminalOpen(true);
             requestAnimationFrame(() => inputRef.current?.focus());
             ev.preventDefault();
-          } else if (ev.code === "KeyD" && !isFocusInEditable() && sel.selectionCount === 1) {
-            if (!ev.repeat) setMeasuring(!sel.isMeasuring);
-            ev.preventDefault();
-          } else if (ev.code === "KeyM" && !isFocusInEditable()) {
-            if (sel.hasSelection) {
-              setSelectedAction('Move');
-              ev.preventDefault();
-            }
-          } else if (ev.code === "KeyE" && !isFocusInEditable()) {
-            if (sel.selectionCount >= 1 && sel.selectionCount <= 256 && sel.selectedEntities.every((id) => {
-              const type = findLiveEntityById(id)?.entity_type_id ?? "";
-              return (contentManager.getEntityType(type)?.speed ?? 0) > 0;
-            })) { setSelectedAction("Escort"); ev.preventDefault(); }
-          } else if (ev.code === "KeyP" && !isFocusInEditable()) {
-            if (sel.selectionCount >= 1 && sel.selectionCount <= 256 && sel.selectedEntities.every((id) => {
-              const type = findLiveEntityById(id)?.entity_type_id ?? "";
-              return (contentManager.getEntityType(type)?.speed ?? 0) > 0;
-            })) { setSelectedAction("Sentry"); ev.preventDefault(); }
-          } else if (ev.code === "KeyV" && !isFocusInEditable()) {
-            if (sel.selectionCount >= 2 && sel.selectionCount <= 256 && sel.selectedEntities.every((id) => {
-              const type = findLiveEntityById(id)?.entity_type_id ?? "";
-              return (contentManager.getEntityType(type)?.speed ?? 0) > 0;
-            })) {
-              setSelectedAction("Convoy");
-              ev.preventDefault();
-            }
-          } else if (ev.key === 'c' || ev.key === 'C') {
-            if (sel.hasSelection) {
-              window.dispatchEvent(new Event("bitwars:open-collect-picker"));
-            }
-          } else if ((ev.key === "r" || ev.key === "R") && !isFocusInEditable()) {
-            const canRepair = sel.hasSelection && sel.selectedEntities.every((id) => {
-              const entityTypeId = findLiveEntityById(id)?.entity_type_id ?? "";
-              return Boolean(contentManager.getEntityType(entityTypeId)?.repair);
-            });
-            if (canRepair) setSelectedAction("Repair");
-          } else if (ev.key === 'Escape') {
-            setSelectedAction(null);
-            setMeasuring(false);
           } else if (ev.code === "Space" && !isFocusInEditable()) {
             const myId = myPlayerIdRef.current;
             if (!myId) return;
@@ -1000,7 +961,7 @@ export default function GameStage() {
           measureGraphics.clear();
           measureLabel.visible = false;
           const sel = latestSelectorsRef.current;
-          if (!sel.isMeasuring || sel.selectionCount !== 1 || !measurePointer) return;
+          if (sel.selectedAction !== "Measure" || sel.selectionCount !== 1 || !measurePointer) return;
           const entity = findLiveEntityById(sel.firstSelectedId ?? "");
           if (!entity?.pos) return;
           const start = worldContainer.toGlobal(entity.pos);

@@ -37,8 +37,11 @@ export type HUDPanels = {
 export type HUDState = {
   selectedEntities: EntityId[];     // ordered array if you care about last-selected
   selectedSet: Set<EntityId>;       // fast membership checks
-  selectedAction: "Assign" | "Escort" | "Sentry" | "Convoy" | "Move" | "Repair" | { kind: "Deliver" | "Transport" | "Resupply"; resourceTypeIds: string[]; donorId?: string } | null;
-  isMeasuring: boolean;
+  selectedAction:
+    | "Assign" | "Escort" | "Sentry" | "Convoy" | "Move" | "Repair" | "Measure"
+    | "Collect" | "Build" | "Upgrade" | "Research" | "SelfDestruct"
+    | { kind: "Deliver" | "Transport" | "Resupply"; resourceTypeIds: string[]; donorId?: string }
+    | null;
   panels: HUDPanels;
   // Misc ephemeral HUD data
   hoveredEntity: Entity | null;
@@ -61,7 +64,6 @@ const defaultState: HUDState = {
   selectedEntities: [],
   selectedSet: new Set(),
   selectedAction: null,
-  isMeasuring: false,
   panels: {
     minimapOpen: true,
     inventoryOpen: false,
@@ -90,7 +92,6 @@ type Action =
   | { type: "SELECT_REMOVE"; ids: EntityId[] }                    // remove from selection
   | { type: "SELECT_CLEAR" }
   | { type: "ACTION_SET"; value: HUDState["selectedAction"] }
-  | { type: "MEASURE_SET"; value: boolean }
   | { type: "PANEL_SET"; key: keyof HUDPanels; value: boolean }
   | { type: "PANEL_TOGGLE"; key: keyof HUDPanels }
   | { type: "HOVER_SET"; entity: Entity | null }
@@ -131,10 +132,7 @@ function reducer(state: HUDState, action: Action): HUDState {
       return { ...state, selectedEntities: [], selectedSet: new Set() };
 
     case "ACTION_SET":
-      return { ...state, selectedAction: action.value, isMeasuring: action.value ? false : state.isMeasuring };
-
-    case "MEASURE_SET":
-      return { ...state, isMeasuring: action.value, selectedAction: action.value ? null : state.selectedAction };
+      return { ...state, selectedAction: action.value };
 
     case "PANEL_SET":
       return { ...state, panels: { ...state.panels, [action.key]: action.value } };
@@ -208,7 +206,6 @@ type HUDContextValue = {
     removeSelection: (ids: EntityId[]) => void;
     clearSelection: () => void;
     setSelectedAction: (value: HUDState["selectedAction"]) => void;
-    setMeasuring: (value: boolean) => void;
     setPanel: (key: keyof HUDPanels, value: boolean) => void;
     togglePanel: (key: keyof HUDPanels) => void;
     setHovered: (entity: Entity | null) => void;
@@ -229,7 +226,6 @@ type HUDContextValue = {
     selectionCount: number;
     isSelected: (id: EntityId) => boolean;
     selectedAction: HUDState["selectedAction"];
-    isMeasuring: boolean;
     selectedEntities: EntityId[];
     firstSelectedId: EntityId | null;
     isPanelOpen: (key: keyof HUDPanels) => boolean;
@@ -307,7 +303,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       removeSelection: (ids: EntityId[]) => dispatch({ type: "SELECT_REMOVE", ids }),
       clearSelection: () => dispatch({ type: "SELECT_CLEAR" }),
       setSelectedAction: (value: HUDState["selectedAction"]) => dispatch({ type: "ACTION_SET", value }),
-      setMeasuring: (value: boolean) => dispatch({ type: "MEASURE_SET", value }),
 
       setPanel: (key: keyof HUDPanels, value: boolean) => dispatch({ type: "PANEL_SET", key, value }),
       togglePanel: (key: keyof HUDPanels) => dispatch({ type: "PANEL_TOGGLE", key }),
@@ -336,7 +331,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       selectionCount: state.selectedEntities.length,
       isSelected: (id: EntityId) => state.selectedSet.has(id),
       selectedAction: state.selectedAction,
-      isMeasuring: state.isMeasuring,
       selectedEntities: state.selectedEntities,
       firstSelectedId: state.selectedEntities.length > 0 ? state.selectedEntities[0]! : null,
       isPanelOpen: (key: keyof HUDPanels) => !!state.panels[key],
@@ -353,7 +347,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       state.selectedEntities.length,
       state.selectedSet,
       state.selectedAction,
-      state.isMeasuring,
       state.selectedEntities,
       state.panels,
       state.isTerminalOpen,

@@ -7,6 +7,7 @@ This directory contains specifications, designs, and decision records for the pr
 ## Index
 
 - Requirements
+  - [Client input action mapping (v1 draft)](./requirements/configurable-keyboard-controls.md)
   - [Entity Intent System Requirements](./requirements/entity-intents.md)
   - [Entities and Abilities Requirements](./requirements/entities-and-abilities.md)
   - [Localized Resources](./requirements/localized_resources.md)
@@ -16,6 +17,7 @@ This directory contains specifications, designs, and decision records for the pr
   - [Resource field deprecations](./requirements/resource-field-deprecations.md)
 - Architecture Decision Records (ADRs)
   - See [docs/adr/](./adr/)
+- [Design idioms](./idioms/README.md)
 - Production
   - [Hosting Options and Cost Estimates](./production/hosting.md)
 - Glossary
@@ -32,7 +34,7 @@ This directory contains specifications, designs, and decision records for the pr
 
 ## Client notifications
 
-`apps/web/src/features/hud/messages.ts` defines the event-level `MessageInput` kinds and formats their titles, text, and entity focus metadata. `LifecycleToasts.tsx` publishes these messages to the HUD log and toast; `MessageLogEntry.kind` preserves the kind for future delivery rules. Route planner failures can provide their own reason text as payload. New client notifications should add a kind and formatter case here rather than format titles in their event handlers.
+See [One event, multiple cues](./idioms/one-event-multiple-cues.md) for the browser event, sound effect, toast, Terminal log, and minimap delivery contract.
 
 ## Contributing to Docs
 
