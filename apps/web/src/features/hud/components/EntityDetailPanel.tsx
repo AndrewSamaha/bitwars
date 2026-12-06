@@ -3,11 +3,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoot } from "@/features/gamestate/components/BootContext";
 import { gameConnection } from "@/features/gamestate/connection";
-import { useHUD } from "@/features/hud/components/HUDContext";
+import { useHUD, type HUDState } from "@/features/hud/components/HUDContext";
 import { game } from "@/features/gamestate/world";
 import { contentManager } from "@/features/content/contentManager";
 import { CollectionAssignment } from "./CollectionAssignment";
-import AvailableAction, { ActionDef } from "@/features/hud/components/AvailableAction";
+import AvailableAction, { type ActionDef } from "@/features/hud/components/AvailableAction";
+import { gestureId, hudKeys, lookupHudKey, type EntityActionId } from "@/features/input-actions";
 import { intentQueue } from "@/features/intent-queue/intentQueueManager";
 import { GAMESTATE_UPDATED_EVENT } from "@/features/gamestate/events";
 import { transferableResourceAmount } from "@/features/hud/resourceInventory";
@@ -18,6 +19,30 @@ import { useSession } from "@/features/users/components/identity/SessionContext"
 import { advanceSelfDestructConfirmation, createSelfDestructConfirmation, type SelfDestructConfirmation } from "@/features/hud/selfDestructConfirmation";
 
 const GAMESTATE_UI_REFRESH_INTERVAL_MS = 100;
+const cancelHint = hudKeys.cancel.slice(0, 3);
+
+type LegacyKind = Extract<HUDState["selectedAction"], string>
+  | Extract<HUDState["selectedAction"], { kind: string }>["kind"]
+  | "JettisonCargo";
+
+const legacyKind = {
+  "entity.move": "Move",
+  "entity.convoy": "Convoy",
+  "entity.escort": "Escort",
+  "entity.sentry": "Sentry",
+  "entity.measureDistance": "Measure",
+  "entity.assign": "Assign",
+  "entity.collect": "Collect",
+  "entity.resupply": "Resupply",
+  "entity.deliver": "Deliver",
+  "entity.transport": "Transport",
+  "entity.build": "Build",
+  "entity.upgrade": "Upgrade",
+  "entity.research": "Research",
+  "entity.repair": "Repair",
+  "entity.jettisonCargo": "JettisonCargo",
+  "entity.selfDestruct": "SelfDestruct",
+} as const satisfies Record<EntityActionId, LegacyKind>;
 
 function MaintenanceCosts({ entityTypeId }: { entityTypeId: string }) {
   const definition = contentManager.getEntityType(entityTypeId);
@@ -230,25 +255,25 @@ export default function EntityDetailPanel() {
       (contentManager.getEntityType(idToType.get(id) ?? "")?.collector?.collects?.length ?? 0) > 0,
     );
     return [
-      { key: "m", name: "move", enabled: true, value: "Move" },
-      ...(selectedEntities.length >= 2 ? [{ key: "v", name: "convoy", enabled: selectedEntities.length <= 256 && selectedEntities.every((id) =>
-        (contentManager.getEntityType(idToType.get(id) ?? "")?.speed ?? 0) > 0), value: "Convoy" as const }] : []),
-      { key: "e", name: "escort", value: "Escort", enabled: selectedEntities.length >= 1 && selectedEntities.length <= 256
+      { id: "entity.move", name: "move", enabled: true },
+      ...(selectedEntities.length >= 2 ? [{ id: "entity.convoy" as const, name: "convoy", enabled: selectedEntities.length <= 256 && selectedEntities.every((id) =>
+        (contentManager.getEntityType(idToType.get(id) ?? "")?.speed ?? 0) > 0) }] : []),
+      { id: "entity.escort", name: "escort", enabled: selectedEntities.length >= 1 && selectedEntities.length <= 256
         && selectedEntities.every((id) => (contentManager.getEntityType(idToType.get(id) ?? "")?.speed ?? 0) > 0) },
-      { key: "p", name: "sentry", value: "Sentry", enabled: selectedEntities.length >= 1 && selectedEntities.length <= 256
+      { id: "entity.sentry", name: "sentry", enabled: selectedEntities.length >= 1 && selectedEntities.length <= 256
         && selectedEntities.every((id) => (contentManager.getEntityType(idToType.get(id) ?? "")?.speed ?? 0) > 0) },
-      { key: "d", name: "distance", enabled: selectedEntities.length === 1, value: "Measure" },
-      ...(canCollect ? [{ key: "a", name: "assign", value: "Assign" as const }] : []),
-      { key: "c", name: "collect", enabled: canCollect, value: "Collect" },
-      ...(canResupply ? [{ key: "h", name: "resupply", value: "Resupply" as const }] : []),
-      ...(canDeliver ? [{ key: "l", name: "deliver", value: "Deliver" as const }] : []),
-      ...(canTransport ? [{ key: "o", name: "transport resources", value: "Transport" as const }] : []),
-      { key: "b", name: "build", enabled: canBuild, value: "Build" },
-      { key: "u", name: "upgrade", enabled: canUpgrade, value: "Upgrade" },
-      { key: "t", name: "research", enabled: canResearch, value: "Research" },
-      { key: "r", name: "repair", enabled: canRepair, value: "Repair" },
-      ...(canJettisonCargo ? [{ key: "j", name: "jettison cargo", value: "JettisonCargo" as const }] : []),
-      { key: "s", name: "self destruct", enabled: canSelfDestruct, value: "SelfDestruct" },
+      { id: "entity.measureDistance", name: "distance", enabled: selectedEntities.length === 1 },
+      ...(canCollect ? [{ id: "entity.assign" as const, name: "assign" }] : []),
+      { id: "entity.collect", name: "collect", enabled: canCollect },
+      ...(canResupply ? [{ id: "entity.resupply" as const, name: "resupply" }] : []),
+      ...(canDeliver ? [{ id: "entity.deliver" as const, name: "deliver" }] : []),
+      ...(canTransport ? [{ id: "entity.transport" as const, name: "transport resources" }] : []),
+      { id: "entity.build", name: "build", enabled: canBuild },
+      { id: "entity.upgrade", name: "upgrade", enabled: canUpgrade },
+      { id: "entity.research", name: "research", enabled: canResearch },
+      { id: "entity.repair", name: "repair", enabled: canRepair },
+      ...(canJettisonCargo ? [{ id: "entity.jettisonCargo" as const, name: "jettison cargo" }] : []),
+      { id: "entity.selfDestruct", name: "self destruct", enabled: canSelfDestruct },
     ];
   };
   // Shared build options are intersected above; other action gates retain their existing behavior.
@@ -328,7 +353,8 @@ export default function EntityDetailPanel() {
     return () => cancelAnimationFrame(frame);
   }, [buildStateById, firstId, isSelectedEntityBuilding]);
 
-  const activateAction = (val: ActionDef["value"]) => {
+  const activateEntityAction = (id: EntityActionId) => {
+    const val = legacyKind[id];
     if (val === "SelfDestruct") {
       if (!canSelfDestruct || !effectivePlayerId) return;
       updateConfirmation(createSelfDestructConfirmation(selectedIdsKey, effectivePlayerId));
@@ -349,7 +375,7 @@ export default function EntityDetailPanel() {
     if (val === "Collect") {
       if (collectOptions.length === 0) return;
       if (collectOptions.length === 1) {
-        startCollection({ resourceTypeId: collectOptions[0], nearestCompatible: false });
+        panelActions["collect.chooseResource"](collectOptions[0]);
         return;
       }
     }
@@ -387,8 +413,6 @@ export default function EntityDetailPanel() {
       }
     }
   };
-  // Reserve n for the explicit nearest-compatible collection mode.
-  const optionKeys = "qwetasdfgzxcvb";
   const canAffordCosts = (entityId: string, costs: Record<string, number>) =>
     canAffordAction(entityId, entities, entityTypes, costs);
   const canAfford = (entityTypeId: string, entityIds = selectedEntities) => {
@@ -415,6 +439,23 @@ export default function EntityDetailPanel() {
     actions.setSelectedAction(null);
     const entityId = Number(firstId);
     if (Number.isFinite(entityId)) intentQueue.handleResearchCommand(entityId, technologyId);
+  };
+
+  const panelActions = {
+    "build.chooseBlueprint": startBuild,
+    "upgrade.chooseBlueprint": startUpgrade,
+    "research.chooseTechnology": startResearch,
+    "collect.chooseResource": (resourceTypeId: string) => startCollection({ resourceTypeId, nearestCompatible: false }),
+    "collect.chooseNearest": () => startCollection({ nearestCompatible: true }),
+    "transfer.toggleResource": toggleDeliveryResource,
+    "deliver.selectAllResources": (selection: NonNullable<typeof deliverySelection>) => {
+      actions.setSelectedAction({ ...selection, resourceTypeIds: deliveryOptions });
+    },
+    "assign.useAutomaticDepot": () => {
+      selectedEntities.forEach(id => intentQueue.handleAssignCommand(Number(id), 0));
+      actions.setSelectedAction(null);
+    },
+    "selection.selectOnly": (id: string) => actions.setSelection([id]),
   };
 
   const confirmSelfDestructLetter = (key: string) => {
@@ -454,7 +495,7 @@ export default function EntityDetailPanel() {
         }
         return;
       }
-      if (event.key === "Escape" && selectedAction) {
+      if (lookupHudKey("mode", event.key) === "mode.cancel" && selectedAction) {
         event.preventDefault();
         actions.setSelectedAction(null);
         return;
@@ -464,47 +505,53 @@ export default function EntityDetailPanel() {
         || event.ctrlKey || event.metaKey || event.altKey) return;
 
       const key = event.key.toLowerCase();
-      const shortcut = availableActions.find(action => action.key === key && action.enabled !== false);
-      // B and U have always switched to their menus before using an option key.
-      if (shortcut && (shortcut.value === "Build" || shortcut.value === "Upgrade") && actionKind !== shortcut.value) {
+      const id = lookupHudKey("entity", key);
+      const shortcut = id && availableActions.find(action => action.id === id && action.enabled !== false);
+      const shortcutKind = shortcut && legacyKind[shortcut.id];
+      // A different Build/Upgrade picker takes priority over any option slot.
+      if (shortcut && (shortcutKind === "Build" || shortcutKind === "Upgrade") && actionKind !== shortcutKind) {
         event.preventDefault();
-        if (!event.repeat) activateAction(shortcut.value);
+        if (!event.repeat) activateEntityAction(shortcut.id);
         return;
       }
 
-      if (deliverySelection && (key === "a" || /^[1-9]$/.test(key))) {
+      const transfer = deliverySelection && lookupHudKey("transfer", key);
+      if (deliverySelection && transfer) {
         event.preventDefault();
         if (event.repeat) return;
-        if (key === "a" && !transportSelection) {
-          actions.setSelectedAction({ ...deliverySelection, resourceTypeIds: deliveryOptions });
+        if (transfer.id === "deliver.selectAllResources") {
+          // Transport reserves this key without selecting all resources.
+          if (!transportSelection) panelActions[transfer.id](deliverySelection);
         } else {
-          const resource = deliveryOptions[Number(key) - 1];
-          if (resource) toggleDeliveryResource(resource);
+          const resource = deliveryOptions[transfer.slot];
+          if (resource) panelActions["transfer.toggleResource"](resource);
         }
         return;
       }
-      const index = optionKeys.indexOf(key);
-      if (actionKind === "Collect" && (key === "n" || collectOptions[index])) {
+
+      const option = lookupHudKey("option", key);
+      const index = option?.id === "picker.optionSlot" ? option.slot : -1;
+      if (actionKind === "Collect" && (option?.id === "collect.chooseNearest" || collectOptions[index])) {
         event.preventDefault();
         if (!event.repeat) {
-          if (key === "n") startCollection({ nearestCompatible: true });
-          else startCollection({ resourceTypeId: collectOptions[index], nearestCompatible: false });
+          if (option?.id === "collect.chooseNearest") panelActions[option.id]();
+          else panelActions["collect.chooseResource"](collectOptions[index]);
         }
         return;
       }
       if (actionKind === "Build" && buildOptions[index]) {
         event.preventDefault();
-        if (!event.repeat) startBuild(buildOptions[index].entity_type_id, event.shiftKey);
+        if (!event.repeat) panelActions["build.chooseBlueprint"](buildOptions[index].entity_type_id, event.shiftKey);
         return;
       }
       if (actionKind === "Upgrade" && upgradeOptions[index]) {
         event.preventDefault();
-        if (!event.repeat) startUpgrade(upgradeOptions[index].entity_type_id);
+        if (!event.repeat) panelActions["upgrade.chooseBlueprint"](upgradeOptions[index].entity_type_id);
         return;
       }
-      if (shortcut && !(hasOpenPicker && (shortcut.value === "JettisonCargo" || shortcut.value === "SelfDestruct"))) {
+      if (shortcut && !(hasOpenPicker && (shortcutKind === "JettisonCargo" || shortcutKind === "SelfDestruct"))) {
         event.preventDefault();
-        if (!event.repeat) activateAction(shortcut.value);
+        if (!event.repeat) activateEntityAction(shortcut.id);
       }
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
@@ -528,7 +575,7 @@ export default function EntityDetailPanel() {
                       <button
                         type="button"
                         className="cursor-pointer font-mono hover:underline focus-visible:underline"
-                        onClick={() => actions.setSelection([id])}
+                        onClick={() => panelActions[gestureId("panel", "selectOnly")](id)}
                         aria-label={`Select only ${idToType.get(id) ?? "entity"} (id: ${id})`}
                       >
                         {idToType.get(id) ?? "—"}
@@ -624,10 +671,10 @@ export default function EntityDetailPanel() {
             <div className="mt-2 flex items-center gap-2">
               {availableActions.map((a) => (
                 <AvailableAction
-                  key={a.value}
+                  key={a.id}
                   action={a}
-                  active={a.value === actionKind}
-                  onClick={(action) => activateAction(action.value)}
+                  active={legacyKind[a.id] === actionKind}
+                  onActivate={activateEntityAction}
                 />
               ))}
             </div>
@@ -651,33 +698,30 @@ export default function EntityDetailPanel() {
             )}
             {selectedAction === "Assign" && <div className="mt-2 text-xs text-muted-foreground">
               Click a friendly depot to assign collection deliveries. Solar collectors require coverage; workers travel to the depot.
-              <button type="button" className="ml-2 rounded border px-2 py-1" onClick={() => {
-                selectedEntities.forEach(id => intentQueue.handleAssignCommand(Number(id), 0));
-                actions.setSelectedAction(null);
-              }}>Use automatic destination</button> · [Esc] cancel
+              <button type="button" className="ml-2 rounded border px-2 py-1" onClick={() => panelActions[gestureId("panel", "automaticDepot")]()}>Use automatic destination</button> · [{cancelHint}] cancel
             </div>}
             {resupplySelection && <div className="mt-2 text-xs text-muted-foreground">
-              Click a friendly depot to fill all resources to carrying capacity · Shift-click to queue · [Esc] cancel
+              Click a friendly depot to fill all resources to carrying capacity · Shift-click to queue · [{cancelHint}] cancel
             </div>}
             {deliverySelection && (
               <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-xs">
                 <span className="text-muted-foreground">{transportSelection ? `Transport${transportSelection.donorId ? ` from ${transportSelection.donorId}` : ""}:` : "Deliver:"}</span>
                 {!transportSelection && <button type="button" className="rounded border border-border bg-muted px-2 py-1 hover:bg-accent disabled:opacity-40"
-                  onClick={() => actions.setSelectedAction({ ...deliverySelection, resourceTypeIds: deliveryOptions })}>
-                  [A]ll
+                  onClick={() => panelActions[gestureId("panel", "selectAll")](deliverySelection)}>
+                  [{hudKeys.selectAll.toUpperCase()}]ll
                 </button>}
                 {deliveryOptions.map((resource, index) => (
                   <button key={resource} type="button"
                     aria-pressed={deliverySelection.resourceTypeIds.includes(resource)}
-                    onClick={() => toggleDeliveryResource(resource)}
+                    onClick={() => panelActions[gestureId("panel", "toggleResource")](resource)}
                     className={`rounded border px-2 py-1 ${deliverySelection.resourceTypeIds.includes(resource)
                       ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted hover:bg-accent"}`}>
-                    {index < 9 ? `[${index + 1}] ` : ""}{contentManager.getResourceType(resource)?.display_name ?? resource}
+                    {index < hudKeys.resourceSlots.length ? `[${hudKeys.resourceSlots[index]}] ` : ""}{contentManager.getResourceType(resource)?.display_name ?? resource}
                     {` (${(deliveryAmounts.get(resource) ?? 0).toFixed(1)})`}
                   </button>
                 ))}
                 <span className="text-muted-foreground">{transportSelection && !transportSelection.donorId ? "Click a friendly source depot"
-                  : deliverySelection.resourceTypeIds.length ? "Click a friendly destination depot" : deliveryOptions.length ? "Select a resource first" : "Donor has no compatible resources available"} · [Esc] cancel</span>
+                  : deliverySelection.resourceTypeIds.length ? "Click a friendly destination depot" : deliveryOptions.length ? "Select a resource first" : "Donor has no compatible resources available"} · [{cancelHint}] cancel</span>
               </div>
             )}
             {selectedAction === "Collect" && (
@@ -685,22 +729,22 @@ export default function EntityDetailPanel() {
                 <span className="text-muted-foreground">Collect:</span>
                 <button
                   type="button"
-                  onClick={() => startCollection({ nearestCompatible: true })}
+                  onClick={() => panelActions[gestureId("panel", "nearest")]()}
                   className="rounded border border-border bg-muted px-2 py-1 hover:bg-accent"
                 >
-                  [n] nearest
+                  [{hudKeys.nearest}] nearest
                 </button>
                 {collectOptions.map((resourceType, index) => (
                   <button
                     key={resourceType}
                     type="button"
-                    onClick={() => startCollection({ resourceTypeId: resourceType, nearestCompatible: false })}
+                    onClick={() => panelActions[gestureId("panel", "collectOption")](resourceType)}
                     className="rounded border border-border bg-muted px-2 py-1 hover:bg-accent"
                   >
-                    [{optionKeys[index]}] {contentManager.getResourceType(resourceType)?.display_name ?? resourceType}
+                    [{hudKeys.optionSlots[index]}] {contentManager.getResourceType(resourceType)?.display_name ?? resourceType}
                   </button>
                 ))}
-                <span className="text-muted-foreground">[Esc] cancel</span>
+                <span className="text-muted-foreground">[{cancelHint}] cancel</span>
               </div>
             )}
             {selectedAction === "Build" && (
@@ -715,14 +759,14 @@ export default function EntityDetailPanel() {
                       key={option.entity_type_id}
                       type="button"
                       disabled={!enabled}
-                      onClick={event => startBuild(option.entity_type_id, event.shiftKey)}
+                      onClick={event => panelActions[gestureId("panel", "buildOption")](option.entity_type_id, event.shiftKey)}
                       className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}
                     >
-                      [{optionKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
+                      [{hudKeys.optionSlots[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
                     </button>
                   );
                 })}
-                <span className="text-muted-foreground">[Esc] cancel</span>
+                <span className="text-muted-foreground">[{cancelHint}] cancel</span>
               </div>
             )}
             {selectedAction === "Upgrade" && (
@@ -737,14 +781,14 @@ export default function EntityDetailPanel() {
                       key={option.entity_type_id}
                       type="button"
                       disabled={!enabled}
-                      onClick={() => startUpgrade(option.entity_type_id)}
+                      onClick={() => panelActions[gestureId("panel", "upgradeOption")](option.entity_type_id)}
                       className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}
                     >
-                      [{optionKeys[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
+                      [{hudKeys.optionSlots[index]?.toUpperCase()}] {option.entity_type_id} — {costText}
                     </button>
                   );
                 })}
-                <span className="text-muted-foreground">[Esc] cancel</span>
+                <span className="text-muted-foreground">[{cancelHint}] cancel</span>
               </div>
             )}
             {selectedAction === "Research" && (
@@ -755,9 +799,9 @@ export default function EntityDetailPanel() {
                   const costs = technology?.research_cost ?? {};
                   const enabled = canAffordCosts(firstId, costs);
                   const costText = Object.entries(costs).map(([resource, amount]) => `${amount} ${resource}`).join(", ");
-                  return <button key={technologyId} type="button" disabled={!enabled} onClick={() => startResearch(technologyId)} className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}>{technology?.display_name ?? technologyId} — {costText}</button>;
+                  return <button key={technologyId} type="button" disabled={!enabled} onClick={() => panelActions[gestureId("panel", "researchOption")](technologyId)} className={enabled ? "rounded border border-border bg-muted px-2 py-1 hover:bg-accent" : "cursor-not-allowed rounded border border-border bg-muted/50 px-2 py-1 text-muted-foreground"}>{technology?.display_name ?? technologyId} — {costText}</button>;
                 })}
-                <span className="text-muted-foreground">[Esc] cancel</span>
+                <span className="text-muted-foreground">[{cancelHint}] cancel</span>
               </div>
             )}
           </div>
