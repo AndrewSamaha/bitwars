@@ -124,7 +124,12 @@ export function gestureId<S extends keyof Gestures, G extends keyof Gestures[S]>
   surface: S,
   recognized: G,
 ): Gestures[S][G] {
-  if (!Object.hasOwn(gestureDefaults, surface) || !Object.hasOwn(gestureDefaults[surface], recognized)) {
+  if (
+    typeof surface !== "string" ||
+    typeof recognized !== "string" ||
+    !Object.hasOwn(gestureDefaults, surface) ||
+    !Object.hasOwn(gestureDefaults[surface], recognized)
+  ) {
     throw new TypeError("Unknown input gesture");
   }
   return gestureDefaults[surface][recognized];

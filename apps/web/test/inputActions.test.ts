@@ -173,6 +173,22 @@ describe("recognized gestures", () => {
       expect(isPanCode(key)).toBe(false);
     }
   });
+
+  it("rejects coercible surfaces and tokens without converting them to property keys", () => {
+    let coercions = 0;
+    const token = {
+      [Symbol.toPrimitive]: () => (++coercions === 1 ? "buildOption" : "__proto__"),
+    };
+    const surface = {
+      [Symbol.toPrimitive]: () => {
+        coercions++;
+        return "panel";
+      },
+    };
+    expect(() => Reflect.apply(gestureId, undefined, ["panel", token])).toThrow(TypeError);
+    expect(() => Reflect.apply(gestureId, undefined, [surface, "buildOption"])).toThrow(TypeError);
+    expect(coercions).toBe(0);
+  });
 });
 
 it("freezes default records, alias tuples, and every kind of match at runtime", () => {
