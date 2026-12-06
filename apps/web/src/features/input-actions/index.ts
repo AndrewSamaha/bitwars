@@ -36,6 +36,7 @@ export function lookupHudKey(scope: "entity", lowerKey: string): EntityActionId 
 export function lookupHudKey(scope: "option", lowerKey: string): OptionMatch | undefined;
 export function lookupHudKey(scope: "transfer", lowerKey: string): TransferMatch | undefined;
 export function lookupHudKey(scope: "mode" | "entity" | "option" | "transfer", key: string) {
+  if (typeof key !== "string") return undefined;
   switch (scope) {
     case "mode":
       return key === hudKeys.cancel ? cancelId : undefined;

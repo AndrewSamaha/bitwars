@@ -84,6 +84,20 @@ describe("HUD key candidates", () => {
     expect(Reflect.apply(lookupHudKey, undefined, ["constructor", "a"])).toBeUndefined();
   });
 
+  it("ignores non-string HUD keys without coercing them", () => {
+    let coerced = false;
+    const optionKey = {
+      [Symbol.toPrimitive]: () => {
+        coerced = true;
+        return "q";
+      },
+    };
+    expect(Reflect.apply(lookupHudKey, undefined, ["option", ["q"]])).toBeUndefined();
+    expect(Reflect.apply(lookupHudKey, undefined, ["option", optionKey])).toBeUndefined();
+    expect(Reflect.apply(lookupHudKey, undefined, ["transfer", null])).toBeUndefined();
+    expect(coerced).toBe(false);
+  });
+
   it("preserves the letter picker's synthetic indexOf matches, not the transfer picker's", () => {
     for (const [key, slot] of [["", 0], ["qwe", 0], ["tasd", 3], ["cvb", 11]] as const) {
       expect(lookupHudKey("option", key)).toEqual({ id: "picker.optionSlot", slot });

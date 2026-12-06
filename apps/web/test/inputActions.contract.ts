@@ -8,6 +8,8 @@ import {
   panCodes,
 } from "../src/features/input-actions";
 
+type AssertNever<T extends never> = T;
+
 // Compiled by typecheck, not executed. Payload contracts live with the owner.
 export function checkInputActionContract(token: "buildOption" | "selectOnly", code: string) {
   const activateEntity = (_id: EntityActionId) => {};
@@ -46,14 +48,15 @@ export function checkInputActionContract(token: "buildOption" | "selectOnly", co
 
   const option = lookupHudKey("option", "b");
   if (option?.id === "picker.optionSlot") {
-    const _slot: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 = option.slot;
-    const _last: Extract<typeof option.slot, 13> = 13;
-    // @ts-expect-error There is no slot after B.
-    const _pastEnd: typeof option.slot = 14;
+    type Expected = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+    type _MissingSlots = AssertNever<Exclude<Expected, typeof option.slot>>;
+    type _ExtraSlots = AssertNever<Exclude<typeof option.slot, Expected>>;
   }
   const resource = lookupHudKey("transfer", "9");
   if (resource?.id === "picker.resourceSlot") {
-    const _slot: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = resource.slot;
+    type Expected = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+    type _MissingSlots = AssertNever<Exclude<Expected, typeof resource.slot>>;
+    type _ExtraSlots = AssertNever<Exclude<typeof resource.slot, Expected>>;
   }
   const match = lookupStageKey("?", code);
   if (match?.id === "camera.panLeft") {
