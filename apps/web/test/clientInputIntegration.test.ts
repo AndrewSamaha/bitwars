@@ -125,33 +125,44 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(orders(h)).toEqual([]);
   });
 
-  it("enters Move by button or M with the same mode and no order until a target tap", async () => {
+  it("enters Move by key or button and sends the same ordered spread intents on one target tap", async () => {
     const h = await mountClient([unit(1), unit(2, 1344, 800, { entity_type_id: "hauler" })], ["1", "2"]);
-    expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
-    expect(h.hud.selectors.selectedAction).toBe("Move");
-    expect(highlighted(h)).toEqual(["move"]);
+    const enter = async (entry: "key" | "button") => {
+      if (entry === "key") expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
+      else await clickAction(h, "move");
+      expect(h.hud.selectors.selectedAction).toBe("Move");
+      expect(highlighted(h)).toEqual(["move"]);
+      expect(orders(h)).toEqual([]);
+    };
+    // Both entries leave the same mode and the same single highlight: the shortcut
+    // toggles off what it opened, and Escape clears either one.
+    await enter("key");
     expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBeNull();
-    await clickAction(h, "move");
-    expect(h.hud.selectors.selectedAction).toBe("Move");
-    expect(highlighted(h)).toEqual(["move"]);
-    expect(orders(h)).toEqual([]);
+    await enter("button");
     expect(await h.deliverKey("Escape")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBeNull();
-    await clickAction(h, "move");
 
-    // The keyboard and button entries leave the same mode, so the target tap sends
-    // the same ordered spread intents. The panel click path is the reviewed seam.
-    h.query.mockClear();
-    await tap(h);
-    expect(orders(h)).toEqual([
+    // Drive each entry through its own world tap at the nonidentity fixture camera.
+    // The two ordered call arrays must match exactly, and each tap projects once.
+    const tapped = {} as Record<"key" | "button", unknown[][]>;
+    for (const entry of ["key", "button"] as const) {
+      vi.mocked(h.queue.handleMoveCommand).mockClear();
+      await enter(entry);
+      h.world.toLocal.mockClear();
+      await tap(h);
+      expect(h.hud.selectors.selectedAction).toBeNull();
+      expect(h.world.toLocal).toHaveBeenCalledTimes(1);
+      // The panel's own per-render scan is baseline and runs alongside; Stage itself
+      // resolves targets from the selection it already holds.
+      // Snapshot the calls: mockClear may reset the backing array in place.
+      tapped[entry] = [...vi.mocked(h.queue.handleMoveCommand).mock.calls];
+    }
+    expect(tapped.key).toEqual([
       [1, destination, { shift: false, ctrl: false }],
       [2, { x: 1265, y: 785 }, { shift: false, ctrl: false }],
     ]);
-    // The panel's own per-render scan is baseline and runs alongside; Stage itself
-    // resolves targets from the selection it already holds.
-    expect(h.hud.selectors.selectedAction).toBeNull();
-    expect(h.world.toLocal).toHaveBeenCalledTimes(1);
+    expect(tapped.button).toEqual(tapped.key);
   });
 
   it("switches Build to Upgrade before a slot and keeps unaffordable, Shift and disabled options", async () => {
@@ -194,12 +205,25 @@ describe("combined HUD capture and Stage bubble", () => {
     await h.setMode("Build");
     await clickPanelButton(buttonWith(h, "unit-0"), true);
     expect(orders(h)).toEqual([[1, "unit-0", false], [1, "unit-0", true]]);
+
+    // The shared keyboard slot path carries real modifier booleans, so Q and
+    // Shift+Q record the same append flags production sends, not `undefined`.
+    vi.mocked(h.queue.handleBuildCommand).mockClear();
+    await h.setMode("Build");
+    expect(await h.deliverKey("q", { code: "KeyQ" })).toMatchObject({ claimed: true, prevented: true });
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.queue.handleBuildCommand.mock.calls).toEqual([[1, "unit-0", false]]);
+    await h.setMode("Build");
+    expect(await h.deliverKey("q", { code: "KeyQ", shiftKey: true })).toMatchObject({ claimed: true, prevented: true });
+    expect(h.queue.handleBuildCommand.mock.calls).toEqual([[1, "unit-0", false], [1, "unit-0", true]]);
     expect(h.queue.handleUpgradeCommand).not.toHaveBeenCalled();
   });
 
   it("keeps a minimap click and drag off the world path while Move is active", async () => {
     const click = { x: 740, y: 130 };
-    const underMap = unit(2, (click.x - 200) * 64, (click.y - 120) * 32);
+    // A distinct id keeps the hauler visual and the disk sprite separate in
+    // GameStage's id-keyed live/render maps.
+    const underMap = unit(3, (click.x - 200) * 64, (click.y - 120) * 32);
     const h = await mountClient([unit(1), unit(2, 0, 0, { entity_type_id: "hauler" }), underMap], ["1"]);
     expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("Move");

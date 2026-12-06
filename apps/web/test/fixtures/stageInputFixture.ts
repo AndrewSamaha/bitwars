@@ -325,8 +325,12 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
       expect(stage.emit(phase, delivered)).toBe(1);
     });
   };
+  // A browser KeyboardEvent always carries boolean modifier flags; a bare Event
+  // leaves them undefined, which would silently skip the handler's Shift branch
+  // and record a build payload production can never send.
+  const noModifiers: Required<Modifiers> = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false };
   const key = async (type: "keydown" | "keyup", key: string, code: string, props: Modifiers & { repeat?: boolean; claimed?: boolean } = {}) => {
-    const ev = Object.assign(new Event(type, { cancelable: true }), { key, code, ...props });
+    const ev = Object.assign(new Event(type, { cancelable: true }), noModifiers, { key, code }, props);
     if (props.claimed) ev.preventDefault(); // Model an upstream claim, not the HUD priority test.
     await act(async () => { browser.dispatchEvent(ev); });
     return ev.defaultPrevented;
@@ -334,7 +338,8 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
   const deliverKey = async (key: string, props: Modifiers & { code?: string; repeat?: boolean; prevented?: boolean } = {}) => {
     const { code, prevented, ...modifiers } = props;
     const target = Object.assign(new EventTarget(), { closest: () => null });
-    const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), modifiers, { key, code });
+    const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }),
+      noModifiers, modifiers, { key, code });
     if (prevented) event.preventDefault();
     const stop = vi.spyOn(event, "stopImmediatePropagation");
     const stopped = () => stop.mock.calls.length > 0 || event.cancelBubble;
