@@ -217,7 +217,9 @@ it("freezes default records, alias tuples, and every kind of match at runtime", 
     lookupHudKey("transfer", "1"),
     lookupHudKey("transfer", "a"),
     lookupStageKey("?", "ArrowLeft"),
+    lookupStageKey("?", "Space"),
     lookupStageKey("?", "KeyZ"),
+    lookupStageKey("?", "KeyX"),
     lookupStageKey("i", "Space"),
   ]) {
     expect(match).toBeDefined();

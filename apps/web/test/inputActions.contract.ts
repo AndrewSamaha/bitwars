@@ -9,6 +9,18 @@ import {
 } from "../src/features/input-actions";
 
 type AssertNever<T extends never> = T;
+type Assert<T extends true> = T;
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+
+type ExpectedPanCodes = {
+  readonly "camera.panUp": readonly ["KeyW", "ArrowUp"];
+  readonly "camera.panLeft": readonly ["KeyA", "ArrowLeft"];
+  readonly "camera.panDown": readonly ["KeyS", "ArrowDown"];
+  readonly "camera.panRight": readonly ["KeyD", "ArrowRight"];
+};
+type ExpectedPanCode = ExpectedPanCodes[keyof ExpectedPanCodes][number];
+type _PanAliases = Assert<Equal<typeof panCodes, ExpectedPanCodes>>;
 
 // Compiled by typecheck, not executed. Payload contracts live with the owner.
 export function checkInputActionContract(token: "buildOption" | "selectOnly", code: string) {
@@ -60,12 +72,12 @@ export function checkInputActionContract(token: "buildOption" | "selectOnly", co
   }
   const match = lookupStageKey("?", code);
   if (match?.id === "camera.panLeft") {
-    const _code: (typeof panCodes)[keyof typeof panCodes][number] = match.code;
+    type _MatchCode = Assert<Equal<typeof match.code, ExpectedPanCode>>;
     // @ts-expect-error Physical alias identity is readonly.
     match.code = "KeyA";
   }
   if (isPanCode(code)) {
-    const _code: (typeof panCodes)[keyof typeof panCodes][number] = code;
+    type _NarrowedCode = Assert<Equal<typeof code, ExpectedPanCode>>;
   }
   // @ts-expect-error Default alias tuples are readonly.
   panCodes["camera.panLeft"][0] = "KeyA";
