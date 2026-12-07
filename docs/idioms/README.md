@@ -6,6 +6,7 @@ Use accepted idioms as defaults when designing or reviewing changes. Drafts are 
 
 - [UX-001 — Entity actions in the EntityDetailsPanel](entity-action-levels.md)
 - [One event, multiple cues](one-event-multiple-cues.md)
+- [UX-013 — Name the action before handling the input](input-actions-own-routing.md)
 
 ## Drafts
 
