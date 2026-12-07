@@ -1,4 +1,4 @@
-# One event, multiple cues
+# DSGN-003 — One event, multiple cues
 
 When one occurrence warrants feedback in multiple channels, dispatch a semantic browser event that describes **what happened**, not what to play or show. Give it the entity IDs or positions its consumers need. Gameplay outcomes come from server-confirmed state or events; local actions and validation can produce their own feedback without implying server acceptance.
 

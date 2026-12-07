@@ -1,4 +1,4 @@
-# UX-013 — Name the action before handling the input
+# DSGN-002 — Name the action before handling the input
 
 Keyboard shortcuts, panel controls, and canvas gestures should resolve to a
 stable client action ID before any owner acts on them. The action ID names the
@@ -46,8 +46,8 @@ world.
 
 | Rule | Observable pass condition |
 | --- | --- |
-| UX-013.a | The binding fact appears once in `defaults.ts` (or a replacement single source), and the control, hint, and key path all read it from there. Adding an alias or changing a key does not require editing more than that source and the owner's argument wiring. |
-| UX-013.b | Activating a panel control and pressing its shortcut invoke the same action ID and the same owner entry point. Neither sends an order until the owner's existing target and eligibility rules allow it. |
-| UX-013.c | A context-dependent key resolves through the documented priority: the same key press produces exactly one claim, and an unavailable higher-priority action does not consume it. Show one case where the key reaches a lower scope and one where the higher scope wins. |
-| UX-013.d | No new routing state, listener, registry, or binding table is introduced. Hold and release behavior, focus guards, capture/bubble order, gesture recognition, and per-event cost remain with their current owners. |
-| UX-013.e | Verify the change in a rendered session as well as in tests: use real keyboard input for the capture/bubble claim and a real pointer gesture for the canvas path. Modeled synthetic events may characterize behavior but do not by themselves establish delivery. |
+| DSGN-002.a | The binding fact appears once in `defaults.ts` (or a replacement single source), and the control, hint, and key path all read it from there. Adding an alias or changing a key does not require editing more than that source and the owner's argument wiring. |
+| DSGN-002.b | Activating a panel control and pressing its shortcut invoke the same action ID and the same owner entry point. Neither sends an order until the owner's existing target and eligibility rules allow it. |
+| DSGN-002.c | A context-dependent key resolves through the documented priority: the same key press produces exactly one claim, and an unavailable higher-priority action does not consume it. Show one case where the key reaches a lower scope and one where the higher scope wins. |
+| DSGN-002.d | No new routing state, listener, registry, or binding table is introduced. Hold and release behavior, focus guards, capture/bubble order, gesture recognition, and per-event cost remain with their current owners. |
+| DSGN-002.e | Verify the change in a rendered session as well as in tests: use real keyboard input for the capture/bubble claim and a real pointer gesture for the canvas path. Modeled synthetic events may characterize behavior but do not by themselves establish delivery. |

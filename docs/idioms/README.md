@@ -4,23 +4,23 @@ Use accepted idioms as defaults when designing or reviewing changes. Drafts are 
 
 ## Accepted
 
-- [UX-001 — Entity actions in the EntityDetailsPanel](entity-action-levels.md)
-- [One event, multiple cues](one-event-multiple-cues.md)
-- [UX-013 — Name the action before handling the input](input-actions-own-routing.md)
+- [DSGN-001 — Entity actions in the EntityDetailsPanel](entity-action-levels.md)
+- [DSGN-002 — Name the action before handling the input](input-actions-own-routing.md)
+- [DSGN-003 — One event, multiple cues](one-event-multiple-cues.md)
 
 ## Drafts
 
-- [UX-002 — Select, act, target](drafts/select-act-target.md)
-- [UX-003 — Reuse the waypoint gestures](drafts/waypoint-gestures.md)
-- [UX-004 — Make pending orders look pending](drafts/pending-orders.md)
-- [UX-005 — Show what the selected entity is doing](drafts/show-active-order.md)
-- [UX-006 — Explain the blocker and what happens next](drafts/explain-blockers.md)
-- [UX-007 — Announce changes, not persistent conditions](drafts/announce-changes.md)
-- [UX-008 — Place spatial alerts on the minimap](drafts/spatial-alerts-on-minimap.md)
-- [UX-009 — Let text input own the keyboard](drafts/text-input-owns-keyboard.md)
-- [UX-010 — Restore the player’s view when they return](drafts/restore-player-view.md)
-- [UX-011 — Treat fog-of-war sightings as last known, not live](drafts/last-known-sightings.md)
-- [UX-012 — Distinguish what the player assigned from what the unit is using](drafts/assigned-versus-effective.md)
+- [Announce changes, not persistent conditions](drafts/announce-changes.md)
+- [Distinguish what the player assigned from what the unit is using](drafts/assigned-versus-effective.md)
+- [Explain the blocker and what happens next](drafts/explain-blockers.md)
+- [Treat fog-of-war sightings as last known, not live](drafts/last-known-sightings.md)
+- [Make pending orders look pending](drafts/pending-orders.md)
+- [Restore the player’s view when they return](drafts/restore-player-view.md)
+- [Select, act, target](drafts/select-act-target.md)
+- [Show what the selected entity is doing](drafts/show-active-order.md)
+- [Place spatial alerts on the minimap](drafts/spatial-alerts-on-minimap.md)
+- [Let text input own the keyboard](drafts/text-input-owns-keyboard.md)
+- [Reuse the waypoint gestures](drafts/waypoint-gestures.md)
 
 ## Scoring an audit
 
