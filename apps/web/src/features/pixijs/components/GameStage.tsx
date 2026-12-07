@@ -10,6 +10,7 @@ import { TooltipOverlay } from "@/features/hud/components/TooltipOverlay";
 import { CoordsOverlay } from "@/features/hud/components/CoordsOverlay";
 import { FpsOverlay } from "@/features/hud/components/FpsOverlay";
 import { useHUD } from "@/features/hud/components/HUDContext";
+import { gestureId, isPanCode, lookupStageKey, panCodes } from "@/features/input-actions";
 import { useSession } from "@/features/users/components/identity/SessionContext";
 import { createHoverIndicator, drawBuildArc, drawHealthArc } from "@/features/hud/graphics/hoverIndicator";
 import { SELECTED_COLOR, CLEAN_COLOR, BACKGROUND_APP_COLOR } from "@/features/hud/styles/style";
@@ -72,10 +73,11 @@ const FOG_ZOOM_UPDATE_INTERVAL_MS = 1000 / 30;
 const SONAR_PING_DURATION_MS = 900;
 const MINIMAP_NOTIFICATION_DURATION_MS = 2_500;
 
-const PAN_KEYS = new Set([
-  "KeyW", "KeyA", "KeyS", "KeyD",
-  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-]);
+const [panLeftLetter, panLeftArrow] = panCodes["camera.panLeft"];
+const [panRightLetter, panRightArrow] = panCodes["camera.panRight"];
+const [panUpLetter, panUpArrow] = panCodes["camera.panUp"];
+const [panDownLetter, panDownArrow] = panCodes["camera.panDown"];
+type PanCode = (typeof panCodes)[keyof typeof panCodes][number];
 const DEBUG_MOVE_INPUT = process.env.NEXT_PUBLIC_DEBUG_MOVE_INPUT === "1";
 
 function isFocusInEditable(): boolean {
@@ -103,7 +105,7 @@ export default function GameStage() {
   const myPlayerIdRef = useRef<string | null>(null);
   myPlayerIdRef.current = effectivePlayerId;
   // M5.1: Pan keys currently held (KeyW, KeyA, ...); ticker reads this and applies pan
-  const panKeysRef = useRef<Set<string>>(new Set());
+  const panKeysRef = useRef<Set<PanCode>>(new Set());
 
   useEffect(() => {
     // Observe readiness until the first snapshot is applied
@@ -833,54 +835,66 @@ export default function GameStage() {
           buildProgressStore.setIds(buildProgressSource, entityIds);
         };
 
-        // Entity action shortcuts are handled by the HUD before camera and terminal keys.
-        const onKeyDown = (ev: KeyboardEvent) => {
-          if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check()) return;
-          const sel = latestSelectorsRef.current;
-          if ((ev.key === "i" || ev.key === "I") && !isFocusInEditable()) {
-            setTerminalOpen(true);
-            requestAnimationFrame(() => inputRef.current?.focus());
-            ev.preventDefault();
-          } else if (ev.code === "Space" && !isFocusInEditable()) {
-            const myId = myPlayerIdRef.current;
-            if (!myId) return;
-            const ownedIds = Array.from(game.world.with("id"))
-              .filter((entity) => (entity as any).owner_player_id === myId)
-              .map((entity) => String((entity as any).id));
-            if (ownedIds.length === 0) return;
-            const currentIndex = ownedIds.indexOf(sel.firstSelectedId ?? "");
-            setSelection([ownedIds[(currentIndex + 1) % ownedIds.length]!]);
-            ev.preventDefault();
-          } else if (ev.code === "KeyZ" && !isFocusInEditable()) {
-            const entity = sel.firstSelectedId ? findLiveEntityById(sel.firstSelectedId) : null;
-            if (!entity?.pos) return;
-            worldContainer.position.set(
-              app.screen.width / 2 - entity.pos.x * worldContainer.scale.x,
-              app.screen.height / 2 - entity.pos.y * worldContainer.scale.y,
-            );
-            ev.preventDefault();
-          } else if (ev.code === "KeyX" && !isFocusInEditable()) {
-            const notification = latestMinimapNotification;
-            if (!notification) return;
-            worldContainer.position.set(
-              app.screen.width / 2 - notification.position.x * worldContainer.scale.x,
-              app.screen.height / 2 - notification.position.y * worldContainer.scale.y,
-            );
-            const entity = notification.entityId ? findLiveEntityById(notification.entityId) : null;
-            const myPlayerId = myPlayerIdRef.current;
-            if (entity && myPlayerId && entity.owner_player_id === myPlayerId && entity.id !== undefined) {
-              setSelection([String(entity.id)]);
+        const centerCameraOnPoint = (worldX: number, worldY: number) => {
+          worldContainer.position.set(
+            app.screen.width / 2 - worldX * worldContainer.scale.x,
+            app.screen.height / 2 - worldY * worldContainer.scale.y,
+          );
+        };
+        const minimapActions = { "camera.centerOnPoint": centerCameraOnPoint };
+
+        const handleStageKey = (match: NonNullable<ReturnType<typeof lookupStageKey>>): boolean => {
+          switch (match.id) {
+            case "terminal.openAndFocus":
+              setTerminalOpen(true);
+              requestAnimationFrame(() => inputRef.current?.focus());
+              return true;
+            case "selection.cycleOwned": {
+              const myId = myPlayerIdRef.current;
+              if (!myId) return false;
+              const ownedIds = Array.from(game.world.with("id"))
+                .filter((entity) => (entity as any).owner_player_id === myId)
+                .map((entity) => String((entity as any).id));
+              if (ownedIds.length === 0) return false;
+              const currentIndex = ownedIds.indexOf(latestSelectorsRef.current.firstSelectedId ?? "");
+              setSelection([ownedIds[(currentIndex + 1) % ownedIds.length]!]);
+              return true;
             }
-            ev.preventDefault();
-          } else if (PAN_KEYS.has(ev.code)) {
-            if (!isFocusInEditable()) {
-              panKeysRef.current.add(ev.code);
-              ev.preventDefault();
+            case "camera.centerOnSelection": {
+              const { firstSelectedId } = latestSelectorsRef.current;
+              const entity = firstSelectedId ? findLiveEntityById(firstSelectedId) : null;
+              if (!entity?.pos) return false;
+              centerCameraOnPoint(entity.pos.x, entity.pos.y);
+              return true;
             }
+            case "camera.jumpToLatestMinimapAlert": {
+              const notification = latestMinimapNotification;
+              if (!notification) return false;
+              centerCameraOnPoint(notification.position.x, notification.position.y);
+              const entity = notification.entityId ? findLiveEntityById(notification.entityId) : null;
+              const myPlayerId = myPlayerIdRef.current;
+              if (entity && myPlayerId && entity.owner_player_id === myPlayerId && entity.id !== undefined) {
+                setSelection([String(entity.id)]);
+              }
+              return true;
+            }
+            case "camera.panLeft":
+            case "camera.panRight":
+            case "camera.panUp":
+            case "camera.panDown":
+              panKeysRef.current.add(match.code);
+              return true;
           }
         };
+
+        // Entity action shortcuts are handled by HUD capture before these bubble listeners.
+        const onKeyDown = (ev: KeyboardEvent) => {
+          if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
+          const match = lookupStageKey(ev.key, ev.code);
+          if (match && handleStageKey(match)) ev.preventDefault();
+        };
         const onKeyUp = (ev: KeyboardEvent) => {
-          if (PAN_KEYS.has(ev.code)) {
+          if (isPanCode(ev.code)) {
             panKeysRef.current.delete(ev.code);
           }
         };
@@ -1335,10 +1349,7 @@ export default function GameStage() {
           const center = worldContainer.toLocal({ x: app.screen.width / 2, y: app.screen.height / 2 });
           const worldX = draggedWorld ? draggedWorld.worldX - offset.x : center.x + offset.x;
           const worldY = draggedWorld ? draggedWorld.worldY - offset.y : center.y + offset.y;
-          worldContainer.position.set(
-            app.screen.width / 2 - worldX * worldContainer.scale.x,
-            app.screen.height / 2 - worldY * worldContainer.scale.y,
-          );
+          minimapActions[gestureId("minimap", draggedWorld ? "drag" : "click")](worldX, worldY);
         };
 
         const drawSelectionBox = (startX: number, startY: number, endX: number, endY: number) => {
@@ -1364,9 +1375,8 @@ export default function GameStage() {
           }
         };
 
-        const onDoubleClick = (event: MouseEvent) => {
-          if (event.button !== 0 || !selectionTapId) return;
-          const typeId = findLiveEntityById(selectionTapId)?.entity_type_id;
+        const selectTypeInView = (id: string, shift: boolean) => {
+          const typeId = findLiveEntityById(id)?.entity_type_id;
           const playerId = myPlayerIdRef.current;
           if (!typeId || !playerId) return;
           const candidates = [];
@@ -1375,10 +1385,9 @@ export default function GameStage() {
             if (visual) candidates.push({ entity, bounds: visual.container.getBounds() });
           }
           const ids = selectEntitiesOfTypeInView(candidates, typeId, playerId, app.screen);
-          if (event.shiftKey) addSelection(ids);
+          if (shift) addSelection(ids);
           else setSelection(ids);
         };
-        app.canvas.addEventListener("dblclick", onDoubleClick);
 
         const dispatchMove = (global: { x: number; y: number }, shift: boolean, ctrl: boolean) => {
           const sel = latestSelectorsRef.current;
@@ -1515,6 +1524,55 @@ export default function GameStage() {
           setSelectedAction(null);
         };
 
+        const selectInBox = (startX: number, startY: number, endX: number, endY: number, shift: boolean) => {
+          const minX = Math.min(startX, endX);
+          const maxX = Math.max(startX, endX);
+          const minY = Math.min(startY, endY);
+          const maxY = Math.max(startY, endY);
+          const selectedIds: string[] = [];
+          for (const [id, visual] of renderById) {
+            const live = findLiveEntityById(id);
+            if (!live || (live as any).owner_player_id !== myPlayerIdRef.current) continue;
+            const bounds = visual.container.getBounds();
+            if (bounds.maxX >= minX && bounds.minX <= maxX && bounds.maxY >= minY && bounds.minY <= maxY) {
+              selectedIds.push(id);
+            }
+          }
+          if (shift) addSelection(selectedIds);
+          else setSelection(selectedIds);
+        };
+
+        const worldActions = {
+          "camera.panByDrag": (x: number, y: number) => worldContainer.position.set(x, y),
+          "selection.previewBox": drawSelectionBox,
+          "selection.selectInBox": selectInBox,
+          "selection.selectTypeInView": selectTypeInView,
+          "selection.toggleOrReplace": selectPressedEntity,
+          "selection.clear": () => setSelection([]),
+          "mode.cancel": () => setSelectedAction(null),
+          "target.setDestination": dispatchMove,
+          "target.assignDepot": dispatchAssign,
+          "target.escortLeader": dispatchEscort,
+          "target.transferDepot": dispatchDeliver,
+          "target.repairEntity": dispatchRepair,
+        };
+
+        const releasePressedEntity = (press: EntityPress, shift: boolean, ctrl: boolean) => {
+          const { selectedAction } = latestSelectorsRef.current;
+          if (selectedAction === "Assign") worldActions[gestureId("world", "assignTap")](press.id);
+          else if (selectedAction === "Escort") worldActions[gestureId("world", "escortTap")](press.id);
+          else if (selectedAction && typeof selectedAction === "object") {
+            worldActions[gestureId("world", "transferTap")](press.id, shift, ctrl);
+          } else if (selectedAction === "Repair") worldActions[gestureId("world", "repairTap")](press.id);
+          else worldActions[gestureId("world", "selectionTap")](press);
+        };
+
+        const onDoubleClick = (event: MouseEvent) => {
+          if (event.button !== 0 || !selectionTapId) return;
+          worldActions[gestureId("world", "doubleClick")](selectionTapId, event.shiftKey);
+        };
+        app.canvas.addEventListener("dblclick", onDoubleClick);
+
         // Stage click — selects, moves, or starts a camera/selection drag.
         app.stage.on('pointerdown', (ev: any) => {
           selectionTapId = null;
@@ -1581,11 +1639,13 @@ export default function GameStage() {
             if (Math.abs(dx) >= SELECTION_DRAG_THRESHOLD_PX || Math.abs(dy) >= SELECTION_DRAG_THRESHOLD_PX) {
               cameraDrag.moved = true;
             }
-            if (cameraDrag.moved) worldContainer.position.set(cameraDrag.cameraX + dx, cameraDrag.cameraY + dy);
+            if (cameraDrag.moved) {
+              worldActions[gestureId("world", "panDrag")](cameraDrag.cameraX + dx, cameraDrag.cameraY + dy);
+            }
             return;
           }
           if (!selectionDrag) return;
-          drawSelectionBox(selectionDrag.startX, selectionDrag.startY, ev.global.x, ev.global.y);
+          worldActions[gestureId("world", "boxPreview")](selectionDrag.startX, selectionDrag.startY, ev.global.x, ev.global.y);
         });
 
         const onPointerUp = (ev: any) => {
@@ -1601,22 +1661,17 @@ export default function GameStage() {
             const press = entityPress;
             entityPress = null;
             if (press) {
-              if (latestSelectorsRef.current.selectedAction === "Assign") { dispatchAssign(press.id); return; }
-              if (latestSelectorsRef.current.selectedAction === "Escort") { dispatchEscort(press.id); return; }
-              if (typeof latestSelectorsRef.current.selectedAction === "object" && latestSelectorsRef.current.selectedAction) {
-                dispatchDeliver(press.id, !!ev.shiftKey, !!ev.ctrlKey);
-                return;
-              }
-              if (latestSelectorsRef.current.selectedAction === "Repair") {
-                dispatchRepair(press.id);
-                return;
-              }
-              selectPressedEntity(press);
+              releasePressedEntity(press, !!ev.shiftKey, !!ev.ctrlKey);
               return;
             }
-            if ((latestSelectorsRef.current.selectedAction === 'Move' || latestSelectorsRef.current.selectedAction === 'Convoy' || latestSelectorsRef.current.selectedAction === 'Sentry')) dispatchMove(ev.global, false, false);
-            else if (latestSelectorsRef.current.selectedAction === "Repair" || (latestSelectorsRef.current.selectedAction && typeof latestSelectorsRef.current.selectedAction === "object")) setSelectedAction(null);
-            else if (latestSelectorsRef.current.selectedAction !== "Escort" && latestSelectorsRef.current.selectedAction !== "Assign") setSelection([]);
+            const { selectedAction } = latestSelectorsRef.current;
+            if (selectedAction === "Move" || selectedAction === "Convoy" || selectedAction === "Sentry") {
+              worldActions[gestureId("world", "destinationTap")]({ x: ev.global.x, y: ev.global.y }, false, false);
+            } else if (selectedAction === "Repair" || (selectedAction && typeof selectedAction === "object")) {
+              worldActions[gestureId("world", "cancelTap")]();
+            } else if (selectedAction !== "Escort" && selectedAction !== "Assign") {
+              worldActions[gestureId("world", "clearTap")]();
+            }
             return;
           }
           const drag = selectionDrag;
@@ -1632,44 +1687,21 @@ export default function GameStage() {
           const height = Math.abs(endY - drag.startY);
           if (width < SELECTION_DRAG_THRESHOLD_PX && height < SELECTION_DRAG_THRESHOLD_PX) {
             if (press) {
-              if (latestSelectorsRef.current.selectedAction === "Assign") { dispatchAssign(press.id); return; }
-              if (latestSelectorsRef.current.selectedAction === "Escort") { dispatchEscort(press.id); return; }
-              if (typeof latestSelectorsRef.current.selectedAction === "object" && latestSelectorsRef.current.selectedAction) {
-                dispatchDeliver(press.id, !!ev.shiftKey, !!ev.ctrlKey);
-                return;
-              }
-              if (latestSelectorsRef.current.selectedAction === "Repair") {
-                dispatchRepair(press.id);
-                return;
-              }
-              selectPressedEntity(press);
+              releasePressedEntity(press, !!ev.shiftKey, !!ev.ctrlKey);
               return;
             }
-            if (typeof latestSelectorsRef.current.selectedAction === "object" && latestSelectorsRef.current.selectedAction) {
-              setSelectedAction(null);
+            const { selectedAction } = latestSelectorsRef.current;
+            if (selectedAction && typeof selectedAction === "object") {
+              worldActions[gestureId("world", "cancelTap")]();
               return;
             }
-            if (latestSelectorsRef.current.selectedAction === "Escort" || latestSelectorsRef.current.selectedAction === "Assign") return;
-            if (drag.moveMode) dispatchMove(ev.global, drag.shift, drag.ctrl);
-            if (!drag.shift) setSelection([]);
+            if (selectedAction === "Escort" || selectedAction === "Assign") return;
+            if (drag.moveMode) worldActions[gestureId("world", "destinationTap")]({ x: endX, y: endY }, drag.shift, drag.ctrl);
+            if (!drag.shift) worldActions[gestureId("world", "clearTap")]();
             return;
           }
 
-          const minX = Math.min(drag.startX, endX);
-          const maxX = Math.max(drag.startX, endX);
-          const minY = Math.min(drag.startY, endY);
-          const maxY = Math.max(drag.startY, endY);
-          const selectedIds: string[] = [];
-          for (const [id, visual] of renderById) {
-            const live = findLiveEntityById(id);
-            if (!live || (live as any).owner_player_id !== myPlayerIdRef.current) continue;
-            const bounds = visual.container.getBounds();
-            if (bounds.maxX >= minX && bounds.minX <= maxX && bounds.maxY >= minY && bounds.minY <= maxY) {
-              selectedIds.push(id);
-            }
-          }
-          if (drag.shift) addSelection(selectedIds);
-          else setSelection(selectedIds);
+          worldActions[gestureId("world", "boxRelease")](drag.startX, drag.startY, endX, endY, drag.shift);
         };
         app.stage.on("pointerup", onPointerUp);
         app.stage.on("pointerupoutside", onPointerUp);
@@ -1723,10 +1755,10 @@ export default function GameStage() {
             if (keys.size > 0) {
               let dx = 0;
               let dy = 0;
-              if (keys.has("KeyA") || keys.has("ArrowLeft")) dx += 1;
-              if (keys.has("KeyD") || keys.has("ArrowRight")) dx -= 1;
-              if (keys.has("KeyW") || keys.has("ArrowUp")) dy += 1;
-              if (keys.has("KeyS") || keys.has("ArrowDown")) dy -= 1;
+              if (keys.has(panLeftLetter) || keys.has(panLeftArrow)) dx += 1;
+              if (keys.has(panRightLetter) || keys.has(panRightArrow)) dx -= 1;
+              if (keys.has(panUpLetter) || keys.has(panUpArrow)) dy += 1;
+              if (keys.has(panDownLetter) || keys.has(panDownArrow)) dy -= 1;
               if (dx !== 0 || dy !== 0) {
                 const len = Math.hypot(dx, dy);
                 const norm = len > 0 ? 1 / len : 1;

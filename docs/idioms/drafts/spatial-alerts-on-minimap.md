@@ -1,4 +1,4 @@
-# UX-008 — Place spatial alerts on the minimap
+# Place spatial alerts on the minimap
 
 For events that warrant a spatial alert, ping the relevant location. Keep the visual cue useful with audio muted. [Minimap pings](../../../CHANGELOG.md#added)
 
@@ -8,5 +8,5 @@ For events that warrant a spatial alert, ping the relevant location. Keep the vi
 
 | Rule | Observable pass condition |
 | --- | --- |
-| UX-008.a | Trigger each in-scope event kind. A visible minimap ping appears centered on the map projection of the expected event position, within one CSS pixel for rounding. Record the expected source (for example, firing origin rather than target). |
-| UX-008.b | Repeat with audio muted. The same visible ping still appears at the expected location; no sound is needed to locate it. |
+| A | Trigger each in-scope event kind. A visible minimap ping appears centered on the map projection of the expected event position, within one CSS pixel for rounding. Record the expected source (for example, firing origin rather than target). |
+| B | Repeat with audio muted. The same visible ping still appears at the expected location; no sound is needed to locate it. |
