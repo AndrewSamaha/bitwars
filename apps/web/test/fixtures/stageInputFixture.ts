@@ -205,11 +205,16 @@ vi.mock("@/features/hud/components/CoordsOverlay", () => ({ CoordsOverlay: () =>
 vi.mock("@/features/hud/components/FpsOverlay", () => ({ FpsOverlay: () => null }));
 vi.mock("@/features/hud/components/TooltipOverlay", () => ({ TooltipOverlay: () => null }));
 vi.mock("@/features/hud/components/CollectionAssignment", () => ({ CollectionAssignment: () => null }));
+// useSyncExternalStore needs a stable snapshot identity between publications.
+// Only mount resets it and setBuildProgress replaces it before notifying subscribers;
+// mutating it in place would prevent React from observing published progress.
 let buildProgressSnapshot: Record<string, { blueprint_id: string; progress: number }> = {};
 const progressListeners = new Set<() => void>();
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: {
   subscribe: (listener: () => void) => { progressListeners.add(listener); return () => progressListeners.delete(listener); },
-  getSnapshot: () => buildProgressSnapshot, setIds: vi.fn(), removeSource: vi.fn(),
+  getSnapshot: () => buildProgressSnapshot,
+  // Track consumer registrations without polling; setBuildProgress supplies server values.
+  setIds: vi.fn(), removeSource: vi.fn(),
 } }));
 vi.mock("@/features/build-state/buildProgressMetrics", () => ({ buildProgressMetrics: { recordRenderedFrame() {}, recordPanelPaint() {} } }));
 vi.mock("@/features/input-actions", async (importOriginal) => {

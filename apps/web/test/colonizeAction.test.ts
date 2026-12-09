@@ -51,8 +51,10 @@ it.each(["button", "key"])("Colonize is an exclusive top-level action with its o
     await activate("colonize", "y");
     expect(highlighted(h)).toEqual(["colonize"]);
     const childRow = h.root.root.findAllByProps({ role: "status" }).find(node => text(node).startsWith("Colonize:"))!;
-    const topRow = actions(h)[0]!.parent!;
-    expect(childRow.parent).toBe(topRow.parent);
+    // The button is wrapped by AvailableAction; its parent is the host actions row.
+    const topRow = actions(h)[0]!.parent!.parent!;
+    // Compare identities without asking failure formatting to serialize React fiber trees.
+    expect(childRow.parent === topRow.parent).toBe(true);
     expect(topRow.parent!.children.indexOf(childRow)).toBe(topRow.parent!.children.indexOf(topRow) + 1);
     expect(text(childRow)).toContain("Select a neutral blue planet in range.");
     if (child) expect(text(h.root.root)).not.toContain(child);
