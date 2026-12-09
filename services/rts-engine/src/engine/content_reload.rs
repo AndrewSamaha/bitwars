@@ -80,6 +80,18 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
             Some(pb::action_state::Exec::Resupply(order)) => {
                 anyhow::ensure!(super::resupply::valid(&state.entities, candidate, order), "entity {entity_id} active resupply dependencies removed"); None
             }
+            // An active channel resumes only while its option and target still
+            // agree with the candidate pack. Removal of an unused option is fine.
+            Some(pb::action_state::Exec::Colonize(colonize)) => {
+                let option = definition.colonizes.as_ref()
+                    .with_context(|| format!("entity {entity_id} active colonize option removed"))?;
+                let target = state.entities.iter()
+                    .find(|target| target.id == colonize.planet_entity_id)
+                    .with_context(|| format!("entity {entity_id} active colonize target removed"))?;
+                anyhow::ensure!(option.entity_type_id == target.entity_type_id,
+                    "entity {entity_id} active colonize target type changed");
+                Some(option.entity_type_id.as_str())
+            }
             _ => None,
         };
         if let Some(id) = target {
@@ -291,6 +303,49 @@ mod tests {
         });
         let mut candidate = pack.clone(); candidate.entity_types.get_mut("worker").unwrap().builds.retain(|build| build.entity_type_id != target);
         assert!(validate_live(&state, &intents, Some(&pack), &candidate).is_err());
+    }
+
+    #[test]
+    fn active_colonize_channel_follows_option_and_target_content() {
+        let (pack, mut state, mut intents) = setup();
+        let planet = pack.get("planet_blue").unwrap();
+        state.entities.push(pb::Entity { id: 92, entity_type_id: "planet_blue".into(),
+            owner_player_id: crate::spawn_config::UNIVERSE_OWNER.into(), health: planet.health,
+            pos: Some(pb::Vec2 { x: 100.0, y: 0.0 }),
+            resource_deposit: Some(pb::ResourceDeposit { amount: 40.0, remaining: 40.0 }),
+            ..Default::default() });
+        state.entities.push(pb::Entity { id: 93, entity_type_id: "habitat".into(), owner_player_id: "alice".into(),
+            health: pack.get("habitat").unwrap().health, pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() });
+        let metadata = super::super::intent::IntentMetadata { entity_id: 0, intent_id: vec![], client_cmd_id: vec![],
+            player_id: "alice".into(), protocol_version: 24, server_tick: 40, policy: pb::IntentPolicy::ReplaceActive };
+        let channel = || pb::ActionState { exec: Some(pb::action_state::Exec::Colonize(pb::ColonizeState {
+            planet_entity_id: 92, progress: 0.5 })), ..Default::default() };
+        intents.current_action.insert(93, super::super::intent::ActiveIntent { action: channel(), metadata: metadata.clone() });
+
+        // An unchanged pack keeps the channel running.
+        validate_live(&state, &intents, Some(&pack), &pack).unwrap();
+
+        // Removing the option from the acting type invalidates the live channel.
+        let mut no_option = pack.clone();
+        no_option.entity_types.get_mut("habitat").unwrap().colonizes = None;
+        assert!(validate_live(&state, &intents, Some(&pack), &no_option).is_err());
+
+        // Retargeting the option away from planet_blue invalidates it too.
+        let mut retargeted = pack.clone();
+        retargeted.entity_types.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().entity_type_id = "planet_ice".into();
+        assert!(validate_live(&state, &intents, Some(&pack), &retargeted).is_err());
+
+        // Losing the target invalidates the channel rather than resuming blind.
+        state.entities.retain(|entity| entity.id != 92);
+        assert!(validate_live(&state, &intents, Some(&pack), &pack).is_err());
+
+        // With no live channel, removing the now-unused option is accepted.
+        let (_, mut state, intents) = setup();
+        state.entities.push(pb::Entity { id: 93, entity_type_id: "habitat".into(), owner_player_id: "alice".into(),
+            health: pack.get("habitat").unwrap().health, pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() });
+        let mut no_option = pack.clone();
+        no_option.entity_types.get_mut("habitat").unwrap().colonizes = None;
+        validate_live(&state, &intents, Some(&pack), &no_option).unwrap();
     }
 
     /// Runs production engine initialization, boundary activation, Redis publication,

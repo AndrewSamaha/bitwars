@@ -2742,6 +2742,56 @@ fn gameplay_entity_ref(entity: &pb::Entity) -> GameplayEntityRef {
     }
 }
 
+/// What a checkpointed colonization channel must still satisfy to resume.
+///
+/// Returns the target planet and the progress saved with the snapshot. Content
+/// decides the option/target type; the live world decides ownership and health.
+fn restore_colonize(
+    entry: &crate::io::redis::EntityActiveIntent,
+    state: &GameState,
+    content: &ContentPack,
+) -> Option<(u64, f32)> {
+    let planet_id = entry.colonize_planet_entity_id?;
+    let actor = state.entities.iter().find(|entity| entity.id == entry.entity_id)?;
+    if actor.owner_player_id != entry.player_id || actor.health <= 0.0 {
+        return None;
+    }
+    let planet = state.entities.iter().find(|entity| entity.id == planet_id)?;
+    if planet.health <= 0.0 || planet.owner_player_id != UNIVERSE_OWNER {
+        return None;
+    }
+    let colonizes = content.get(&actor.entity_type_id)?.colonizes.as_ref()?;
+    if colonizes.entity_type_id != planet.entity_type_id {
+        return None;
+    }
+    let progress = entry.snapshot_progress.or(entry.progress).unwrap_or(0.0);
+    if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
+        return None;
+    }
+    Some((planet_id, progress))
+}
+
+/// Typed reason for dropping a checkpointed channel that cannot resume.
+/// Content removal or a retargeted option is CONTENT_CHANGED; anything else is
+/// a lost endpoint and therefore INTERRUPTED.
+fn colonize_drop_reason(
+    entry: &crate::io::redis::EntityActiveIntent,
+    state: &GameState,
+    content: &ContentPack,
+) -> pb::ColonizeRejectionReason {
+    let actor = state.entities.iter()
+        .find(|entity| entity.id == entry.entity_id && entity.owner_player_id == entry.player_id && entity.health > 0.0);
+    let Some(actor) = actor else { return pb::ColonizeRejectionReason::Interrupted; };
+    let target = entry.colonize_planet_entity_id
+        .and_then(|planet_id| state.entities.iter().find(|entity| entity.id == planet_id && entity.health > 0.0));
+    let Some(target) = target else { return pb::ColonizeRejectionReason::Interrupted; };
+    let option = content.get(&actor.entity_type_id).and_then(|definition| definition.colonizes.as_ref());
+    match option {
+        Some(option) if option.entity_type_id == target.entity_type_id => pb::ColonizeRejectionReason::Interrupted,
+        _ => pb::ColonizeRejectionReason::ContentChanged,
+    }
+}
+
 fn entity_position(entity: &pb::Entity) -> IntentPoint {
     let position = entity.pos.as_ref();
     IntentPoint {
@@ -2942,6 +2992,27 @@ impl Engine {
                         ))
                     })
                     .collect();
+                // An in-flight colonization restores like a build/upgrade, but only
+                // against current content and the live world. Anything invalid is
+                // dropped with a typed rejection rather than resumed.
+                let restored_colonizes: Vec<_> = tracking
+                    .active_intents
+                    .iter()
+                    .filter_map(|entry| {
+                        if entry.intent_kind != "colonize" {
+                            return None;
+                        }
+                        let content = content.as_ref()?;
+                        let (planet_id, progress) = restore_colonize(entry, &state, content)?;
+                        let entity_type_id = state
+                            .entities
+                            .iter()
+                            .find(|entity| entity.id == entry.entity_id)?
+                            .entity_type_id
+                            .clone();
+                        Some((entry.clone(), planet_id, progress, entity_type_id))
+                    })
+                    .collect();
                 let restored_resupplies: Vec<_> = tracking.active_intents.iter().filter_map(|entry| {
                     if entry.intent_kind != "resupply" { return None; }
                     let saved = entry.resupply.as_ref()?;
@@ -2985,13 +3056,18 @@ impl Engine {
                     .chain(restored_builds.iter().map(|(entry, ..)| entry.entity_id))
                     .chain(restored_transfers.iter().map(|(entry, ..)| entry.entity_id))
                     .chain(restored_resupplies.iter().map(|(entry, ..)| entry.entity_id))
+                    .chain(restored_colonizes.iter().map(|(entry, ..)| entry.entity_id))
                     .chain(snapshot_escorts.iter().flat_map(|order| order.slots.iter().map(|slot| slot.entity_id)))
                     .chain(snapshot_sentries.iter().flat_map(|order| order.slots.iter().map(|slot| slot.entity_id)))
                     .chain(snapshot_moves.iter().map(|order| order.entity_id))
                     .chain(snapshot_convoys.iter().flat_map(|order| order.slots.iter().map(|slot| slot.entity_id)))
                     .collect();
+                let mut dropped_colonizes = Vec::new();
                 for entry in &tracking.active_intents {
                     if !restored_ids.contains(&entry.entity_id) {
+                        if entry.intent_kind == "colonize" {
+                            dropped_colonizes.push(entry.clone());
+                        }
                         redis.clear_active_intent(entry.entity_id).await?;
                     }
                 }
@@ -3077,7 +3153,7 @@ impl Engine {
                         client_cmd_id: client_cmd_id.into_bytes().to_vec(), player_id: entry.player_id,
                         protocol_version: ENGINE_PROTOCOL_MAJOR, server_tick: entry.started_tick, policy: pb::IntentPolicy::ReplaceActive };
                     engine.intents.try_activate(pb::Intent { kind: Some(pb::intent::Kind::Resupply(order.clone())) }, metadata.clone(), &entity_type_id);
-                    engine.redis.persist_active_intent(entry.entity_id, &metadata, "resupply", None, None, None).await?;
+                    engine.redis.persist_active_intent(entry.entity_id, &metadata, "resupply", None, None, None, None).await?;
                     engine.redis.persist_resupply(entry.entity_id, &order).await?;
                 }
                 for (entry, route, entity_type_id) in restored_transfers {
@@ -3096,7 +3172,7 @@ impl Engine {
                             if let Some(pb::action_state::Exec::Deliver(state)) = active.action.exec.as_mut() { state.returning_to_donor = false; }
                         }
                     }
-                    engine.redis.persist_active_intent(entry.entity_id, &metadata, "transport", None, None, None).await?;
+                    engine.redis.persist_active_intent(entry.entity_id, &metadata, "transport", None, None, None, None).await?;
                     engine.redis.persist_transfer_route(entry.entity_id, &delivery).await?;
                 }
                 for (entry, resource_type_id, nearest_compatible, entity_type_id) in restored_collects {
@@ -3142,6 +3218,7 @@ impl Engine {
                             "collect",
                             None,
                             Some((resource_type_id, nearest_compatible, entry.collect_travel_plan.as_ref().map(|plan| plan.to_proto()))),
+                            None,
                             None,
                         )
                         .await?;
@@ -3193,8 +3270,91 @@ impl Engine {
                             None,
                             None,
                             Some((blueprint_id.clone(), entry.build_location.clone(), progress)),
+                            None,
                         )
                         .await?;
+                }
+                for (entry, planet_id, progress, entity_type_id) in restored_colonizes {
+                    let (Ok(intent_id), Ok(client_cmd_id)) = (
+                        Uuid::parse_str(&entry.intent_id),
+                        Uuid::parse_str(&entry.client_cmd_id),
+                    ) else {
+                        engine.redis.clear_active_intent(entry.entity_id).await?;
+                        continue;
+                    };
+                    let intent = pb::Intent {
+                        kind: Some(pb::intent::Kind::Colonize(pb::ColonizeIntent {
+                            entity_id: entry.entity_id,
+                            planet_entity_id: planet_id,
+                        })),
+                    };
+                    let metadata = IntentMetadata {
+                        entity_id: 0,
+                        intent_id: intent_id.into_bytes().to_vec(),
+                        client_cmd_id: client_cmd_id.into_bytes().to_vec(),
+                        player_id: entry.player_id,
+                        protocol_version: ENGINE_PROTOCOL_MAJOR,
+                        server_tick: entry.started_tick,
+                        policy: pb::IntentPolicy::ReplaceActive,
+                    };
+                    engine
+                        .intents
+                        .try_activate(intent, metadata.clone(), &entity_type_id);
+                    if let Some(active) = engine.intents.active_intents_mut().get_mut(&entry.entity_id) {
+                        if let Some(pb::action_state::Exec::Colonize(state)) = active.action.exec.as_mut() {
+                            state.progress = progress;
+                        }
+                    }
+                    engine
+                        .redis
+                        .persist_active_intent(
+                            entry.entity_id,
+                            &metadata,
+                            "colonize",
+                            None,
+                            None,
+                            None,
+                            Some(planet_id),
+                        )
+                        .await?;
+                }
+                for entry in dropped_colonizes {
+                    // A channel that no longer matches content or the world is
+                    // dropped with a typed reason instead of vanishing.
+                    let (Ok(intent_id), Ok(client_cmd_id)) = (
+                        Uuid::parse_str(&entry.intent_id),
+                        Uuid::parse_str(&entry.client_cmd_id),
+                    ) else {
+                        continue;
+                    };
+                    let metadata = IntentMetadata {
+                        entity_id: entry.entity_id,
+                        intent_id: intent_id.into_bytes().to_vec(),
+                        client_cmd_id: client_cmd_id.into_bytes().to_vec(),
+                        player_id: entry.player_id.clone(),
+                        protocol_version: ENGINE_PROTOCOL_MAJOR,
+                        server_tick: entry.started_tick,
+                        policy: pb::IntentPolicy::ReplaceActive,
+                    };
+                    let reason = engine
+                        .content
+                        .as_ref()
+                        .map_or(pb::ColonizeRejectionReason::ContentChanged, |content| {
+                            colonize_drop_reason(&entry, &engine.state, content)
+                        });
+                    if let Err(error) = engine
+                        .emit_colonize_rejection(
+                            &metadata,
+                            entry.colonize_planet_entity_id,
+                            reason,
+                            pb::LifecycleState::Canceled,
+                            pb::LifecycleReason::Interrupted,
+                            engine.state.tick,
+                        )
+                        .await
+                    {
+                        warn!(?error, entity_id = entry.entity_id, "failed to publish colonization restore rejection");
+                    }
                 }
                 engine.restore_move_orders(snapshot_moves).await?;
                 engine.restore_convoys(snapshot_convoys).await?;
@@ -5591,6 +5751,7 @@ impl Engine {
             .iter()
             .filter_map(|(entity_id, active)| match active.action.exec.as_ref() {
                 Some(pb::action_state::Exec::Build(build)) => Some((*entity_id, build.progress)),
+                Some(pb::action_state::Exec::Colonize(colonize)) => Some((*entity_id, colonize.progress)),
                 _ => None,
             })
             .collect()
@@ -7004,6 +7165,11 @@ impl Engine {
             Some(pb::intent::Kind::Colonize(_)) => ("colonize", None, None, None),
             None => ("unknown", None, None, None),
         };
+        // Persisted so an in-flight channel restores with its target intact.
+        let colonize_target = match payload_intent.kind.as_ref() {
+            Some(pb::intent::Kind::Colonize(colonize)) => Some(colonize.planet_entity_id),
+            _ => None,
+        };
 
         let resupply = match payload_intent.kind.as_ref() {
             Some(pb::intent::Kind::Resupply(r)) => Some(r.clone()),
@@ -7120,6 +7286,7 @@ impl Engine {
                     move_target,
                     collect_assignment,
                     construction,
+                    colonize_target,
                 )
                 .await?;
 
@@ -7220,6 +7387,39 @@ impl Engine {
         self.handle_envelope(envelope).await
     }
 
+    /// Publish a typed colonization rejection/cancellation. The detail travels on
+    /// the lifecycle event so the client can explain the blocker without guessing.
+    async fn emit_colonize_rejection(
+        &mut self,
+        metadata: &IntentMetadata,
+        planet_entity_id: Option<u64>,
+        colonize_reason: pb::ColonizeRejectionReason,
+        state: pb::LifecycleState,
+        reason: pb::LifecycleReason,
+        tick: u64,
+    ) -> Result<()> {
+        let event_key = [metadata.intent_id.as_slice(), &metadata.entity_id.to_le_bytes()].concat();
+        if !self.lifecycle_emitted.insert((event_key, state)) {
+            return Ok(());
+        }
+        self.emit_lifecycle_event_raw(
+            &metadata.intent_id,
+            &metadata.client_cmd_id,
+            &metadata.player_id,
+            state,
+            reason,
+            tick,
+            metadata.protocol_version,
+            metadata.entity_id,
+            false,
+            None,
+            None,
+            None,
+            Some(pb::ColonizeRejectionDetail { reason: colonize_reason as i32, planet_entity_id }),
+        )
+        .await
+    }
+
     async fn emit_build_rejection(
         &mut self, metadata: &IntentMetadata, build: &pb::BuildIntent,
         failure: &BuildPreflightFailure, tick: u64,
@@ -7237,7 +7437,7 @@ impl Engine {
         self.emit_lifecycle_event_raw(
             &metadata.intent_id, &metadata.client_cmd_id, &metadata.player_id,
             pb::LifecycleState::Rejected, failure.reason, tick, metadata.protocol_version,
-            metadata.entity_id, false, None, Some(detail), None,
+            metadata.entity_id, false, None, Some(detail), None, None,
         ).await?;
         let event = GameplayEvent {
             server_tick: tick,
@@ -7304,6 +7504,7 @@ impl Engine {
                 source_entity_id,
                 depot_entity_id,
             }),
+            None,
         ).await?;
         self.redis.publish_gameplay_event(&GameplayEvent {
             server_tick: tick,
@@ -7340,7 +7541,7 @@ impl Engine {
         state: pb::LifecycleState, reason: pb::LifecycleReason) -> Result<()> {
         self.emit_lifecycle_event_raw(&metadata.intent_id, &metadata.client_cmd_id,
             &metadata.player_id, state, reason, self.state.tick, metadata.protocol_version,
-            metadata.entity_id, true, None, None, None).await
+            metadata.entity_id, true, None, None, None, None).await
     }
 
     async fn emit_lifecycle_event(
@@ -7382,6 +7583,7 @@ impl Engine {
             minimum_distance_violation,
             None,
             None,
+            None,
         )
         .await
     }
@@ -7400,6 +7602,7 @@ impl Engine {
         minimum_distance_violation: Option<pb::MinimumDistanceViolation>,
         build_rejection: Option<pb::BuildRejectionDetail>,
         collection_rejection: Option<pb::CollectionRejectionDetail>,
+        colonize_rejection: Option<pb::ColonizeRejectionDetail>,
     ) -> Result<()> {
         let event = pb::LifecycleEvent {
             entity_id,
@@ -7414,7 +7617,7 @@ impl Engine {
             minimum_distance_violation,
             build_rejection,
             collection_rejection,
-            colonize_rejection: None,
+            colonize_rejection,
         };
         self.redis
             .publish_lifecycle_event(&event)
@@ -7439,6 +7642,100 @@ impl Engine {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod colonize_restore_tests {
+    use super::*;
+    use crate::io::redis::EntityActiveIntent;
+
+    fn content() -> ContentPack {
+        ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap()
+    }
+
+    fn world(planet_type: &str) -> GameState {
+        GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
+            tick: 12,
+            technologies: [("alice".into(), ["space_age".into()].into())].into(),
+            entities: vec![
+                pb::Entity { id: 4, entity_type_id: "habitat".into(), owner_player_id: "alice".into(),
+                    health: 400.0, pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() },
+                pb::Entity { id: 9, entity_type_id: planet_type.into(), owner_player_id: UNIVERSE_OWNER.into(),
+                    health: 100.0, pos: Some(pb::Vec2 { x: 100.0, y: 0.0 }),
+                    resource_deposit: Some(pb::ResourceDeposit { amount: 50.0, remaining: 20.0 }),
+                    ..Default::default() },
+            ],
+        }
+    }
+
+    fn tracking() -> EntityActiveIntent {
+        EntityActiveIntent {
+            entity_id: 4, intent_id: "x".into(), client_cmd_id: "y".into(), player_id: "alice".into(),
+            started_tick: 3, intent_kind: "colonize".into(), progress: Some(0.4),
+            snapshot_progress: Some(0.35), colonize_planet_entity_id: Some(9), ..Default::default()
+        }
+    }
+
+    #[test]
+    fn checkpointed_channel_restores_with_target_and_snapshot_progress() {
+        let pack = content();
+        let state = world("planet_blue");
+        assert_eq!(restore_colonize(&tracking(), &state, &pack), Some((9, 0.35)));
+    }
+
+    #[test]
+    fn invalid_checkpointed_channel_is_dropped_not_resumed() {
+        let pack = content();
+        let mut state = world("planet_blue");
+        // The planet changed type out from under the channel.
+        state.entities[1].entity_type_id = "planet_ice".into();
+        assert!(restore_colonize(&tracking(), &state, &pack).is_none());
+        assert_eq!(colonize_drop_reason(&tracking(), &state, &pack), pb::ColonizeRejectionReason::ContentChanged);
+
+        // The actor lost ownership.
+        let state = world("planet_blue");
+        let mut lost = tracking();
+        lost.player_id = "bob".into();
+        assert!(restore_colonize(&lost, &state, &pack).is_none());
+        assert_eq!(colonize_drop_reason(&lost, &state, &pack), pb::ColonizeRejectionReason::Interrupted);
+
+        // The actor died.
+        let mut dead = world("planet_blue");
+        dead.entities[0].health = 0.0;
+        assert!(restore_colonize(&tracking(), &dead, &pack).is_none());
+        assert_eq!(colonize_drop_reason(&tracking(), &dead, &pack), pb::ColonizeRejectionReason::Interrupted);
+
+        // The planet died.
+        let mut dead_planet = world("planet_blue");
+        dead_planet.entities[1].health = 0.0;
+        assert!(restore_colonize(&tracking(), &dead_planet, &pack).is_none());
+
+        // A target that is already inhabited cannot resume either.
+        assert!(restore_colonize(&tracking(), &world("planet_blue_inhabitated"), &pack).is_none());
+
+        // A target that is no longer neutral cannot resume either.
+        let mut claimed = world("planet_blue");
+        claimed.entities[1].owner_player_id = "bob".into();
+        assert!(restore_colonize(&tracking(), &claimed, &pack).is_none());
+
+        // Corrupt progress resets nothing silently: the channel is dropped.
+        let mut corrupt = tracking();
+        corrupt.snapshot_progress = Some(f32::NAN);
+        corrupt.progress = None;
+        assert!(restore_colonize(&corrupt, &world("planet_blue"), &pack).is_none());
+    }
+
+    #[test]
+    fn channel_option_removed_by_content_is_reported_as_content_changed() {
+        let pack = content();
+        let state = world("planet_blue");
+        let mut candidate = pack.clone();
+        candidate.entity_types.get_mut("habitat").unwrap().colonizes = None;
+        assert_eq!(colonize_drop_reason(&tracking(), &state, &candidate), pb::ColonizeRejectionReason::ContentChanged);
     }
 }
 
