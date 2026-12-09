@@ -124,6 +124,9 @@ pub struct EntityTypeDef {
     /// Entity types this entity may transform into through an upgrade channel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upgrades: Vec<UpgradeOptionDef>,
+    /// Optional in-place colonization the entity can perform on a neutral target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colonizes: Option<ColonizeOptionDef>,
     /// Technologies the player must own before building or upgrading into this type.
     /// Use a technology ID or nested all/any groups; omitted means no prerequisites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -424,6 +427,22 @@ pub struct UpgradeOptionDef {
     /// Seconds to construct/upgrade after upfront payment. Required for new content.
     #[serde(default)]
     pub duration_seconds: Option<f32>,
+}
+
+/// One content-defined in-place colonization available to an entity.
+///
+/// The actor is consumed; the target keeps its id and position and becomes
+/// `entity_type_id`. `duration_seconds` controls the channel and `range` gates
+/// how close the actor must stay.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ColonizeOptionDef {
+    /// ID of the entity type this entity can colonize.
+    pub entity_type_id: String,
+    /// Seconds the colonization channel takes. Must be positive and finite.
+    pub duration_seconds: f32,
+    /// Maximum center distance in world units. Must be positive and finite.
+    pub range: f32,
 }
 
 /// Client-only sprite presentation settings.
@@ -1144,6 +1163,16 @@ fn validate_gameplay_content(
             costs(&option.spend_rates, &format!("{id}.build.spend_rates"))?;
         }
         for option in &def.upgrades { costs(&option.spend_rates, &format!("{id}.upgrade.spend_rates"))?; }
+        if let Some(colonizes) = &def.colonizes {
+            anyhow::ensure!(entities.contains_key(&colonizes.entity_type_id),
+                "entity {id}: colonizes unknown type {}", colonizes.entity_type_id);
+            anyhow::ensure!(colonizes.entity_type_id != *id,
+                "entity {id}: cannot colonize itself");
+            anyhow::ensure!(colonizes.duration_seconds.is_finite() && colonizes.duration_seconds > 0.0,
+                "entity {id}: colonize duration_seconds must be positive and finite");
+            anyhow::ensure!(colonizes.range.is_finite() && colonizes.range > 0.0,
+                "entity {id}: colonize range must be positive and finite");
+        }
         if let Some(node) = &def.resource_node {
             anyhow::ensure!(resources.contains_key(&node.resource_type), "entity {id}: unknown resource node type");
             anyhow::ensure!([node.min_effective_distance, node.max_effective_distance].iter().all(|v| v.is_finite() && *v >= 0.0),
@@ -1438,6 +1467,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
         types.insert(
@@ -1476,6 +1506,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
 
@@ -1526,6 +1557,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
         types_a.insert(
@@ -1564,6 +1596,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
 
@@ -1604,6 +1637,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
         types_b.insert(
@@ -1642,6 +1676,7 @@ mod tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
 
@@ -1706,6 +1741,112 @@ mod tests {
         ContentPack::from_definitions(serde_json::json!({
             "entity_types": { "target": def },
         })).map(|_| ())
+    }
+
+    /// Validate one actor against the shipped pack's other definitions.
+    fn validate_colonize(actor: &EntityTypeDef, pack: &ContentPack) -> Result<()> {
+        let mut entity_types = pack.entity_types.clone();
+        entity_types.insert("actor".into(), actor.clone());
+        validate_gameplay_content(&entity_types, &pack.resource_types, &pack.technologies)
+    }
+
+    #[test]
+    fn habitat_colonize_option_loads_and_planet_builds_do_not_offer_conversion() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pack =
+            ContentPack::load(&manifest_dir.join("../../packages/content/entities.yaml")).unwrap();
+
+        let colonizes = pack.entity_types["habitat"].colonizes.as_ref().unwrap();
+        assert_eq!(colonizes.entity_type_id, "planet_blue");
+        assert_eq!(colonizes.duration_seconds, 120.0);
+        assert_eq!(colonizes.range, 1200.0);
+        assert!(
+            pack.entity_types.values().filter(|def| def.colonizes.is_some()).count() == 1,
+            "only the habitat declares colonization in this version"
+        );
+
+        let planet_builds: Vec<&str> = pack.entity_types["planet_blue"]
+            .builds
+            .iter()
+            .map(|option| option.entity_type_id.as_str())
+            .collect();
+        assert!(!planet_builds.contains(&"planet_blue_inhabitated"));
+        assert!(planet_builds.contains(&"planet_ice"));
+        assert!(planet_builds.contains(&"dead_planet_blue"));
+
+        // The option is optional and omitted options do not serialize.
+        let plain: EntityTypeDef = serde_yaml::from_str(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\n",
+        ).unwrap();
+        assert!(plain.colonizes.is_none());
+        assert!(serde_json::to_value(&plain).unwrap().get("colonizes").is_none());
+    }
+
+    #[test]
+    fn colonize_option_requires_a_distinct_known_target_and_positive_finite_timing() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pack =
+            ContentPack::load(&manifest_dir.join("../../packages/content/entities.yaml")).unwrap();
+        let habitat = pack.entity_types["habitat"].clone();
+        assert!(validate_colonize(&habitat, &pack).is_ok(), "shipped habitat is valid");
+
+        let mut invalid = habitat.clone();
+        invalid.colonizes.as_mut().unwrap().entity_type_id = "missing_planet".into();
+        let error = validate_colonize(&invalid, &pack).unwrap_err().to_string();
+        assert!(error.contains("colonizes unknown type"), "unexpected error: {error}");
+
+        let mut invalid = habitat.clone();
+        invalid.colonizes.as_mut().unwrap().entity_type_id = "actor".into();
+        let error = validate_colonize(&invalid, &pack).unwrap_err().to_string();
+        assert!(error.contains("cannot colonize itself"), "unexpected error: {error}");
+
+        for duration in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut invalid = habitat.clone();
+            invalid.colonizes.as_mut().unwrap().duration_seconds = duration;
+            let error = validate_colonize(&invalid, &pack).unwrap_err().to_string();
+            assert!(error.contains("duration_seconds"), "unexpected error: {error}");
+        }
+        for range in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut invalid = habitat.clone();
+            invalid.colonizes.as_mut().unwrap().range = range;
+            let error = validate_colonize(&invalid, &pack).unwrap_err().to_string();
+            assert!(error.contains("colonize range"), "unexpected error: {error}");
+        }
+    }
+
+    #[test]
+    fn colonize_option_is_required_fields_only_and_fails_content_load() {
+        let missing_duration = serde_yaml::from_str::<EntityTypeDef>(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  range: 100\n",
+        );
+        assert!(missing_duration.is_err(), "duration_seconds is required");
+        let missing_range = serde_yaml::from_str::<EntityTypeDef>(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  duration_seconds: 5\n",
+        );
+        assert!(missing_range.is_err(), "range is required");
+        let unknown_field = serde_yaml::from_str::<EntityTypeDef>(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  duration_seconds: 5\n  range: 100\n  extra: true\n",
+        );
+        assert!(unknown_field.is_err(), "colonize options reject unknown fields");
+
+        // The pack loader runs the same validation as startup on minimal types.
+        let actor: EntityTypeDef = serde_yaml::from_str(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  duration_seconds: 5\n  range: 100\n",
+        )
+        .unwrap();
+        let target: EntityTypeDef = serde_yaml::from_str(
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\n",
+        )
+        .unwrap();
+        let definitions = |actor: &EntityTypeDef| serde_json::json!({
+            "entity_types": { "actor": actor, "target": &target },
+        });
+        assert!(ContentPack::from_definitions(definitions(&actor)).is_ok());
+        let mut invalid = actor.clone();
+        invalid.colonizes.as_mut().unwrap().entity_type_id = "missing_planet".into();
+        // `from_definitions` adds context, so format the whole source chain.
+        let error = format!("{:#}", ContentPack::from_definitions(definitions(&invalid)).unwrap_err());
+        assert!(error.contains("colonizes unknown type"), "unexpected error: {error}");
     }
 
     #[test]

@@ -31,6 +31,17 @@
       ],
       "default": null
     },
+    "colonizes": {
+      "description": "Optional in-place colonization the entity can perform on a neutral target.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ColonizeOptionDef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "combat": {
       "description": "Optional autonomous-combat profile. When present, the server acquires\nnearby hostile entities and drives the unit according to its strategy.",
       "anyOf": [
@@ -495,6 +506,32 @@
         }
       },
       "additionalProperties": false
+    },
+    "ColonizeOptionDef": {
+      "description": "One content-defined in-place colonization available to an entity.\n\nThe actor is consumed; the target keeps its id and position and becomes\n`entity_type_id`. `duration_seconds` controls the channel and `range` gates\nhow close the actor must stay.",
+      "type": "object",
+      "properties": {
+        "duration_seconds": {
+          "description": "Seconds the colonization channel takes. Must be positive and finite.",
+          "type": "number",
+          "format": "float"
+        },
+        "entity_type_id": {
+          "description": "ID of the entity type this entity can colonize.",
+          "type": "string"
+        },
+        "range": {
+          "description": "Maximum center distance in world units. Must be positive and finite.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "entity_type_id",
+        "duration_seconds",
+        "range"
+      ]
     },
     "CombatDef": {
       "description": "Data needed for server-authoritative autonomous combat.\n\nTimings are ticks, rather than seconds, so a combat replay is a pure\nfunction of the content version and tick stream.",

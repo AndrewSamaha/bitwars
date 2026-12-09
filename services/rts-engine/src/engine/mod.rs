@@ -1101,6 +1101,7 @@ mod radiation_tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
 
@@ -1148,6 +1149,7 @@ mod radiation_tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
         entity_types.insert(
@@ -1186,6 +1188,7 @@ mod radiation_tests {
                 upgrades: Vec::new(),
                 requires_technologies: None,
                 researches: Vec::new(),
+                colonizes: None,
             },
         );
 
