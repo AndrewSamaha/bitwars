@@ -195,7 +195,7 @@ fn visibility<'a>(state: &'a GameState, content: &ContentPack) -> BTreeMap<&'a s
         if !is_player_owner(&source.owner_player_id) { continue; }
         let player = players.entry(&source.owner_player_id).or_default();
         player.seen.insert(source_index);
-        if source.supply.as_ref().is_some_and(|s| !s.operational) { continue; }
+        if super::state::channel_inactive(source) || source.supply.as_ref().is_some_and(|s| !s.operational) { continue; }
         let Some(pos) = source.pos.as_ref() else { continue; };
         let range = sensor_range(source, &state.technologies, content);
         if !range.is_finite() || range <= 0.0 { continue; }
@@ -291,7 +291,7 @@ impl<'a> ImpactSensors<'a> {
     ) -> Self {
         let sources = state.entities.iter().filter_map(|source| {
             if source.projectile.is_some() || !is_player_owner(&source.owner_player_id)
-                || source.supply.as_ref().is_some_and(|s| !s.operational)
+                || super::state::channel_inactive(source) || source.supply.as_ref().is_some_and(|s| !s.operational)
             {
                 return None;
             }
@@ -343,7 +343,8 @@ fn destruction_witnesses(state: &GameState, content: &ContentPack, victim: &pb::
     if let Some(pos) = victim.pos.as_ref() {
         let target_range = content.get(&victim.entity_type_id).and_then(|d| d.visibility_range).unwrap_or(0.0);
         for sensor in &state.entities {
-            if !is_player_owner(&sensor.owner_player_id) || sensor.supply.as_ref().is_some_and(|s| !s.operational) { continue; }
+            if !is_player_owner(&sensor.owner_player_id) || super::state::channel_inactive(sensor)
+                || sensor.supply.as_ref().is_some_and(|s| !s.operational) { continue; }
             let Some(sensor_pos) = sensor.pos.as_ref() else { continue; };
             let range = sensor_range(sensor, &state.technologies, content);
             if !range.is_finite() || range <= 0.0 { continue; }

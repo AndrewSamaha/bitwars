@@ -128,6 +128,11 @@ pub struct EntityDelta {
     pub resource_deposit: ::core::option::Option<ResourceDeposit>,
     #[prost(message, optional, tag = "11")]
     pub supply: ::core::option::Option<DepotSupply>,
+    /// Explicit clears distinguish removal from an unchanged sparse optional field.
+    #[prost(bool, tag = "12")]
+    pub clear_resource_deposit: bool,
+    #[prost(bool, tag = "13")]
+    pub clear_supply: bool,
 }
 /// Authoritative collector telemetry for one entity. This travels with the
 /// normal snapshot/delta stream instead of a separately polled UI side channel.
@@ -413,6 +418,10 @@ pub struct Delta {
     /// Server-side witnesses of kinetic kills and projectile terminations.
     #[prost(message, repeated, tag = "13")]
     pub kinetic_removals: ::prost::alloc::vec::Vec<KineticRemoval>,
+    /// Subset of removed_entity_ids consumed without death, explosion, or salvage.
+    /// Player projections must filter this list to their authorized removals.
+    #[prost(uint64, repeated, tag = "14")]
+    pub non_destructive_removed_entity_ids: ::prost::alloc::vec::Vec<u64>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct KineticRemoval {
@@ -494,6 +503,16 @@ pub struct UpgradeIntent {
     pub entity_id: u64,
     #[prost(string, tag = "2")]
     pub target_entity_type_id: ::prost::alloc::string::String,
+}
+/// Convert a neutral blue planet in place using an owned habitat.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ColonizeIntent {
+    /// colonizing habitat
+    #[prost(uint64, tag = "1")]
+    pub entity_id: u64,
+    /// neutral planet_blue to inhabit
+    #[prost(uint64, tag = "2")]
+    pub planet_entity_id: u64,
 }
 /// Research one content-defined technology using a research-capable entity.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -628,7 +647,7 @@ pub struct IntentEnvelope {
     pub policy: i32,
     #[prost(
         oneof = "intent_envelope::Payload",
-        tags = "10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25"
+        tags = "10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26"
     )]
     pub payload: ::core::option::Option<intent_envelope::Payload>,
 }
@@ -666,13 +685,15 @@ pub mod intent_envelope {
         SelfDestruct(super::SelfDestructIntent),
         #[prost(message, tag = "25")]
         JettisonCargo(super::JettisonCargoIntent),
+        #[prost(message, tag = "26")]
+        Colonize(super::ColonizeIntent),
     }
 }
 /// Extensible Intent envelope.
 /// Additional intent kinds can be added to this oneof later (Attack, Patrol, etc.)
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Intent {
-    #[prost(oneof = "intent::Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "intent::Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub kind: ::core::option::Option<intent::Kind>,
 }
 /// Nested message and enum types in `Intent`.
@@ -697,6 +718,8 @@ pub mod intent {
         Deliver(super::DeliverIntent),
         #[prost(message, tag = "9")]
         Resupply(super::ResupplyIntent),
+        #[prost(message, tag = "10")]
+        Colonize(super::ColonizeIntent),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -728,6 +751,8 @@ pub struct LifecycleEvent {
     pub build_rejection: ::core::option::Option<BuildRejectionDetail>,
     #[prost(message, optional, tag = "12")]
     pub collection_rejection: ::core::option::Option<CollectionRejectionDetail>,
+    #[prost(message, optional, tag = "13")]
+    pub colonize_rejection: ::core::option::Option<ColonizeRejectionDetail>,
 }
 /// Server-validated collection assignment or route failure. Entity IDs are
 /// populated only for a discovered source or an owned depot.
@@ -741,6 +766,15 @@ pub struct CollectionRejectionDetail {
     pub source_entity_id: u64,
     #[prost(uint64, tag = "4")]
     pub depot_entity_id: u64,
+}
+/// Server-validated colonization failure. The target ID is present only when
+/// the request named a planet the server could resolve.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ColonizeRejectionDetail {
+    #[prost(enumeration = "ColonizeRejectionReason", tag = "1")]
+    pub reason: i32,
+    #[prost(uint64, optional, tag = "2")]
+    pub planet_entity_id: ::core::option::Option<u64>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BuildRejectionDetail {
@@ -855,6 +889,14 @@ pub struct UpgradeState {
     #[prost(float, tag = "2")]
     pub progress: f32,
 }
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ColonizeState {
+    #[prost(uint64, tag = "1")]
+    pub planet_entity_id: u64,
+    /// 0..1 channel progress
+    #[prost(float, tag = "2")]
+    pub progress: f32,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResearchState {
     #[prost(string, tag = "1")]
@@ -906,7 +948,7 @@ pub struct ActionState {
     /// Echo original intent for correlation/observability (optional but useful)
     #[prost(message, optional, tag = "1")]
     pub intent: ::core::option::Option<Intent>,
-    #[prost(oneof = "action_state::Exec", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof = "action_state::Exec", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
     pub exec: ::core::option::Option<action_state::Exec>,
 }
 /// Nested message and enum types in `ActionState`.
@@ -931,6 +973,8 @@ pub mod action_state {
         Deliver(super::DeliverState),
         #[prost(message, tag = "10")]
         Resupply(super::ResupplyIntent),
+        #[prost(message, tag = "11")]
+        Colonize(super::ColonizeState),
     }
 }
 /// One temporary group order. Formation is computed by the authoritative engine.
@@ -1113,6 +1157,69 @@ impl LifecycleReason {
             "ESCORT_TARGET_LOST" => Some(Self::EscortTargetLost),
             "MISSING_TECHNOLOGY" => Some(Self::MissingTechnology),
             "INSUFFICIENT_RESOURCES" => Some(Self::InsufficientResources),
+            _ => None,
+        }
+    }
+}
+/// Typed reason a colonization intent or channel was refused. Enum values are
+/// package-scoped in proto3, so each carries the Colonize prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ColonizeRejectionReason {
+    Unspecified = 0,
+    ActorUnsupported = 1,
+    ActorMissing = 2,
+    ActorNotOwned = 3,
+    ActorDead = 4,
+    TargetMissing = 5,
+    TargetWrongType = 6,
+    TargetNotNeutral = 7,
+    TargetDead = 8,
+    TargetNoDeposit = 9,
+    OutOfRange = 10,
+    ContentChanged = 11,
+    Interrupted = 12,
+}
+impl ColonizeRejectionReason {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "COLONIZE_REJECTION_REASON_UNSPECIFIED",
+            Self::ActorUnsupported => "COLONIZE_REJECTION_REASON_ACTOR_UNSUPPORTED",
+            Self::ActorMissing => "COLONIZE_REJECTION_REASON_ACTOR_MISSING",
+            Self::ActorNotOwned => "COLONIZE_REJECTION_REASON_ACTOR_NOT_OWNED",
+            Self::ActorDead => "COLONIZE_REJECTION_REASON_ACTOR_DEAD",
+            Self::TargetMissing => "COLONIZE_REJECTION_REASON_TARGET_MISSING",
+            Self::TargetWrongType => "COLONIZE_REJECTION_REASON_TARGET_WRONG_TYPE",
+            Self::TargetNotNeutral => "COLONIZE_REJECTION_REASON_TARGET_NOT_NEUTRAL",
+            Self::TargetDead => "COLONIZE_REJECTION_REASON_TARGET_DEAD",
+            Self::TargetNoDeposit => "COLONIZE_REJECTION_REASON_TARGET_NO_DEPOSIT",
+            Self::OutOfRange => "COLONIZE_REJECTION_REASON_OUT_OF_RANGE",
+            Self::ContentChanged => "COLONIZE_REJECTION_REASON_CONTENT_CHANGED",
+            Self::Interrupted => "COLONIZE_REJECTION_REASON_INTERRUPTED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "COLONIZE_REJECTION_REASON_UNSPECIFIED" => Some(Self::Unspecified),
+            "COLONIZE_REJECTION_REASON_ACTOR_UNSUPPORTED" => Some(Self::ActorUnsupported),
+            "COLONIZE_REJECTION_REASON_ACTOR_MISSING" => Some(Self::ActorMissing),
+            "COLONIZE_REJECTION_REASON_ACTOR_NOT_OWNED" => Some(Self::ActorNotOwned),
+            "COLONIZE_REJECTION_REASON_ACTOR_DEAD" => Some(Self::ActorDead),
+            "COLONIZE_REJECTION_REASON_TARGET_MISSING" => Some(Self::TargetMissing),
+            "COLONIZE_REJECTION_REASON_TARGET_WRONG_TYPE" => Some(Self::TargetWrongType),
+            "COLONIZE_REJECTION_REASON_TARGET_NOT_NEUTRAL" => {
+                Some(Self::TargetNotNeutral)
+            }
+            "COLONIZE_REJECTION_REASON_TARGET_DEAD" => Some(Self::TargetDead),
+            "COLONIZE_REJECTION_REASON_TARGET_NO_DEPOSIT" => Some(Self::TargetNoDeposit),
+            "COLONIZE_REJECTION_REASON_OUT_OF_RANGE" => Some(Self::OutOfRange),
+            "COLONIZE_REJECTION_REASON_CONTENT_CHANGED" => Some(Self::ContentChanged),
+            "COLONIZE_REJECTION_REASON_INTERRUPTED" => Some(Self::Interrupted),
             _ => None,
         }
     }

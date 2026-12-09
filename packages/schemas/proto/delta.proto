@@ -23,6 +23,9 @@ message Delta {
   repeated EscortOrderRemoval escort_order_removals = 11;
   // Server-side witnesses of kinetic kills and projectile terminations.
   repeated KineticRemoval kinetic_removals = 13;
+  // Subset of removed_entity_ids consumed without death, explosion, or salvage.
+  // Player projections must filter this list to their authorized removals.
+  repeated uint64 non_destructive_removed_entity_ids = 14;
 }
 
 message KineticRemoval {

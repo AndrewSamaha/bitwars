@@ -22,7 +22,7 @@ pub(super) fn valid(
     let Some(def) = content.get(&actor.entity_type_id) else {
         return false;
     };
-    actor.id != depot.id
+    !super::state::channel_inactive(depot) && actor.id != depot.id
         && actor.owner_player_id == depot.owner_player_id
         && def.max_capacity.values().any(|capacity| *capacity > 0.0)
         && content.get(&depot.entity_type_id).is_some_and(|d| d.depot)

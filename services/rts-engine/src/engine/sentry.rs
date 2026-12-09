@@ -459,7 +459,8 @@ impl Engine {
                 .unwrap()
                 .entity_type_id
                 .clone();
-            let outcome = self.intents.try_activate_group_member(
+            let outcome = self.intents.activate_in_world(
+                &mut self.state.entities,
                 pb::Intent {
                     kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
                         entity_id: slot.entity_id,
@@ -469,6 +470,7 @@ impl Engine {
                 },
                 member_metadata.clone(),
                 &entity_type,
+                true,
             );
             canceled.extend(outcome.canceled);
             self.intents.detach_convoy_member(slot.entity_id);
@@ -487,14 +489,8 @@ impl Engine {
         self.intents
             .persisted_sentries
             .insert(order.client_cmd_id.clone(), order);
-        for (_, previous) in canceled {
-            self.emit_lifecycle_event(
-                &previous,
-                pb::LifecycleState::Canceled,
-                pb::LifecycleReason::Interrupted,
-                self.state.tick,
-            )
-            .await?;
+        for (_, previous, detail) in canceled {
+            self.emit_activation_interruption(&previous, detail.as_ref()).await?;
         }
         for (_, member, _) in members {
             self.emit_lifecycle_event(

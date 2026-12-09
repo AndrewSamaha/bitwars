@@ -130,7 +130,21 @@ describe("procedural spawn rules", () => {
     legacy.loadouts[0].habitat = legacy.loadouts[0].planet_blue_inhabitated;
     delete legacy.loadouts[0].planet_blue_inhabitated;
     legacy.starting_resources_recipient_type = "habitat";
+    // Grants above a supported capacity are clamped at spawn, so the default
+    // grant is valid for a lower-capacity legacy recipient.
     expect(() => parseSpawnConfig(stringify(legacy), parse(content))).not.toThrow();
+    const habitatCapacity = parse(content).entity_types.habitat.max_capacity!;
+    const configured = legacy.starting_resources as Record<string, number>;
+    for (const resource of Object.keys(configured)) expect(configured[resource]).toBeGreaterThan(habitatCapacity[resource]);
+    const noCapacity = parse(yaml);
+    delete noCapacity.player_starts.inhabited_planet_type;
+    noCapacity.loadouts[0].habitat = noCapacity.loadouts[0].planet_blue_inhabitated;
+    delete noCapacity.loadouts[0].planet_blue_inhabitated;
+    // A recipient with no capacity for a granted resource stays a config error.
+    noCapacity.loadouts[0].planet_blue = 1;
+    noCapacity.starting_resources_recipient_type = "planet_blue";
+    noCapacity.starting_resources = { food: 1 };
+    expect(() => parseSpawnConfig(stringify(noCapacity), parse(content))).toThrow("cannot hold food");
     for (const count of [0, 2]) {
       const config = parse(yaml);
       config.loadouts[0].planet_blue_inhabitated = count;

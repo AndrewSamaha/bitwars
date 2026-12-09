@@ -82,6 +82,9 @@ pub struct EntityActiveIntent {
     pub transfer_route: Option<TransferRoute>,
     #[serde(default)]
     pub resupply: Option<ResupplyOrder>,
+    /// Target planet of an in-progress colonization channel.
+    #[serde(default)]
+    pub colonize_planet_entity_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1144,6 +1147,7 @@ impl RedisClient {
         move_target: Option<IntentPoint>,
         collect_assignment: Option<(String, bool, Option<pb::CollectionTravelPlan>)>,
         construction: Option<(String, Option<IntentPoint>, f32)>,
+        colonize_planet_entity_id: Option<u64>,
     ) -> anyhow::Result<()> {
         let entry = EntityActiveIntent {
             entity_id,
@@ -1170,6 +1174,7 @@ impl RedisClient {
             build_location: construction.and_then(|(_, location, _)| location),
             transfer_route: None,
             resupply: None,
+            colonize_planet_entity_id,
         };
         let json = serde_json::to_string(&entry)?;
         let key = self.active_intents_key();

@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file entity_delta.proto.
  */
 export const file_entity_delta: GenFile = /*@__PURE__*/
-  fileDesc("ChJlbnRpdHlfZGVsdGEucHJvdG8SB2JpdHdhcnMiigQKC0VudGl0eURlbHRhEgoKAmlkGAEgASgEEh8KA3BvcxgCIAEoCzINLmJpdHdhcnMuVmVjMkgAiAEBEh8KA3ZlbBgDIAEoCzINLmJpdHdhcnMuVmVjMkgBiAEBEiEKBWZvcmNlGAQgASgLMg0uYml0d2Fycy5WZWMySAKIAQESHAoPb3duZXJfcGxheWVyX2lkGAUgASgJSAOIAQESGwoOZW50aXR5X3R5cGVfaWQYBiABKAlIBIgBARITCgZoZWFsdGgYByABKAJIBYgBARIyCglyZXNvdXJjZXMYCCABKAsyGi5iaXR3YXJzLlJlc291cmNlSW52ZW50b3J5SAaIAQESGAoLZGFtYWdlX3R5cGUYCSABKAlIB4gBARI3ChByZXNvdXJjZV9kZXBvc2l0GAogASgLMhguYml0d2Fycy5SZXNvdXJjZURlcG9zaXRICIgBARIpCgZzdXBwbHkYCyABKAsyFC5iaXR3YXJzLkRlcG90U3VwcGx5SAmIAQFCBgoEX3Bvc0IGCgRfdmVsQggKBl9mb3JjZUISChBfb3duZXJfcGxheWVyX2lkQhEKD19lbnRpdHlfdHlwZV9pZEIJCgdfaGVhbHRoQgwKCl9yZXNvdXJjZXNCDgoMX2RhbWFnZV90eXBlQhMKEV9yZXNvdXJjZV9kZXBvc2l0QgkKB19zdXBwbHliBnByb3RvMw", [file_vec2, file_entity]);
+  fileDesc("ChJlbnRpdHlfZGVsdGEucHJvdG8SB2JpdHdhcnMiwAQKC0VudGl0eURlbHRhEgoKAmlkGAEgASgEEh8KA3BvcxgCIAEoCzINLmJpdHdhcnMuVmVjMkgAiAEBEh8KA3ZlbBgDIAEoCzINLmJpdHdhcnMuVmVjMkgBiAEBEiEKBWZvcmNlGAQgASgLMg0uYml0d2Fycy5WZWMySAKIAQESHAoPb3duZXJfcGxheWVyX2lkGAUgASgJSAOIAQESGwoOZW50aXR5X3R5cGVfaWQYBiABKAlIBIgBARITCgZoZWFsdGgYByABKAJIBYgBARIyCglyZXNvdXJjZXMYCCABKAsyGi5iaXR3YXJzLlJlc291cmNlSW52ZW50b3J5SAaIAQESGAoLZGFtYWdlX3R5cGUYCSABKAlIB4gBARI3ChByZXNvdXJjZV9kZXBvc2l0GAogASgLMhguYml0d2Fycy5SZXNvdXJjZURlcG9zaXRICIgBARIpCgZzdXBwbHkYCyABKAsyFC5iaXR3YXJzLkRlcG90U3VwcGx5SAmIAQESHgoWY2xlYXJfcmVzb3VyY2VfZGVwb3NpdBgMIAEoCBIUCgxjbGVhcl9zdXBwbHkYDSABKAhCBgoEX3Bvc0IGCgRfdmVsQggKBl9mb3JjZUISChBfb3duZXJfcGxheWVyX2lkQhEKD19lbnRpdHlfdHlwZV9pZEIJCgdfaGVhbHRoQgwKCl9yZXNvdXJjZXNCDgoMX2RhbWFnZV90eXBlQhMKEV9yZXNvdXJjZV9kZXBvc2l0QgkKB19zdXBwbHliBnByb3RvMw", [file_vec2, file_entity]);
 
 /**
  * Sparse delta: only include fields that changed meaningfully.
@@ -87,6 +87,18 @@ export type EntityDelta = Message<"bitwars.EntityDelta"> & {
    * @generated from field: optional bitwars.DepotSupply supply = 11;
    */
   supply?: DepotSupply;
+
+  /**
+   * Explicit clears distinguish removal from an unchanged sparse optional field.
+   *
+   * @generated from field: bool clear_resource_deposit = 12;
+   */
+  clearResourceDeposit: boolean;
+
+  /**
+   * @generated from field: bool clear_supply = 13;
+   */
+  clearSupply: boolean;
 };
 
 /**
