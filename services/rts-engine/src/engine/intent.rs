@@ -653,8 +653,14 @@ mod tests {
     }
 
     fn make_metadata(intent_id_byte: u8, policy: pb::IntentPolicy) -> IntentMetadata {
+        make_metadata_for(0, intent_id_byte, policy)
+    }
+
+    /// Production fills `entity_id` from the envelope target before activation, so
+    /// tests that assert on finished metadata must supply the acting entity.
+    fn make_metadata_for(entity_id: u64, intent_id_byte: u8, policy: pb::IntentPolicy) -> IntentMetadata {
         IntentMetadata {
-            entity_id: 0,
+            entity_id,
             intent_id: vec![intent_id_byte; 16],
             client_cmd_id: vec![intent_id_byte + 1; 16],
             player_id: "tester".into(),
@@ -941,7 +947,7 @@ mod tests {
                     planet_entity_id: 9,
                 })),
             },
-            make_metadata(4, pb::IntentPolicy::ReplaceActive),
+            make_metadata_for(4, 4, pb::IntentPolicy::ReplaceActive),
             "habitat",
         );
         let mut state = GameState {
@@ -979,7 +985,8 @@ mod tests {
         // Only the engine's explicit completion path finishes the channel, and
         // the intent it reports is the colonize one.
         let metadata = manager.finish(4).expect("explicit completion removes the channel");
-        assert_eq!(metadata.entity_id, 4);
+        assert_eq!(metadata.entity_id, 4, "finished channel reports its acting habitat");
+        assert_eq!(metadata.intent_id, vec![4_u8; 16]);
         assert!(manager.active_intents().is_empty());
     }
 }

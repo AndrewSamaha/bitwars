@@ -379,10 +379,13 @@ export default function EntityDetailPanel() {
 
   useEffect(() => {
     if (!isSelectedEntityBuilding || !buildStateById[firstId]) return;
-    const frame = requestAnimationFrame(() => {
+    // Rendered outside a browser (test renderer, SSR) there is no animation frame
+    // API; skip the paint metric instead of throwing during the effect or cleanup.
+    if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") return;
+    const frame = window.requestAnimationFrame(() => {
       buildProgressMetrics.recordPanelPaint(buildStateById[firstId]?.progress_updated_at_unix_ms);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => window.cancelAnimationFrame(frame);
   }, [buildStateById, firstId, isSelectedEntityBuilding]);
 
   const activateEntityAction = (id: EntityActionId) => {

@@ -160,5 +160,5 @@ found one defect that neither report caught, so it is fixed here.
 Verification performed without executing tests: `cargo check -p rts-engine
 --lib --tests` exits 0, and the content schema regenerates byte-identical. The
 new `lib test` warning set contains only pre-existing deprecation/dead-code
-items that also fire at the base commit; no `#[ignore]` exists in the engine.
+items that also fire at the base commit. The only `#[ignore]` attributes in the crate are pre-existing Redis-required tests (`engine/mod.rs`, `io/redis.rs`, `engine/content_reload.rs`, `engine/initial_resources_tests.rs`, `engine/collection_capacity_tests.rs`); this change adds none, as the diff against the base commit shows.
 The harness still owns `cargo test -p rts-engine --lib` and the web suites.
