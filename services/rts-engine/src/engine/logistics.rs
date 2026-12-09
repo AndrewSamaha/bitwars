@@ -73,6 +73,13 @@ fn available_indexed(
     let Some(hub) = source.and_then(|id| entities.iter().find(|e| e.id == id && e.health > 0.0)) else {
         return 0.0;
     };
+    available_from_hub(entities, content, hub, resource, candidates)
+}
+
+fn available_from_hub(
+    entities: &[pb::Entity], content: &ContentPack, hub: &pb::Entity, resource: &str,
+    candidates: Option<&StorageCandidates>,
+) -> f64 {
     if hub.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return 0.0; }
     let own = resource_amount(hub, resource);
     if !is_hub(hub, content) { return own; }
@@ -185,6 +192,43 @@ pub(super) fn refresh_associations(entities: &mut [pb::Entity], content: &Conten
     }
 }
 
+/// Read-only funding after a permitted channel replacement. Only the acting
+/// entity is shadowed; live cargo remains protected from all other consumers.
+pub(super) struct ActionFunding<'a> {
+    entities: &'a [pb::Entity],
+    content: &'a ContentPack,
+    resumed_actor: Option<pb::Entity>,
+    source: Option<u64>,
+}
+
+impl<'a> ActionFunding<'a> {
+    pub(super) fn for_activation(
+        entities: &'a [pb::Entity], content: &'a ContentPack,
+        intents: &super::intent::IntentManager, actor_id: u64, player_id: &str,
+        policy: pb::IntentPolicy,
+    ) -> Self {
+        let actor = entities.iter().find(|entity|
+            entity.id == actor_id && entity.owner_player_id == player_id && entity.health > 0.0);
+        let replacing_colonize = matches!(policy, pb::IntentPolicy::ReplaceActive | pb::IntentPolicy::Unspecified)
+            && intents.active_intents().get(&actor_id).is_some_and(|active|
+                matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Colonize(_))));
+        let resumed_actor = actor.filter(|_| replacing_colonize).map(|actor| {
+            let mut resumed = actor.clone();
+            super::state::set_channel(&mut resumed, None);
+            resumed
+        });
+        let source = resumed_actor.as_ref().or(actor)
+            .and_then(|actor| funding_source_for_actor(entities, content, actor));
+        Self { entities, content, resumed_actor, source }
+    }
+
+    pub(super) fn available(&self, resource: &str) -> f64 {
+        let hub = self.resumed_actor.as_ref().filter(|actor| Some(actor.id) == self.source)
+            .or_else(|| self.source.and_then(|id| self.entities.iter().find(|e| e.id == id && e.health > 0.0)));
+        hub.map_or(0.0, |hub| available_from_hub(self.entities, self.content, hub, resource, None))
+    }
+}
+
 pub(super) fn funding_source(
     entities: &[pb::Entity],
     content: &ContentPack,
@@ -194,6 +238,12 @@ pub(super) fn funding_source(
     let actor = entities
         .iter()
         .find(|e| e.id == actor_id && e.owner_player_id == player_id && e.health > 0.0)?;
+    funding_source_for_actor(entities, content, actor)
+}
+
+fn funding_source_for_actor(
+    entities: &[pb::Entity], content: &ContentPack, actor: &pb::Entity,
+) -> Option<u64> {
     // Upgrade construction retains its existing right to fund itself; inactive
     // depots cannot fund neighbors. Colonization never pays from its cargo.
     if actor.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return None; }

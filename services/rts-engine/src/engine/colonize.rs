@@ -1105,6 +1105,156 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn replace_colonize_with_funded_build_preflights_without_mutation_and_pays_once() {
+        for blueprint in ["worker", "scout"] {
+            for policy in [pb::IntentPolicy::ReplaceActive, pb::IntentPolicy::Unspecified] {
+                let (pack, mut world, mut intents) = fixture();
+                for resource in ["energy", "minerals"] {
+                    state::set_resource_amount(&mut world.entities[0], resource, 300.0);
+                }
+                activate(&mut world, &mut intents, 4);
+                let entities_before = world.entities.clone();
+                let action_before = intents.active_intents()[&4].action.clone();
+                let build = pb::BuildIntent { entity_id: 4, blueprint_id: blueprint.into(), ..Default::default() };
+                super::super::check_build_preflight(
+                    &world, Some(&pack), &intents, &build, "alice", policy,
+                ).unwrap();
+                assert_eq!(world.entities, entities_before);
+                assert_eq!(intents.active_intents()[&4].action, action_before);
+                assert_eq!(logistics::funding_source(&world.entities, &pack, 4, "alice"), None);
+                assert_eq!(logistics::available(&world.entities, &pack, Some(4), "energy"), 0.0);
+
+                let mut replacement = metadata(4, policy);
+                replacement.intent_id = vec![50; 16];
+                let outcome = intents.activate_in_world(
+                    &mut world.entities, pb::Intent { kind: Some(pb::intent::Kind::Build(build)) },
+                    replacement.clone(), "habitat", false,
+                );
+                assert!(outcome.started.is_some());
+                assert_eq!(outcome.canceled.len(), 1);
+                assert_eq!(outcome.canceled[0].2, Some(rejection_detail(Some(9), Reason::Interrupted)));
+                assert!(!state::channel_inactive(&world.entities[0]));
+                assert!(world.entities[0].supply.as_ref().unwrap().operational);
+                assert!(matches!(intents.active_intents()[&4].action.exec,
+                    Some(pb::action_state::Exec::Build(_))));
+                // Acceptance does not pay; the unchanged construction payment
+                // path charges the new action, once, on its first tick.
+                assert_eq!(world.entities[0].resources, entities_before[0].resources);
+                let source = logistics::funding_source(&world.entities, &pack, 4, "alice");
+                let costs = &pack.get(blueprint).unwrap().build_cost;
+                assert_eq!(logistics::charge_construction(
+                    &mut world.entities, &pack, source, 4, costs, &replacement.intent_id, 0.0,
+                ), Some(true));
+                for (resource, cost) in costs {
+                    assert_eq!(state::resource_amount(&world.entities[0], resource), 300.0 - *cost as f64);
+                }
+                let paid_stock = world.entities[0].resources.clone();
+                assert_eq!(logistics::charge_construction(
+                    &mut world.entities, &pack, source, 4, costs, &replacement.intent_id, 0.5,
+                ), Some(false));
+                assert_eq!(world.entities[0].resources, paid_stock);
+                assert_eq!(world.entities[1], entities_before[1]);
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_and_busy_build_replacements_preserve_colonization_and_cargo() {
+        let (pack, mut world, mut intents) = fixture();
+        state::set_resource_amount(&mut world.entities[0], "energy", 300.0);
+        state::set_resource_amount(&mut world.entities[0], "minerals", 300.0);
+        activate(&mut world, &mut intents, 4);
+        let index = collection_entity_index(&world.entities);
+        step(&world.entities, &pack, &mut intents, &index, 1.0);
+        let entities_before = world.entities.clone();
+        let action_before = intents.active_intents()[&4].action.clone();
+        let mut build = pb::BuildIntent { entity_id: 4, blueprint_id: "waypoint".into(), ..Default::default() };
+        let invalid = super::super::check_build_preflight(
+            &world, Some(&pack), &intents, &build, "alice", pb::IntentPolicy::ReplaceActive,
+        ).unwrap_err();
+        assert_eq!(invalid.reason, pb::LifecycleReason::InvalidTarget);
+        assert_eq!(world.entities, entities_before);
+        assert_eq!(intents.active_intents()[&4].action, action_before);
+
+        build.blueprint_id = "worker".into();
+        for policy in [pb::IntentPolicy::Append, pb::IntentPolicy::ClearThenAppend] {
+            assert!(super::super::check_build_preflight(
+                &world, Some(&pack), &intents, &build, "alice", policy,
+            ).is_err());
+            // A busy-policy request never gets access to protected channel cargo.
+            let funding = logistics::ActionFunding::for_activation(
+                &world.entities, &pack, &intents, 4, "alice", policy,
+            );
+            assert_eq!(funding.available("energy"), 0.0);
+            let outcome = intents.activate_in_world(
+                &mut world.entities, pb::Intent { kind: Some(pb::intent::Kind::Build(build.clone())) },
+                metadata(4, policy), "habitat", false,
+            );
+            assert!(outcome.rejected_busy);
+            assert!(outcome.started.is_none());
+            assert!(outcome.canceled.is_empty());
+            assert_eq!(world.entities, entities_before);
+            assert_eq!(intents.active_intents()[&4].action, action_before);
+        }
+        state::set_resource_amount(&mut world.entities[0], "energy", 0.0);
+        let unfunded_before = world.entities.clone();
+        let invalid = super::super::check_build_preflight(
+            &world, Some(&pack), &intents, &build, "alice", pb::IntentPolicy::ReplaceActive,
+        ).unwrap_err();
+        assert_eq!(invalid.reason, pb::LifecycleReason::InsufficientResources);
+        assert_eq!(world.entities, unfunded_before);
+        assert_eq!(intents.active_intents()[&4].action, action_before);
+    }
+
+    #[test]
+    fn research_replacement_can_preflight_own_stock_without_unlocking_live_cargo() {
+        let (pack, mut world, mut intents) = fixture();
+        state::set_resource_amount(&mut world.entities[0], "energy", 300.0);
+        state::set_resource_amount(&mut world.entities[0], "minerals", 300.0);
+        world.technologies.insert("alice".into(), ["space_age".into()].into());
+        let mut worker = state::neutral_entity(10, "worker", 0.0, 100.0, &pack);
+        worker.owner_player_id = "alice".into();
+        state::set_resource_amount(&mut worker, "energy", 0.0);
+        state::set_resource_amount(&mut worker, "minerals", 0.0);
+        world.entities.push(worker);
+        activate(&mut world, &mut intents, 4);
+        let entities_before = world.entities.clone();
+        let technology = pack.technology("neutrino_sensors").unwrap();
+        let funding = logistics::ActionFunding::for_activation(
+            &world.entities, &pack, &intents, 4, "alice", pb::IntentPolicy::ReplaceActive,
+        );
+        for (resource, cost) in &technology.research_cost {
+            assert!(funding.available(resource) >= *cost as f64);
+        }
+        let neighbor = logistics::ActionFunding::for_activation(
+            &world.entities, &pack, &intents, 10, "alice", pb::IntentPolicy::ReplaceActive,
+        );
+        assert_eq!(neighbor.available("energy"), 0.0);
+        let foreign = logistics::ActionFunding::for_activation(
+            &world.entities, &pack, &intents, 4, "bob", pb::IntentPolicy::ReplaceActive,
+        );
+        assert_eq!(foreign.available("energy"), 0.0);
+        assert!(!logistics::pay(&mut world.entities, &pack, Some(4),
+            &[("energy".into(), 1.0)].into()));
+        assert_eq!(world.entities, entities_before);
+
+        let outcome = intents.activate_in_world(
+            &mut world.entities, pb::Intent { kind: Some(pb::intent::Kind::Research(pb::ResearchIntent {
+                entity_id: 4, technology_id: "neutrino_sensors".into(),
+            })) }, metadata(4, pb::IntentPolicy::ReplaceActive), "habitat", false,
+        );
+        assert!(outcome.started.is_some());
+        assert_eq!(outcome.canceled[0].2, Some(rejection_detail(Some(9), Reason::Interrupted)));
+        assert!(matches!(intents.active_intents()[&4].action.exec,
+            Some(pb::action_state::Exec::Research(_))));
+        let source = logistics::funding_source(&world.entities, &pack, 4, "alice");
+        assert_eq!(source, Some(4));
+        assert!(logistics::pay(&mut world.entities, &pack, source, &[("energy".into(), 1.0)].into()));
+        assert_eq!(state::resource_amount(&world.entities[0], "energy"), 299.0);
+        assert_eq!(world.entities[1], entities_before[1]);
+    }
+
     fn assert_normal_habitat_operation(pack: &ContentPack, world: &mut state::GameState) {
         let habitat = world.entities.iter().find(|e| e.id == 4).unwrap();
         let worker = world.entities.iter().find(|e| e.id == 10).unwrap();

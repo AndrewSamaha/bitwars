@@ -2680,6 +2680,7 @@ fn missing_build_technologies(requirement: &TechnologyRequirement, owned: &HashS
     }
 }
 
+#[derive(Debug)]
 struct BuildPreflightFailure {
     reason: pb::LifecycleReason,
     message: String,
@@ -2692,6 +2693,68 @@ impl BuildPreflightFailure {
         Self { reason: pb::LifecycleReason::InvalidTarget, message: message.into(),
             missing_technology_ids: Vec::new(), resource_shortfalls: Vec::new() }
     }
+}
+
+fn check_build_preflight(
+    state: &GameState, content: Option<&ContentPack>, intents: &IntentManager,
+    build: &pb::BuildIntent, player_id: &str, policy: pb::IntentPolicy,
+) -> std::result::Result<(), BuildPreflightFailure> {
+    let builder_type = state.entities.iter()
+        .find(|entity| entity.id == build.entity_id)
+        .map(|entity| entity.entity_type_id.as_str())
+        .unwrap_or_default();
+    let content = content
+        .ok_or_else(|| BuildPreflightFailure::invalid("build unavailable without content pack"))?;
+    let builder = content.get(builder_type)
+        .ok_or_else(|| BuildPreflightFailure::invalid("unknown builder type"))?;
+    let option = builder.builds.iter()
+        .find(|option| option.entity_type_id == build.blueprint_id)
+        .ok_or_else(|| BuildPreflightFailure::invalid("builder cannot produce requested entity"))?;
+    let product = content.get(&build.blueprint_id)
+        .ok_or_else(|| BuildPreflightFailure::invalid("unknown build product"))?;
+    if let Some(requirement) = &product.requires_technologies {
+        let empty = HashSet::new();
+        let owned = state.technologies.get(player_id).unwrap_or(&empty);
+        if !requirement.is_satisfied_by(owned) {
+            return Err(BuildPreflightFailure {
+                reason: pb::LifecycleReason::MissingTechnology,
+                message: "missing required technology for build".into(),
+                missing_technology_ids: missing_build_technologies(requirement, owned),
+                resource_shortfalls: Vec::new(),
+            });
+        }
+    }
+    if product.build_cost.is_empty() {
+        return Err(BuildPreflightFailure::invalid("build product has no build_cost"));
+    }
+    let funding = logistics::ActionFunding::for_activation(
+        &state.entities, content, intents, build.entity_id, player_id, policy,
+    );
+    let mut shortfalls = Vec::new();
+    for (resource, cost) in &product.build_cost {
+        let rate = option.spend_rates.get(resource).copied().unwrap_or(1.0);
+        if *cost <= 0.0 || !rate.is_finite() || rate <= 0.0 {
+            return Err(BuildPreflightFailure::invalid(format!("invalid build cost or spend rate for {resource}")));
+        }
+        let available = funding.available(resource);
+        if available + f64::EPSILON < *cost as f64 {
+            shortfalls.push(pb::BuildResourceShortfall {
+                resource_type_id: resource.clone(),
+                required: *cost as f64,
+                available,
+            });
+        }
+    }
+    if !shortfalls.is_empty() {
+        shortfalls.sort_by(|a, b| a.resource_type_id.cmp(&b.resource_type_id));
+        return Err(BuildPreflightFailure {
+            reason: pb::LifecycleReason::InsufficientResources,
+            message: "insufficient resources for build".into(),
+            missing_technology_ids: Vec::new(),
+            resource_shortfalls: shortfalls,
+        });
+    }
+    Ok(())
 }
 
 fn migrate_legacy_neutral_owners(entities: &mut [pb::Entity]) {
@@ -3674,12 +3737,6 @@ impl Engine {
         resource_donor_ids(&self.state.entities, self.content.as_ref(), actor_id, player_id)
     }
 
-    fn available_action_resource(&self, actor_id: u64, player_id: &str, resource: &str) -> f64 {
-        self.content.as_ref().map_or(0.0, |content|
-            logistics::available(&self.state.entities, content,
-                self.action_donor_ids(actor_id, player_id).first().copied(), resource))
-    }
-
     fn spend_action_resources(&mut self, actor_id: u64, player_id: &str, costs: &HashMap<String, f32>) -> bool {
         if self.state.entities.iter().find(|e| e.id == actor_id).and_then(|e| e.supply.as_ref()).is_some_and(|s| !s.operational) { return false; }
         let donor_ids = self.action_donor_ids(actor_id, player_id);
@@ -4065,6 +4122,9 @@ impl Engine {
             let old_elapsed = old_progress * duration;
             let new_elapsed = new_progress * duration;
             let mut tick_costs = HashMap::new();
+            let funding = logistics::ActionFunding::for_activation(
+                &self.state.entities, content, &self.intents, entity_id, &player_id, policy,
+            );
             for (resource, cost) in &technology.research_cost {
                 let rate = technology
                     .research_rates
@@ -6570,64 +6630,6 @@ impl Engine {
         }
     }
 
-    fn check_build_preflight(
-        &self, build: &pb::BuildIntent, player_id: &str,
-    ) -> std::result::Result<(), BuildPreflightFailure> {
-        let builder_type = self.state.entities.iter()
-            .find(|entity| entity.id == build.entity_id)
-            .map(|entity| entity.entity_type_id.as_str())
-            .unwrap_or_default();
-        let content = self.content.as_ref()
-            .ok_or_else(|| BuildPreflightFailure::invalid("build unavailable without content pack"))?;
-        let builder = content.get(builder_type)
-            .ok_or_else(|| BuildPreflightFailure::invalid("unknown builder type"))?;
-        let option = builder.builds.iter()
-            .find(|option| option.entity_type_id == build.blueprint_id)
-            .ok_or_else(|| BuildPreflightFailure::invalid("builder cannot produce requested entity"))?;
-        let product = content.get(&build.blueprint_id)
-            .ok_or_else(|| BuildPreflightFailure::invalid("unknown build product"))?;
-        if let Some(requirement) = &product.requires_technologies {
-            let empty = HashSet::new();
-            let owned = self.state.technologies.get(player_id).unwrap_or(&empty);
-            if !requirement.is_satisfied_by(owned) {
-                return Err(BuildPreflightFailure {
-                    reason: pb::LifecycleReason::MissingTechnology,
-                    message: "missing required technology for build".into(),
-                    missing_technology_ids: missing_build_technologies(requirement, owned),
-                    resource_shortfalls: Vec::new(),
-                });
-            }
-        }
-        if product.build_cost.is_empty() {
-            return Err(BuildPreflightFailure::invalid("build product has no build_cost"));
-        }
-        let mut shortfalls = Vec::new();
-        for (resource, cost) in &product.build_cost {
-            let rate = option.spend_rates.get(resource).copied().unwrap_or(1.0);
-            if *cost <= 0.0 || !rate.is_finite() || rate <= 0.0 {
-                return Err(BuildPreflightFailure::invalid(format!("invalid build cost or spend rate for {resource}")));
-            }
-            let available = self.available_action_resource(build.entity_id, player_id, resource);
-            if available + f64::EPSILON < *cost as f64 {
-                shortfalls.push(pb::BuildResourceShortfall {
-                    resource_type_id: resource.clone(),
-                    required: *cost as f64,
-                    available,
-                });
-            }
-        }
-        if !shortfalls.is_empty() {
-            shortfalls.sort_by(|a, b| a.resource_type_id.cmp(&b.resource_type_id));
-            return Err(BuildPreflightFailure {
-                reason: pb::LifecycleReason::InsufficientResources,
-                message: "insufficient resources for build".into(),
-                missing_technology_ids: Vec::new(),
-                resource_shortfalls: shortfalls,
-            });
-        }
-        Ok(())
-    }
-
     async fn handle_envelope(&mut self, envelope: pb::IntentEnvelope) -> Result<()> {
         let accept_tick = self.state.tick;
         let player_id = envelope.player_id.clone();
@@ -7026,7 +7028,9 @@ impl Engine {
         // Production is entirely content-driven and always revalidated by the
         // server; the client-side disabled button is only a convenience.
         if let Some(pb::intent::Kind::Build(build)) = payload_intent.kind.as_ref() {
-            if let Err(failure) = self.check_build_preflight(build, &player_id) {
+            if let Err(failure) = check_build_preflight(
+                &self.state, self.content.as_ref(), &self.intents, build, &player_id, policy,
+            ) {
                 self.emit_build_rejection(&metadata, build, &failure, accept_tick).await?;
                 return Err(anyhow!(failure.message));
             }
@@ -7074,12 +7078,15 @@ impl Engine {
             if target.build_cost.is_empty() {
                 return Err(anyhow!("upgrade target has no build_cost"));
             }
+            let funding = logistics::ActionFunding::for_activation(
+                &self.state.entities, content, &self.intents, entity_id, &player_id, policy,
+            );
             for (resource, cost) in &target.build_cost {
                 let rate = option.spend_rates.get(resource).copied().unwrap_or(1.0);
                 if *cost <= 0.0 || !rate.is_finite() || rate <= 0.0 {
                     return Err(anyhow!("invalid upgrade cost or spend rate for {resource}"));
                 }
-                let available = self.available_action_resource(entity_id, &player_id, resource);
+                let available = funding.available(resource);
                 if available + f64::EPSILON < *cost as f64 {
                     return Err(anyhow!("insufficient {resource} for upgrade"));
                 }
@@ -7132,6 +7139,9 @@ impl Engine {
             if technology.research_cost.is_empty() {
                 return Err(anyhow!("research technology has no research_cost"));
             }
+            let funding = logistics::ActionFunding::for_activation(
+                &self.state.entities, content, &self.intents, entity_id, &player_id, policy,
+            );
             for (resource, cost) in &technology.research_cost {
                 let rate = technology
                     .research_rates
@@ -7141,7 +7151,7 @@ impl Engine {
                 if *cost <= 0.0 || !rate.is_finite() || rate <= 0.0 {
                     return Err(anyhow!("invalid research cost or rate for {resource}"));
                 }
-                let available = self.available_action_resource(entity_id, &player_id, resource);
+                let available = funding.available(resource);
                 if available + f64::EPSILON < *cost as f64 {
                     return Err(anyhow!("insufficient {resource} for research"));
                 }
