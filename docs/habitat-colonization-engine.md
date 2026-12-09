@@ -141,3 +141,24 @@ services were run by this worker. Existing Rust warnings are not suppressed;
 the newly unused availability wrapper is used by the production path again.
 The harness still owns `cargo test -p rts-engine --lib`, execution of the added
 client tests, and final runtime/performance validation. No p95/p99 claim is made.
+
+## Resolution audit (round 1)
+
+Both round-1 integration reviews returned no findings. A separate build check
+found one defect that neither report caught, so it is fixed here.
+
+- `engine/colonize.rs` `acceptance_reports_each_typed_reason` used a closure
+  (`let check = |actor, target| ...`) that captured one `&ContentPack` borrow
+  for the whole test body. Mutating the cloned fixtures between calls then
+  failed to borrow-check with E0502/E0506, so `cargo check -p rts-engine
+  --lib --tests` (and therefore the harness command `cargo test -p rts-engine
+  --lib`) did not compile. The checks now go through a plain `fn check(...)`
+  helper that takes the pack explicitly, which keeps each call's borrows
+  independent while asserting the same reasons. No assertion was weakened or
+  removed.
+
+Verification performed without executing tests: `cargo check -p rts-engine
+--lib --tests` exits 0, and the content schema regenerates byte-identical. The
+new `lib test` warning set contains only pre-existing deprecation/dead-code
+items that also fire at the base commit; no `#[ignore]` exists in the engine.
+The harness still owns `cargo test -p rts-engine --lib` and the web suites.

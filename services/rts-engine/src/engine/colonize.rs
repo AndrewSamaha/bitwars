@@ -454,55 +454,63 @@ mod tests {
         let (pack, world, _) = fixture();
         let actor = &world.entities[0];
         let planet = &world.entities[1];
-        let check = |actor, target| preflight(actor, target, "alice", &pack).map(|_| ());
-        assert_eq!(check(Some(actor), Some(planet)), Ok(()));
-        assert_eq!(check(None, Some(planet)), Err(Reason::ActorMissing));
-        assert_eq!(check(Some(actor), None), Err(Reason::TargetMissing));
+        // A helper item (not a closure) keeps each call's borrow independent, so
+        // the cloned fixtures can be mutated between checks.
+        fn check(
+            pack: &ContentPack,
+            actor: Option<&pb::Entity>,
+            target: Option<&pb::Entity>,
+        ) -> Result<(), Reason> {
+            preflight(actor, target, "alice", pack).map(|_| ())
+        }
+        assert_eq!(check(&pack, Some(actor), Some(planet)), Ok(()));
+        assert_eq!(check(&pack, None, Some(planet)), Err(Reason::ActorMissing));
+        assert_eq!(check(&pack, Some(actor), None), Err(Reason::TargetMissing));
         let mut foreign = actor.clone();
         foreign.owner_player_id = "bob".into();
         assert_eq!(
-            check(Some(&foreign), Some(planet)),
+            check(&pack, Some(&foreign), Some(planet)),
             Err(Reason::ActorNotOwned)
         );
         let mut dead = actor.clone();
         dead.health = 0.0;
-        assert_eq!(check(Some(&dead), Some(planet)), Err(Reason::ActorDead));
+        assert_eq!(check(&pack, Some(&dead), Some(planet)), Err(Reason::ActorDead));
         let mut unsupported = actor.clone();
         unsupported.entity_type_id = "worker".into();
         assert_eq!(
-            check(Some(&unsupported), Some(planet)),
+            check(&pack, Some(&unsupported), Some(planet)),
             Err(Reason::ActorUnsupported)
         );
         let mut wrong = planet.clone();
         wrong.entity_type_id = "planet_ice".into();
         assert_eq!(
-            check(Some(actor), Some(&wrong)),
+            check(&pack, Some(actor), Some(&wrong)),
             Err(Reason::TargetWrongType)
         );
         let mut owned = planet.clone();
         owned.owner_player_id = "bob".into();
         assert_eq!(
-            check(Some(actor), Some(&owned)),
+            check(&pack, Some(actor), Some(&owned)),
             Err(Reason::TargetNotNeutral)
         );
         owned.owner_player_id.clear();
         assert_eq!(
-            check(Some(actor), Some(&owned)),
+            check(&pack, Some(actor), Some(&owned)),
             Err(Reason::TargetNotNeutral)
         );
         let mut dead = planet.clone();
         dead.health = 0.0;
-        assert_eq!(check(Some(actor), Some(&dead)), Err(Reason::TargetDead));
+        assert_eq!(check(&pack, Some(actor), Some(&dead)), Err(Reason::TargetDead));
         let mut empty = planet.clone();
         empty.resource_deposit = None;
         assert_eq!(
-            check(Some(actor), Some(&empty)),
+            check(&pack, Some(actor), Some(&empty)),
             Err(Reason::TargetNoDeposit)
         );
         for (amount, remaining) in [(0.0, 1.0), (1.0, 0.0), (1.0, -1.0)] {
             empty.resource_deposit = Some(pb::ResourceDeposit { amount, remaining });
             assert_eq!(
-                check(Some(actor), Some(&empty)),
+                check(&pack, Some(actor), Some(&empty)),
                 Err(Reason::TargetNoDeposit)
             );
         }
