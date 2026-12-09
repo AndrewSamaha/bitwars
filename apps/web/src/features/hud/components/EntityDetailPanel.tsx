@@ -10,13 +10,16 @@ import { CollectionAssignment } from "./CollectionAssignment";
 import AvailableAction, { type ActionDef } from "@/features/hud/components/AvailableAction";
 import { gestureId, hudKeys, lookupHudKey, type EntityActionId } from "@/features/input-actions";
 import { intentQueue } from "@/features/intent-queue/intentQueueManager";
-import { GAMESTATE_UPDATED_EVENT } from "@/features/gamestate/events";
+import { COLONIZE_STATUS_EVENT, type ColonizeStatusDetail, GAMESTATE_UPDATED_EVENT } from "@/features/gamestate/events";
 import { transferableResourceAmount } from "@/features/hud/resourceInventory";
 import { actionResourceSource, canAffordAction, isHubDepot, resourceDisplayKeys, spendableResourceAmount } from "@/features/hud/actionResources";
 import { buildProgressStore } from "@/features/build-state/buildProgressStore";
 import { buildProgressMetrics } from "@/features/build-state/buildProgressMetrics";
 import { useSession } from "@/features/users/components/identity/SessionContext";
 import { advanceSelfDestructConfirmation, createSelfDestructConfirmation, type SelfDestructConfirmation } from "@/features/hud/selfDestructConfirmation";
+
+import { formatMessage } from "@/features/hud/messages";
+import { colonizeBlocker, colonizeReasonText, hasColonizeTarget, planetColonizableHint } from "@/features/hud/colonizeTargets";
 
 const GAMESTATE_UI_REFRESH_INTERVAL_MS = 100;
 const cancelHint = hudKeys.cancel.slice(0, 3);
@@ -38,6 +41,7 @@ const legacyKind = {
   "entity.transport": "Transport",
   "entity.build": "Build",
   "entity.upgrade": "Upgrade",
+  "entity.colonize": "Colonize",
   "entity.research": "Research",
   "entity.repair": "Repair",
   "entity.jettisonCargo": "JettisonCargo",
@@ -75,7 +79,7 @@ export default function EntityDetailPanel() {
   const actionKind = typeof selectedAction === "string" ? selectedAction : selectedAction?.kind ?? null;
   const hasOpenPicker = selectedAction !== null && typeof selectedAction === "object"
     || actionKind === "Collect" || actionKind === "Build" || actionKind === "Upgrade"
-    || actionKind === "Research" || actionKind === "SelfDestruct";
+    || actionKind === "Research" || actionKind === "Colonize" || actionKind === "SelfDestruct";
   const selectedIdsKey = selectedEntities.join(",");
   const donorId = typeof selectedAction === "object" && selectedAction?.kind === "Transport" ? selectedAction.donorId : undefined;
   const statusBarRef = useRef<HTMLDivElement>(null);
@@ -91,6 +95,7 @@ export default function EntityDetailPanel() {
     actions.setSelectedAction(null);
   };
   const [, forceRerender] = useState(0);
+  const [colonizeStatus, setColonizeStatus] = useState<ColonizeStatusDetail | null>(null);
   const buildStateById = useSyncExternalStore(
     buildProgressStore.subscribe,
     buildProgressStore.getSnapshot,
@@ -159,6 +164,7 @@ export default function EntityDetailPanel() {
       intentId?: string;
       startedTick?: number;
       moveTarget?: { x: number; y: number };
+      colonizePlanetEntityId?: number;
       transfer?: { donorId: number; targetId: number; resourceTypeIds: string[] };
     }
   >();
@@ -207,6 +213,7 @@ export default function EntityDetailPanel() {
               startedTick: activeIntentStartedTick,
               moveTarget: activeIntentMoveTarget,
               transfer: intentQueue.getEntityState(Number(id))?.active?.transfer,
+              colonizePlanetEntityId: activeIntentKind === "colonize" ? intentQueue.getEntityState(Number(id))?.active?.colonizePlanetEntityId : undefined,
             });
           }
           if (collectorState) {
@@ -225,6 +232,15 @@ export default function EntityDetailPanel() {
   }
 
   const firstId = selectedEntities[0] ?? "";
+  useEffect(() => {
+    setColonizeStatus(null);
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<ColonizeStatusDetail>).detail;
+      if (detail?.actorEntityId === firstId || (detail?.state === "completed" && detail.planetEntityId === firstId)) setColonizeStatus(detail);
+    };
+    window.addEventListener(COLONIZE_STATUS_EVENT, onStatus);
+    return () => window.removeEventListener(COLONIZE_STATUS_EVENT, onStatus);
+  }, [firstId, effectivePlayerId]);
   const selectedTypesKey = selectedEntities.map((id) => idToType.get(id) ?? "").join(",");
   const buildOptions = useMemo(() => selectedEntities.length > 0
     ? (contentManager.getEntityType(idToType.get(firstId) ?? "")?.builds ?? []).filter((option) =>
@@ -270,6 +286,7 @@ export default function EntityDetailPanel() {
       ...(canTransport ? [{ id: "entity.transport" as const, name: "transport resources" }] : []),
       { id: "entity.build", name: "build", enabled: canBuild },
       { id: "entity.upgrade", name: "upgrade", enabled: canUpgrade },
+      ...(canColonize ? [{ id: "entity.colonize" as const, name: "colonize" }] : []),
       { id: "entity.research", name: "research", enabled: canResearch },
       { id: "entity.repair", name: "repair", enabled: canRepair },
       ...(canJettisonCargo ? [{ id: "entity.jettisonCargo" as const, name: "jettison cargo" }] : []),
@@ -302,6 +319,21 @@ export default function EntityDetailPanel() {
   });
   const carrierEntity = entities.find((e) => String(e.id) === firstId);
   const carrierDef = contentManager.getEntityType(idToType.get(firstId) ?? "");
+  const canColonize = selectedEntities.length === 1 && !!effectivePlayerId
+    && carrierEntity?.owner_player_id === effectivePlayerId && !carrierEntity.remembered
+    && (carrierEntity.health ?? 0) > 0 && !!carrierDef?.colonizes;
+  useEffect(() => {
+    if (selectedAction === "Colonize" && !canColonize) actions.setSelectedAction(null);
+  }, [selectedAction, canColonize]);
+  const hoveredTarget = selectedAction === "Colonize" && selectors.hoveredEntity
+    ? entities.find(entity => String(entity.id) === String(selectors.hoveredEntity?.id)) : undefined;
+  const colonizeTargetBlocker = hoveredTarget
+    ? colonizeBlocker(carrierEntity, hoveredTarget, carrierDef, effectivePlayerId) : null;
+  const colonizeSelectionText = selectedAction !== "Colonize" ? "" : hoveredTarget
+    ? colonizeTargetBlocker === null ? `Click to colonize planet #${hoveredTarget.id}.` : colonizeReasonText(colonizeTargetBlocker)
+    : hasColonizeTarget(carrierEntity, entities, carrierDef, effectivePlayerId)
+      ? "Select a neutral blue planet in range."
+      : "No eligible planet in range. Move the habitat closer to a neutral blue planet.";
   const canResupply = selectedEntities.length > 0 && selectedEntities.every(id => {
     const def = contentManager.getEntityType(idToType.get(id) ?? "");
     return Object.values(def?.max_capacity ?? {}).some(capacity => capacity > 0);
@@ -337,7 +369,7 @@ export default function EntityDetailPanel() {
   };
   const availableActions = getActionsForEntity(firstId);
   const isSelectedEntityBuilding = selectedEntities.length === 1 &&
-    ["build", "upgrade", "research"].includes((idToActiveIntent.get(firstId)?.kind ?? "").toLowerCase());
+    ["build", "upgrade", "colonize", "research"].includes((idToActiveIntent.get(firstId)?.kind ?? "").toLowerCase());
 
   useEffect(() => {
     const source = Symbol("selected build entity");
@@ -355,6 +387,7 @@ export default function EntityDetailPanel() {
 
   const activateEntityAction = (id: EntityActionId) => {
     const val = legacyKind[id];
+    if (val === "Colonize" && !canColonize) return;
     if (val === "SelfDestruct") {
       if (!canSelfDestruct || !effectivePlayerId) return;
       updateConfirmation(createSelfDestructConfirmation(selectedIdsKey, effectivePlayerId));
@@ -620,6 +653,8 @@ export default function EntityDetailPanel() {
                         : ""}
                     </span>
                     {selected && <CollectionAssignment entity={selected} />}
+                    {selected && planetColonizableHint(selected, entities, id => contentManager.getEntityType(id), effectivePlayerId)
+                      && <span className="font-mono text-muted-foreground">Colonizable: select your habitat in range, then Colonize.</span>}
                     {supply?.waiting_for && <span className="font-mono text-amber-300">{supply.waiting_for} paused: missing {supply.missing_resources.join(", ")}{!supply.depot_id ? " · no depot in range" : ""}</span>}
                     <span className="font-mono text-muted-foreground">
                       {pos ? `x: ${pos.x.toFixed(1)}, y: ${pos.y.toFixed(1)}` : "pos: —"}
@@ -643,11 +678,12 @@ export default function EntityDetailPanel() {
                         target: {moveTarget}
                       </span>
                     )}
-                    {["build", "upgrade", "research"].includes(activeIntent?.kind ?? "") && (
+                    {["build", "upgrade", "colonize", "research"].includes(activeIntent?.kind ?? "") && (
                       <span className="font-mono text-muted-foreground">
-                        {activeIntent?.kind === "upgrade" ? "upgrading to" : activeIntent?.kind === "research" ? "researching" : "building"} {buildState?.blueprint_id ?? ""} {typeof buildState?.progress === "number" ? `${(buildState.progress * 100).toFixed(0)}%` : ""}
+                        {activeIntent?.kind === "colonize" ? "Colonization channel running:" : activeIntent?.kind === "upgrade" ? "upgrading to" : activeIntent?.kind === "research" ? "researching" : "building"} {activeIntent?.kind === "colonize" && activeIntent.colonizePlanetEntityId ? `#${activeIntent.colonizePlanetEntityId}` : buildState?.blueprint_id ?? ""} {typeof buildState?.progress === "number" ? `${(buildState.progress * 100).toFixed(0)}%` : ""}
                       </span>
                     )}
+                    {activeIntent?.kind === "colonize" && <progress aria-label="Colonization progress" max={1} value={buildState?.progress ?? 0} />}
                     {activeIntent?.transfer && <span className="font-mono text-muted-foreground">{activeIntent.transfer.donorId} → {activeIntent.transfer.targetId} ({activeIntent.transfer.resourceTypeIds.join(", ")})</span>}
                     {activeIntent?.kind === "transport" && activeIntent.transfer && (
                       <span className="font-mono text-muted-foreground">shipment: {activeIntent.transfer.resourceTypeIds.map((resource) => {
@@ -667,6 +703,10 @@ export default function EntityDetailPanel() {
                 );
                 })}
             </ul>
+            {colonizeStatus && colonizeStatus.state !== "running" && <div role="status" className="mt-2 text-xs text-muted-foreground">
+              {colonizeStatus.state === "completed" ? "Colonization completed (confirmed by server)."
+                : `${formatMessage({ kind: "colonize-status", detail: colonizeStatus }).title}: ${formatMessage({ kind: "colonize-status", detail: colonizeStatus }).message}`}
+            </div>}
             {/* Actions row */}
             <div className="mt-2 flex items-center gap-2">
               {availableActions.map((a) => (
@@ -678,6 +718,9 @@ export default function EntityDetailPanel() {
                 />
               ))}
             </div>
+            {selectedAction === "Colonize" && <div role="status" className="mt-2 border-t border-white/10 pt-2 text-xs text-muted-foreground">
+              Colonize: {colonizeSelectionText} The habitat is consumed on server-confirmed completion; no resources charged. [{cancelHint}] cancel
+            </div>}
             {selectedAction === "SelfDestruct" && selfDestructConfirmation
               && selfDestructConfirmation.selectionKey === selectedIdsKey
               && selfDestructConfirmation.playerId === effectivePlayerId && canSelfDestruct && (

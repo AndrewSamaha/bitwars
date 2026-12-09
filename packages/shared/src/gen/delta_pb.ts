@@ -96,7 +96,9 @@ export type Delta = Message<"bitwars.Delta"> & {
   kineticRemovals: KineticRemoval[];
 
   /**
-   * Subset of removed_entity_ids consumed without death, explosion, or salvage.
+   * Subset of removed_entity_ids removed without destruction (e.g. a habitat
+   * consumed by colonization). Applies to every viewer, not just the actor's
+   * owner; clients still remove these entities but must not emit death cues.
    * Player projections must filter this list to their authorized removals.
    *
    * @generated from field: repeated uint64 non_destructive_removed_entity_ids = 14;

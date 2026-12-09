@@ -53,6 +53,8 @@ export type CombatEffectStateView = {
 // Entity uses proto-shaped components (pos, vel, id, entity_type_id, owner_player_id) and render extras
 export type Entity = Partial<
   ProtoPosition &
+  /** Last streamed position, kept separate from render-loop motion extrapolation. */
+  { authoritative_pos?: { x: number; y: number } } &
   ProtoVelocity &
   EntityId &
   EntityTypeId &

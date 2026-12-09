@@ -146,6 +146,7 @@ const queue = {
   handleCollectCommand: vi.fn(),
   handleBuildCommand: vi.fn(),
   handleUpgradeCommand: vi.fn(),
+  handleColonizeCommand: vi.fn(),
   handleResearchCommand: vi.fn(),
   handleSelfDestructCommand: vi.fn(),
 };
@@ -204,9 +205,11 @@ vi.mock("@/features/hud/components/CoordsOverlay", () => ({ CoordsOverlay: () =>
 vi.mock("@/features/hud/components/FpsOverlay", () => ({ FpsOverlay: () => null }));
 vi.mock("@/features/hud/components/TooltipOverlay", () => ({ TooltipOverlay: () => null }));
 vi.mock("@/features/hud/components/CollectionAssignment", () => ({ CollectionAssignment: () => null }));
-const buildProgressSnapshot = {};
+let buildProgressSnapshot: Record<string, { blueprint_id: string; progress: number }> = {};
+const progressListeners = new Set<() => void>();
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: {
-  subscribe: () => () => {}, getSnapshot: () => buildProgressSnapshot, setIds() {}, removeSource() {},
+  subscribe: (listener: () => void) => { progressListeners.add(listener); return () => progressListeners.delete(listener); },
+  getSnapshot: () => buildProgressSnapshot, setIds: vi.fn(), removeSource: vi.fn(),
 } }));
 vi.mock("@/features/build-state/buildProgressMetrics", () => ({ buildProgressMetrics: { recordRenderedFrame() {}, recordPanelPaint() {} } }));
 vi.mock("@/features/input-actions", async (importOriginal) => {
@@ -235,6 +238,7 @@ type MountOptions = {
 
 async function mount({ entities, selected, includePanel = false }: MountOptions) {
   vi.clearAllMocks();
+  buildProgressSnapshot = {};
   content.entity_types = makeEntityTypes();
   content.technologies = {};
   content.resource_types = {};
@@ -355,6 +359,10 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
     game, queue, world, minimap, box, query, pointer, key, deliverKey, doubleClick, tick, raf, windowRegistrations,
     browser, content, get root() { return root!; },
     get hud() { return hud; },
+    setBuildProgress: async (id: string, progress: number) => {
+      buildProgressSnapshot = { ...buildProgressSnapshot, [id]: { blueprint_id: "planet_blue_inhabitated", progress } };
+      await act(async () => { for (const listener of progressListeners) listener(); });
+    },
     setMode: async (mode: HUDState["selectedAction"]) => { await act(async () => hud.actions.setSelectedAction(mode)); },
     select: async (...ids: string[]) => { await act(async () => hud.actions.setSelection(ids)); },
     player: (id: string) => { state.playerId = id; },

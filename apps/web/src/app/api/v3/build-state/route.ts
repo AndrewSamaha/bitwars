@@ -91,7 +91,7 @@ export async function GET(request: Request) {
         const entry = JSON.parse(json);
         if (
           entry?.player_id !== playerId ||
-          !["build", "upgrade", "research"].includes(entry?.intent_kind) ||
+          !["build", "upgrade", "colonize", "research"].includes(entry?.intent_kind) ||
           Number(entry?.entity_id) !== Number(id) ||
           typeof entry?.blueprint_id !== "string"
         )

@@ -11,6 +11,7 @@ export const hudKeys = Object.freeze({
     "entity.transport": "o",
     "entity.build": "b",
     "entity.upgrade": "u",
+    "entity.colonize": "y",
     "entity.research": "t",
     "entity.repair": "r",
     "entity.jettisonCargo": "j",

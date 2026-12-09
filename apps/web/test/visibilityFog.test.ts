@@ -23,3 +23,10 @@ describe("getOwnedSensorSources", () => {
     expect(isWithinSensorRange({ x: 5_000, y: 0 }, sources)).toBe(false);
   });
 });
+
+it("does not present an upgrade or colonization channel as an active sensor", () => {
+  for (const kind of ["upgrade", "colonize"]) {
+    expect(getOwnedSensorSources([{ owner_player_id: "me", entity_type_id: "habitat", active_intent_kind: kind, pos: { x: 0, y: 0 } }], "me", () => 400)).toEqual([]);
+  }
+  expect(getOwnedSensorSources([{ owner_player_id: "me", entity_type_id: "habitat", active_intent_kind: "move", pos: { x: 0, y: 0 } }], "me", () => 400)).toEqual([{ x: 0, y: 0, range: 400 }]);
+});

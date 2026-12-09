@@ -69,7 +69,7 @@ export type EscortOrderPayload = {
 };
 export type EscortOrderRemovalPayload = { client_cmd_id: string; player_id: string };
 
-export type ActiveIntentKind = "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply" | "unknown";
+export type ActiveIntentKind = "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "colonize" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply" | "unknown";
 
 export type ActiveIntentInfo = {
   clientCmdId: string;
@@ -81,6 +81,7 @@ export type ActiveIntentInfo = {
   sentry?: SentryOrderPayload;
   escort?: EscortOrderPayload;
   escortTargetId?: number;
+  colonizePlanetEntityId?: number;
   transfer?: { donorId: number; targetId: number; resourceTypeIds: string[] };
   resupply?: { depotId: number; targetAmounts: Record<string, number> };
   intentId?: string;      // server-assigned, set on ACCEPTED
@@ -109,6 +110,8 @@ type PersistedState = {
 };
 
 export type SendIntentParams =
+  | { kind: "Colonize"; entityId: number; planetEntityId: number;
+      clientCmdId: string; clientSeq: number; policy: IntentPolicyName }
   | { kind: "SelfDestruct"; entityId: number;
       clientCmdId: string; clientSeq: number; policy: IntentPolicyName }
   | { kind: "JettisonCargo"; entityId: number;
@@ -225,6 +228,7 @@ export type ReconnectHandshake = {
       initial_waypoint_ids: Array<number | string>;
       initial_to_depot: boolean;
     };
+    colonize_planet_entity_id?: number;
     blueprint_id?: string;
     progress?: number;
   }>;
@@ -257,8 +261,9 @@ export class IntentQueueManager {
   private collectionRouter: CollectionRouter | null = null;
   private moveRouter: MoveRouter | null = null;
   private listeners = new Set<StateChangeListener>();
+  private cmdToColonizePlanet = new Map<string, number>();
   private cmdToEntity = new Map<string, number>();
-  private cmdToKind = new Map<string, "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply">();
+  private cmdToKind = new Map<string, "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "colonize" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply">();
 
   constructor(storageKey = "bitwars:intent-queue") {
     this.storageKey = storageKey;
@@ -278,6 +283,7 @@ export class IntentQueueManager {
     this.sentrySelections.clear();
     this.pendingCommands.clear();
     this.cmdToEntity.clear();
+    this.cmdToColonizePlanet.clear();
     this.cmdToKind.clear();
     this.persist();
     this.notify();
@@ -633,6 +639,26 @@ export class IntentQueueManager {
     });
   }
 
+  /** Submit only an intent: never transform entities or transfer inventory locally. */
+  handleColonizeCommand(entityId: number, planetEntityId: number) {
+    const clientCmdId = uuidv7();
+    this.clientSeq++;
+    const state = this.getOrCreate(entityId);
+    state.pendingMoves = [];
+    state.queuedOrders = []; state.queuedAfter = undefined;
+    state.active = { clientCmdId, entityId, kind: "colonize", colonizePlanetEntityId: planetEntityId };
+    this.cmdToEntity.set(clientCmdId, entityId);
+    this.cmdToKind.set(clientCmdId, "colonize");
+    this.cmdToColonizePlanet.set(clientCmdId, planetEntityId);
+    this.persist(); this.notify();
+    void this.submit({ kind: "Colonize", entityId, planetEntityId, clientCmdId,
+      clientSeq: this.clientSeq, policy: "REPLACE_ACTIVE" });
+  }
+
+  getColonizeTargetForClientCmd(clientCmdId: string): number | undefined {
+    return this.cmdToColonizePlanet.get(clientCmdId);
+  }
+
   /** Start an in-place, content-defined upgrade immediately. */
   handleUpgradeCommand(entityId: number, targetEntityTypeId: string) {
     const clientCmdId = uuidv7();
@@ -702,10 +728,11 @@ export class IntentQueueManager {
         state.queuedOrders = []; state.queuedAfter = undefined;
       }
       const kindName = item.intent_kind?.toLowerCase() ?? "unknown";
-      const kind = ["escort", "sentry", "convoy", "move", "collect", "build", "repair", "upgrade", "research", "deliver", "transport", "resupply"].includes(kindName)
+      const kind = ["escort", "sentry", "convoy", "move", "collect", "build", "colonize", "repair", "upgrade", "research", "deliver", "transport", "resupply"].includes(kindName)
         ? kindName as ActiveIntentKind : "unknown";
       state.active = { entityId: id, clientCmdId: item.client_cmd_id, intentId: item.intent_id,
         serverTick: String(item.started_tick), kind,
+        ...(kind === "colonize" ? { colonizePlanetEntityId: item.colonize_planet_entity_id } : {}),
         ...((kind === "move" || kind === "convoy" || kind === "sentry") && item.move_target ? { target: item.move_target } : {}),
         ...(kind === "move" && item.move_route ? { route: item.move_route } : {}),
         ...(item.resupply ? { resupply: { depotId: item.resupply.depot_id, targetAmounts: item.resupply.target_amounts } } : {}),
@@ -714,6 +741,7 @@ export class IntentQueueManager {
       };
       if (kind !== "escort" && kind !== "convoy" && kind !== "sentry") this.cmdToEntity.set(item.client_cmd_id, id);
       if (kind !== "unknown") this.cmdToKind.set(item.client_cmd_id, kind);
+      if (kind === "colonize" && item.colonize_planet_entity_id) this.cmdToColonizePlanet.set(item.client_cmd_id, item.colonize_planet_entity_id);
       this.retirePendingMoves(state, item.move_route?.last_client_cmd_id || item.client_cmd_id);
     }
     for (const [id, state] of this.entities) {
@@ -887,7 +915,7 @@ export class IntentQueueManager {
     return typeof v === "number" ? v : null;
   }
 
-  getKindForClientCmd(clientCmdId: string): "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply" | null {
+  getKindForClientCmd(clientCmdId: string): "escort" | "sentry" | "convoy" | "move" | "collect" | "build" | "colonize" | "upgrade" | "repair" | "research" | "deliver" | "transport" | "resupply" | null {
     return this.cmdToKind.get(clientCmdId) ?? null;
   }
 
@@ -1017,6 +1045,14 @@ export class IntentQueueManager {
       }
       this.entities = new Map(Object.entries(data.entities || {}).map(([id, state]) =>
         [id, { active: state.active ?? null, pendingMoves: [], queuedOrders: state.queuedOrders ?? [], queuedAfter: state.queuedAfter, collectionRoutingHold: state.collectionRoutingHold }]));
+      for (const [id, state] of this.entities) {
+        const active = state.active;
+        if (active?.kind === "colonize" && active.colonizePlanetEntityId) {
+          this.cmdToEntity.set(active.clientCmdId, Number(id));
+          this.cmdToKind.set(active.clientCmdId, "colonize");
+          this.cmdToColonizePlanet.set(active.clientCmdId, active.colonizePlanetEntityId);
+        }
+      }
       this.persist();
     } catch { /* Ignore corrupt browser storage; reconnect restores server state. */ }
   }

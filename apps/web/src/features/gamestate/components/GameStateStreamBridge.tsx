@@ -1,5 +1,6 @@
 "use client";
 
+import { ColonizeLifecyclePresentation } from "../colonizeLifecycle";
 import { gameConnection } from "../connection";
 import React, { useEffect, useRef, useState } from "react";
 import { useLogger } from "@/lib/axiom/client";
@@ -12,7 +13,7 @@ import { useHUD } from "@/features/hud/components/HUDContext";
 import { useSession } from "@/features/users/components/identity/SessionContext";
 import { dispatchLaserShot, dispatchBuildRejected, dispatchCollectionRejected, dispatchTransferEndpointLost, dispatchCenterCameraOnEntity, dispatchBuildCompleted, dispatchCollectionWaiting, dispatchEntityDetected, dispatchEntityExploded, dispatchEntityRadiationDamage, dispatchEntityResourceStarvation, dispatchEntityUnderAttack, dispatchGameStateUpdated, dispatchMinimumDistanceViolation, shouldNotifyCollectionWaiting } from "@/features/gamestate/events";
 import { COLLECTION_DROPOFF_BLOCKED_EVENT } from "@/features/gamestate/events";
-import { getOwnedSensorSources, isWithinSensorRange } from "@/features/pixijs/renderer/visibilityFog";
+import { getOwnedSensorSources, isWithinSensorRange, isInactiveChannel } from "@/features/pixijs/renderer/visibilityFog";
 import { buildProgressStore } from "@/features/build-state/buildProgressStore";
 import { minimapMemory, type EntityObservation } from "@/features/gamestate/minimapMemory";
 import { reconcileRememberedEntity } from "../entityMemory";
@@ -77,6 +78,7 @@ type DeltaPayload = {
   type: "delta";
   tick: number | string;
   removed_entity_ids?: Array<number | string>;
+  non_destructive_removed_entity_ids?: Array<number | string>;
   hidden_entity_ids?: Array<number | string>;
   remembered_entity_updates?: EntityObservation[];
   forgotten_entity_ids?: Array<number | string>;
@@ -121,7 +123,7 @@ function isWithinRadiationRange(target: Entity): boolean {
   const targetPos = target.pos;
   if (!targetPos) return false;
   for (const source of game.world.with("pos", "id").without("remembered")) {
-    if (String(source.id) === String(target.id)) continue;
+    if (String(source.id) === String(target.id) || isInactiveChannel(source.active_intent_kind)) continue;
     const sources = contentManager.getEntityType(source.entity_type_id?.trim() ?? "")?.radiation_sources ?? [];
     const dx = source.pos.x - targetPos.x;
     const dy = source.pos.y - targetPos.y;
@@ -162,6 +164,7 @@ export default function GameStateStreamBridge() {
     let openGeneration = 0;
     const byId = byIdRef.current;
     const world = game.world;
+    const colonization = new ColonizeLifecyclePresentation();
 
     // No server boot delay needed now that we gate rendering until snapshot is applied
     const streamParams = new URLSearchParams({ sid: streamIdRef.current });
@@ -239,6 +242,7 @@ export default function GameStateStreamBridge() {
       minimapMemory.replace(payload.remembered_entities ?? []);
       const worldChanged = !!payload.run_id && payload.run_id !== game.runId;
       if (worldChanged) {
+        colonization.reset();
         if (game.runId) contentManager.beginWorld();
         buildProgressStore.resetStream();
         intentQueue.resetForWorld(payload.run_id);
@@ -285,7 +289,7 @@ export default function GameStateStreamBridge() {
           ...(s.resource_deposit !== undefined ? { resource_deposit: s.resource_deposit } : {}),
           ...(s.supply !== undefined ? { supply: s.supply } : {}),
           ...(s.resources !== undefined ? { resources: s.resources } : {}),
-          ...(s.pos ? { pos: { x: s.pos.x, y: s.pos.y } } : {}),
+          ...(s.pos ? { pos: { x: s.pos.x, y: s.pos.y }, authoritative_pos: s.pos } : {}),
           ...(s.vel ? { vel: { x: s.vel.x, y: s.vel.y } } : {}),
           ...(collectorState ? { collector_state: collectorStateFromStream(collectorState) } : {}),
           ...(combatEffectState ? { combat_effect_state: combatEffectState } : {}),
@@ -299,6 +303,7 @@ export default function GameStateStreamBridge() {
       log.info("GameStateStreamBridge:snapshot:applied", { streamId: streamIdRef.current, count: payload.entities.length });
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("bitwars:snapshot-applied"));
+        colonization.flush(byId, currentPlayerIdRef.current);
         dispatchGameStateUpdated(Array.from(byId.keys()));
       }
       // Signal that the world is ready for ticking/rendering
@@ -349,11 +354,15 @@ export default function GameStateStreamBridge() {
           hud.actions.setTooltip(null);
         }
       }
+      // Consumption is server-marked for all viewers, independently of private
+      // intent history or lifecycle delivery order. Unmarked deaths still explode.
+      const nonDestructiveRemovals = payload.non_destructive_removed_entity_ids?.length
+        ? new Set(payload.non_destructive_removed_entity_ids.map(normalizeId)) : undefined;
       for (const id of payload.removed_entity_ids ?? []) {
         const key = normalizeId(id);
         const existing = byId.get(key);
         if (!existing) continue;
-        if (existing.entity_type_id !== projectileType) dispatchEntityExploded(existing);
+        if (existing.entity_type_id !== projectileType && !nonDestructiveRemovals?.has(key)) dispatchEntityExploded(existing);
         try {
           // @ts-ignore - sprite is optional
           existing.sprite?.destroy?.();
@@ -372,6 +381,7 @@ export default function GameStateStreamBridge() {
           if (reacquired) world.removeComponent(existing, "remembered");
           if (u.entity_type_id !== undefined) existing.entity_type_id = u.entity_type_id;
           if (u.pos) {
+            existing.authoritative_pos = u.pos;
             if (!existing.pos) existing.pos = { x: u.pos.x, y: u.pos.y };
             else { existing.pos.x = u.pos.x; existing.pos.y = u.pos.y; }
           }
@@ -421,7 +431,7 @@ export default function GameStateStreamBridge() {
             ...(u.resource_deposit !== undefined ? { resource_deposit: u.resource_deposit } : {}),
             ...(u.supply !== undefined ? { supply: u.supply } : {}),
             ...(u.resources !== undefined ? { resources: u.resources } : {}),
-            ...(u.pos ? { pos: { x: u.pos.x, y: u.pos.y } } : {}),
+            ...(u.pos ? { pos: { x: u.pos.x, y: u.pos.y }, authoritative_pos: u.pos } : {}),
             ...(u.vel ? { vel: { x: u.vel.x, y: u.vel.y } } : {}),
           };
           newEntities++;
@@ -478,6 +488,7 @@ export default function GameStateStreamBridge() {
         logEntitiesAndOwnership("after delta");
       }
       if (typeof window !== "undefined") {
+        colonization.flush(byId, currentPlayerIdRef.current);
         dispatchGameStateUpdated([
           ...(payload.move_order_updates ?? []).map((order) => normalizeId(order.entity_id)),
           ...(payload.move_order_removals ?? []).map((order) => normalizeId(order.entity_id)),
@@ -593,6 +604,7 @@ export default function GameStateStreamBridge() {
               depotEntityId: collectionRejection.depotEntityId !== "0" ? collectionRejection.depotEntityId : undefined,
             });
           }
+          colonization.receive({ ...payload, state, reason }, intentQueue, currentPlayerIdRef.current, byId);
           const isCompletedConstruction =
             state === LIFECYCLE_STATE_FINISHED &&
             ["build", "upgrade"].includes(intentQueue.getKindForClientCmd(clientCmdId) ?? "");
