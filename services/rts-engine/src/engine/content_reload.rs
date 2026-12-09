@@ -90,9 +90,12 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
                     .with_context(|| format!("entity {entity_id} active colonize target removed"))?;
                 anyhow::ensure!(option.entity_type_id == target.entity_type_id,
                     "entity {entity_id} active colonize target type changed");
-                let product = super::colonize::produced_type(&option.entity_type_id)
-                    .context("active colonize target is unsupported")?;
-                candidate.get(product).context("active colonize result removed")?;
+                if let Some(previous) = old.and_then(|pack| pack.get(&entity.entity_type_id))
+                    .and_then(|definition| definition.colonizes.as_ref()) {
+                    anyhow::ensure!(previous.becomes == option.becomes,
+                        "entity {entity_id} active colonize becomes changed");
+                }
+                candidate.get(&option.becomes).context("active colonize becomes result removed")?;
                 None // Colonization has no technology prerequisite.
             }
             _ => None,
@@ -337,6 +340,14 @@ mod tests {
         let mut retargeted = pack.clone();
         retargeted.entity_types.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().entity_type_id = "planet_ice".into();
         assert!(validate_live(&state, &intents, Some(&pack), &retargeted).is_err());
+
+        // A channel cannot silently switch to another product on reload.
+        let mut changed_result = pack.clone();
+        changed_result.entity_types.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().becomes = "planet_ice".into();
+        assert!(validate_live(&state, &intents, Some(&pack), &changed_result).unwrap_err().to_string().contains("becomes changed"));
+        let mut removed_result = pack.clone();
+        removed_result.entity_types.remove("planet_blue_inhabitated");
+        assert!(validate_live(&state, &intents, Some(&pack), &removed_result).unwrap_err().to_string().contains("becomes result removed"));
 
         // Losing the target invalidates the channel rather than resuming blind.
         state.entities.retain(|entity| entity.id != 92);

@@ -6,13 +6,6 @@ use super::{intent::IntentManager, state, ContentPack};
 use crate::{pb, spawn_config::UNIVERSE_OWNER};
 use pb::ColonizeRejectionReason as Reason;
 
-pub(crate) fn produced_type(target: &str) -> Option<&'static str> {
-    match target {
-        "planet_blue" => Some("planet_blue_inhabitated"),
-        _ => None,
-    }
-}
-
 pub(super) fn target_eligible(
     target: &pb::Entity,
     target_type: &str,
@@ -59,10 +52,7 @@ pub(super) fn preflight<'a>(
         .get(&actor.entity_type_id)
         .and_then(|d| d.colonizes.as_ref())
         .ok_or(Reason::ActorUnsupported)?;
-    if produced_type(&option.entity_type_id)
-        .and_then(|id| content.get(id))
-        .is_none()
-    {
+    if content.get(&option.becomes).is_none() {
         return Err(Reason::ActorUnsupported);
     }
     let target = target.ok_or(Reason::TargetMissing)?;
@@ -157,7 +147,7 @@ pub(super) fn complete(
         player,
         content,
     )?;
-    let product = produced_type(&option.entity_type_id).ok_or(Reason::ContentChanged)?;
+    let product = option.becomes.as_str();
     let definition = content.get(product).ok_or(Reason::ContentChanged)?;
     let actor_index = actor_index.unwrap();
     let planet_index = planet_index.unwrap();
@@ -450,6 +440,29 @@ mod tests {
     }
 
     #[test]
+    fn second_colonization_result_is_defined_entirely_by_content() {
+        let (pack, mut world, _) = fixture();
+        let mut definitions = pack.entity_types.clone();
+        let mut actor = definitions["habitat"].clone();
+        let option = actor.colonizes.as_mut().unwrap();
+        option.entity_type_id = "fixture_target".into();
+        option.becomes = "fixture_result".into();
+        definitions.insert("fixture_actor".into(), actor);
+        definitions.insert("fixture_target".into(), definitions["planet_blue"].clone());
+        definitions.insert("fixture_result".into(), definitions["planet_blue_inhabitated"].clone());
+        let pack = ContentPack::from_definitions(serde_json::json!({
+            "entity_types": definitions, "resource_types": pack.resource_types, "technologies": pack.technologies,
+        })).unwrap();
+        world.entities[0].entity_type_id = "fixture_actor".into();
+        world.entities[1].entity_type_id = "fixture_target".into();
+        assert_eq!(preflight(Some(&world.entities[0]), Some(&world.entities[1]), "alice", &pack).unwrap().becomes, "fixture_result");
+        complete(&mut world.entities, &pack, 4, 9, "alice").unwrap();
+        assert_eq!(world.entities.len(), 1);
+        assert_eq!(world.entities[0].id, 9);
+        assert_eq!(world.entities[0].entity_type_id, "fixture_result");
+    }
+
+    #[test]
     fn acceptance_reports_each_typed_reason() {
         let (pack, world, _) = fixture();
         let actor = &world.entities[0];
@@ -685,6 +698,19 @@ mod tests {
         assert_eq!(effects.len(), 1);
         assert!(effects[0].rejection.is_none());
         assert!(intents.active_intents().is_empty());
+    }
+
+    #[test]
+    fn removed_colonization_result_cancels_with_content_changed() {
+        let (mut pack, mut world, mut intents) = fixture();
+        activate(&mut world, &mut intents, 4);
+        pack.entity_types.remove("planet_blue_inhabitated");
+        let index = collection_entity_index(&world.entities);
+        assert_eq!(step(&world.entities, &pack, &mut intents, &index, 0.05),
+            vec![Step::Cancel(4, 9, Reason::ContentChanged)]);
+        finish_channel(&mut world.entities, &mut intents, 4).unwrap();
+        assert!(!intents.active_intents().contains_key(&4));
+        assert_eq!(world.entities[1].entity_type_id, "planet_blue");
     }
 
     #[test]

@@ -57,6 +57,7 @@ Add one field to the entity definition of the acting type:
 habitat:
   colonizes:
     entity_type_id: planet_blue            # required, target type
+    becomes: planet_blue_inhabitated       # required, resulting type
     duration_seconds: 120                   # required, positive, finite
     range: 1200                             # required, positive, finite
 ```
@@ -64,7 +65,8 @@ habitat:
 - Field name `colonizes`, a single optional option object (`ColonizeOptionDef`),
   not a list. The name describes the action (a habitat colonizes), not the
   target. Adding a second target type later is a separate decision.
-- `entity_type_id` must exist. `duration_seconds` and `range` are validated
+- `entity_type_id` and `becomes` must exist. `becomes` must differ from both
+  the acting and target types. `duration_seconds` and `range` are validated
   positive and finite at content load. Reject an option whose target is the
   acting type.
 - `entity.schema.json` is generated from Rust (`generate_content_schema`);
@@ -75,7 +77,7 @@ habitat:
   so that option is unreachable and misleading once colonization exists.
   `planet_blue -> planet_ice` and `dead_planet_blue` remain untouched.
 - Colonization eligibility rules stay in engine code, not in the content
-  definition. Content decides *what* can be colonized and the timing/range;
+  definition. Content decides *what* can be colonized, its resulting type, and the timing/range;
   code decides who is allowed and what the world must look like.
 
 ## Server behavior

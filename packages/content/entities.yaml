@@ -270,6 +270,7 @@ entity_types:
       transport_rate_per_second: 0
       vfx: solar_proximity
     colonizes:
+      becomes: planet_blue_inhabitated
       duration_seconds: 120
       entity_type_id: planet_blue
       range: 1200

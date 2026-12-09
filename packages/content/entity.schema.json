@@ -508,9 +508,13 @@
       "additionalProperties": false
     },
     "ColonizeOptionDef": {
-      "description": "One content-defined in-place colonization available to an entity.\n\nThe actor is consumed; the target keeps its id and position and becomes\n`entity_type_id`. `duration_seconds` controls the channel and `range` gates\nhow close the actor must stay.",
+      "description": "One content-defined in-place colonization available to an entity.\n\nThe actor is consumed; the target keeps its id and position and becomes\n`becomes`. `duration_seconds` controls the channel and `range` gates\nhow close the actor must stay.",
       "type": "object",
       "properties": {
+        "becomes": {
+          "description": "ID of the resulting entity type after consuming the actor.",
+          "type": "string"
+        },
         "duration_seconds": {
           "description": "Seconds the colonization channel takes. Must be positive and finite.",
           "type": "number",
@@ -528,6 +532,7 @@
       },
       "additionalProperties": false,
       "required": [
+        "becomes",
         "entity_type_id",
         "duration_seconds",
         "range"
