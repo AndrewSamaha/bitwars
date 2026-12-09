@@ -614,8 +614,9 @@ fn candidate(
                     e.entity_type_id == config.starting_resources_recipient_type
                         && e.owner_player_id == owner
                 })?;
-                for (resource, amount) in &config.starting_resources {
-                    set_resource_amount(recipient, resource, *amount as f64);
+                for resource in config.starting_resources.keys() {
+                    let amount = config.starting_resource_amount(content, resource);
+                    set_resource_amount(recipient, resource, amount);
                 }
             }
             return Some((
@@ -1114,8 +1115,36 @@ mod tests {
                 assert_eq!(selected.entity_type_id, "planet_blue_inhabitated");
                 assert_eq!(selected.owner_player_id, "alice");
                 assert!(selected.resource_deposit.is_none());
+                for resource in config.starting_resources.keys() {
+                    assert_eq!(
+                        super::super::state::resource_amount(selected, resource),
+                        config.starting_resource_amount(&content, resource)
+                    );
+                }
             } else {
                 assert_eq!(selected, &original);
+                // The legacy recipient holds less than the default grant, so the
+                // grant is capped per resource instead of rejecting the start.
+                let habitat = state
+                    .entities
+                    .iter()
+                    .find(|e| e.owner_player_id == "alice" && e.entity_type_id == "habitat")
+                    .unwrap();
+                let habitat_capacity = &content.get("habitat").unwrap().max_capacity;
+                for (resource, configured) in &config.starting_resources {
+                    let capacity = habitat_capacity[resource] as f64;
+                    assert_eq!(
+                        super::super::state::resource_amount(habitat, resource),
+                        (*configured as f64).min(capacity)
+                    );
+                }
+                // The default grant exceeds habitat storage, exercising the clamp.
+                assert!(config
+                    .starting_resources
+                    .iter()
+                    .any(|(resource, configured)| {
+                        *configured as f64 > habitat_capacity[resource] as f64
+                    }));
             }
         }
     }

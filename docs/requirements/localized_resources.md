@@ -21,9 +21,9 @@ This builds on the data-driven resource types, entity upkeep, collector, refiner
 
 ## Starting inventory
 
-`services/rts-engine/config/spawn.yaml` defines `starting_resources` and `starting_resources_recipient_type` (default `habitat`). On first player spawn, the engine grants the configured stock directly into the newly spawned recipient’s inventory. The selected loadout must contain exactly one recipient of that type, and every configured amount must fit its capacity; otherwise spawning fails validation. Existing inventories are restored from snapshots rather than recreated from current spawn configuration.
+`services/rts-engine/config/spawn.yaml` defines `starting_resources` and `starting_resources_recipient_type` (default `habitat`). On first player spawn, the engine grants the configured stock directly into the newly spawned recipient’s inventory. The selected loadout must contain exactly one recipient of that type. Each configured amount is clamped to the recipient's capacity when granted; a positive grant to a recipient with no capacity for that resource is a validation error. Existing inventories are restored from snapshots rather than recreated from current spawn configuration.
 
-The default starting stock is 1,500 food, 1,500 minerals, and 700 energy. Habitats hold up to 1,500 minerals so this starting grant fits.
+The default starting stock is 1,500 food, 1,500 minerals, and 700 energy. It fits `planet_blue_inhabitated` exactly; a legacy `habitat` recipient stores the clamped 600 food, 500 minerals, and 600 energy.
 
 Snapshot `player_ledgers` are derived reporting totals, not a second spendable resource pool.
 

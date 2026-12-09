@@ -225,3 +225,14 @@ when the legacy (non-converting) start is used. The rest are environmental
 - `apps/web`: `test/spawnConfig.test.ts > procedural spawn rules > accepts legacy starts without conversion and validates inhabited planet loadouts`
 - `apps/web`: `buildStateV3`, `gameStateKnowledge`, `redis-streams`, `scenarioAccess` (environmental)
 
+**Rule chosen for the legacy-start bug (baseline fixer).** A configured starting
+grant larger than the recipient's `max_capacity` is clamped per resource to that
+capacity when the player spawns, on the engine's authoritative path, instead of
+rejecting the whole configuration. Both the Rust (`SpawnConfig::starting_resource_amount`)
+and web validators accept such a grant; a recipient that has *no* capacity for a
+granted resource is still a configuration error (`cannot hold <resource>`). The
+default grant (1,500 food, 1,500 minerals, 700 energy) therefore fits
+`planet_blue_inhabitated` exactly, and a legacy non-converting start whose
+`habitat` recipient holds less receives the clamped stock. Capacities and
+`build_cost` are unchanged; this is configuration semantics only and does not
+affect colonization. The two failures above are fixed by this rule.
