@@ -48,7 +48,7 @@ use crate::spawn_config::{is_player_owner, SpawnConfig, RAIDERS_OWNER, UNIVERSE_
 use prost::Message;
 use state::{initial_resource_inventory, take_from_deposit, init_world, log_sample, resource_amount, resource_capacity, set_resource_amount, spawn_celestial_field, GameState};
 
-pub const ENGINE_PROTOCOL_MAJOR: u32 = 23;
+pub const ENGINE_PROTOCOL_MAJOR: u32 = 24;
 const TICK_TIMING_WINDOW_SECS: usize = 10;
 const DEDUPE_TTL_SECS: usize = 600;
 const DEPOSIT_DISTANCE: f32 = 80.0;
@@ -3486,6 +3486,7 @@ impl Engine {
             Some(pb::intent::Kind::Research(r)) => r.entity_id,
             Some(pb::intent::Kind::Deliver(d)) => d.entity_id,
             Some(pb::intent::Kind::Resupply(r)) => r.entity_id,
+            Some(pb::intent::Kind::Colonize(c)) => c.entity_id,
             None => return String::new(),
         };
         self.state
@@ -6609,6 +6610,15 @@ impl Engine {
                     kind: Some(pb::intent::Kind::Repair(r)),
                 }
             }
+            Some(intent_envelope::Payload::Colonize(c)) => {
+                // Structural acceptance only: the channel, its eligibility
+                // checks, and its completion land in the colonization engine
+                // task. Nothing advances this action yet.
+                info!(entity_id = c.entity_id, intent_id = %format_uuid(&intent_id), player = %player_id, planet_entity_id = c.planet_entity_id, "accept intent=Colonize");
+                pb::Intent {
+                    kind: Some(pb::intent::Kind::Colonize(c)),
+                }
+            }
             None => {
                 warn!(player_id = %player_id, "envelope missing payload");
                 self.emit_lifecycle_event(
@@ -6633,6 +6643,7 @@ impl Engine {
             Some(pb::intent::Kind::Research(r)) => r.entity_id,
             Some(pb::intent::Kind::Deliver(d)) => d.entity_id,
             Some(pb::intent::Kind::Resupply(r)) => r.entity_id,
+            Some(pb::intent::Kind::Colonize(c)) => c.entity_id,
             None => {
                 self.emit_lifecycle_event(
                     &metadata,
@@ -6990,6 +7001,7 @@ impl Engine {
             Some(pb::intent::Kind::Research(r)) => ("research", None, None, Some((r.technology_id.clone(), None, 0.0))),
             Some(pb::intent::Kind::Deliver(delivery)) => (if delivery.donor_id == 0 { "deliver" } else { "transport" }, None, None, None),
             Some(pb::intent::Kind::Resupply(_)) => ("resupply", None, None, None),
+            Some(pb::intent::Kind::Colonize(_)) => ("colonize", None, None, None),
             None => ("unknown", None, None, None),
         };
 
@@ -7146,6 +7158,7 @@ impl Engine {
             Some(pb::intent::Kind::Research(r)) => intent_envelope::Payload::Research(r),
             Some(pb::intent::Kind::Deliver(d)) => intent_envelope::Payload::Deliver(d),
             Some(pb::intent::Kind::Resupply(r)) => intent_envelope::Payload::Resupply(r),
+            Some(pb::intent::Kind::Colonize(c)) => intent_envelope::Payload::Colonize(c),
             None => return Err(anyhow!("legacy intent missing kind")),
         };
 
@@ -7157,7 +7170,9 @@ impl Engine {
             Some(pb::intent::Kind::Repair(r)) => r.client_cmd_id.as_str(),
             Some(pb::intent::Kind::Upgrade(_)) => "",
             Some(pb::intent::Kind::Research(_)) => "",
-            Some(pb::intent::Kind::Deliver(_)) | Some(pb::intent::Kind::Resupply(_)) => "",
+            Some(pb::intent::Kind::Deliver(_))
+            | Some(pb::intent::Kind::Resupply(_))
+            | Some(pb::intent::Kind::Colonize(_)) => "",
             None => "",
         };
 
@@ -7181,7 +7196,9 @@ impl Engine {
             Some(pb::intent::Kind::Repair(r)) => r.player_id.clone(),
             Some(pb::intent::Kind::Upgrade(_)) => String::new(),
             Some(pb::intent::Kind::Research(_)) => String::new(),
-            Some(pb::intent::Kind::Deliver(_)) | Some(pb::intent::Kind::Resupply(_)) => String::new(),
+            Some(pb::intent::Kind::Deliver(_))
+            | Some(pb::intent::Kind::Resupply(_))
+            | Some(pb::intent::Kind::Colonize(_)) => String::new(),
             None => String::new(),
         };
 
@@ -7397,6 +7414,7 @@ impl Engine {
             minimum_distance_violation,
             build_rejection,
             collection_rejection,
+            colonize_rejection: None,
         };
         self.redis
             .publish_lifecycle_event(&event)

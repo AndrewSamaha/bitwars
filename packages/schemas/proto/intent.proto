@@ -78,6 +78,12 @@ message UpgradeIntent {
   string target_entity_type_id = 2;
 }
 
+// Convert a neutral blue planet in place using an owned habitat.
+message ColonizeIntent {
+  uint64 entity_id = 1;         // colonizing habitat
+  uint64 planet_entity_id = 2;  // neutral planet_blue to inhabit
+}
+
 // Research one content-defined technology using a research-capable entity.
 message ResearchIntent {
   uint64 entity_id = 1;
@@ -175,6 +181,7 @@ message IntentEnvelope {
     ResupplyIntent       resupply = 23;
     SelfDestructIntent   self_destruct = 24;
     JettisonCargoIntent  jettison_cargo = 25;
+    ColonizeIntent       colonize = 26;
   }
   reserved 8, 9, 15;
 }
@@ -192,6 +199,7 @@ message Intent {
     ResearchIntent       research = 7;
     DeliverIntent        deliver = 8;
     ResupplyIntent       resupply = 9;
+    ColonizeIntent       colonize = 10;
   }
 }
 
@@ -210,6 +218,7 @@ message LifecycleEvent {
   bool route_edit = 10;
   BuildRejectionDetail build_rejection = 11;
   CollectionRejectionDetail collection_rejection = 12;
+  ColonizeRejectionDetail colonize_rejection = 13;
 }
 
 // Server-validated collection assignment or route failure. Entity IDs are
@@ -219,6 +228,31 @@ message CollectionRejectionDetail {
   string resource_type_id = 2;
   uint64 source_entity_id = 3;
   uint64 depot_entity_id = 4;
+}
+
+// Typed reason a colonization intent or channel was refused. Enum values are
+// package-scoped in proto3, so each carries the Colonize prefix.
+enum ColonizeRejectionReason {
+  COLONIZE_REJECTION_REASON_UNSPECIFIED = 0;
+  COLONIZE_REJECTION_REASON_ACTOR_UNSUPPORTED = 1;
+  COLONIZE_REJECTION_REASON_ACTOR_MISSING = 2;
+  COLONIZE_REJECTION_REASON_ACTOR_NOT_OWNED = 3;
+  COLONIZE_REJECTION_REASON_ACTOR_DEAD = 4;
+  COLONIZE_REJECTION_REASON_TARGET_MISSING = 5;
+  COLONIZE_REJECTION_REASON_TARGET_WRONG_TYPE = 6;
+  COLONIZE_REJECTION_REASON_TARGET_NOT_NEUTRAL = 7;
+  COLONIZE_REJECTION_REASON_TARGET_DEAD = 8;
+  COLONIZE_REJECTION_REASON_TARGET_NO_DEPOSIT = 9;
+  COLONIZE_REJECTION_REASON_OUT_OF_RANGE = 10;
+  COLONIZE_REJECTION_REASON_CONTENT_CHANGED = 11;
+  COLONIZE_REJECTION_REASON_INTERRUPTED = 12;
+}
+
+// Server-validated colonization failure. The target ID is present only when
+// the request named a planet the server could resolve.
+message ColonizeRejectionDetail {
+  ColonizeRejectionReason reason = 1;
+  optional uint64 planet_entity_id = 2;
 }
 
 message BuildRejectionDetail {
@@ -298,6 +332,11 @@ message UpgradeState {
   float progress = 2; // 0..1
 }
 
+message ColonizeState {
+  uint64 planet_entity_id = 1;
+  float progress = 2; // 0..1 channel progress
+}
+
 message ResearchState {
   string technology_id = 1;
   float progress = 2;
@@ -342,6 +381,7 @@ message ActionState {
     ResearchState research = 8;
     DeliverState deliver = 9;
     ResupplyIntent resupply = 10;
+    ColonizeState  colonize = 11;
   }
 }
 

@@ -118,6 +118,7 @@ impl IntentManager {
             pb::intent::Kind::Research(r) => Some(r.entity_id),
             pb::intent::Kind::Deliver(d) => Some(d.entity_id),
             pb::intent::Kind::Resupply(r) => Some(r.entity_id),
+            pb::intent::Kind::Colonize(c) => Some(c.entity_id),
         }
     }
 
@@ -487,6 +488,12 @@ fn make_action_state_from_intent(intent: pb::Intent, default_stop_radius: f32) -
                     target_id: r.target_id,
                 }));
             }
+            pb::intent::Kind::Colonize(c) => {
+                exec = Some(pb::action_state::Exec::Colonize(pb::ColonizeState {
+                    planet_entity_id: c.planet_entity_id,
+                    progress: 0.0,
+                }));
+            }
         }
     } else {
         warn!("intent had no kind; ignoring");
@@ -522,6 +529,7 @@ fn log_start(metadata: &IntentMetadata, action: &pb::ActionState, entity_id: u64
         Some(pb::action_state::Exec::Research(_)) => "Research",
         Some(pb::action_state::Exec::Deliver(d)) => if d.donor_id == 0 { "Deliver" } else { "Transport" },
         Some(pb::action_state::Exec::Resupply(_)) => "Resupply",
+        Some(pb::action_state::Exec::Colonize(_)) => "Colonize",
         None => "Unknown",
     };
     trace_start(metadata, kind, entity_id);
@@ -538,6 +546,7 @@ fn log_finish(metadata: &IntentMetadata, action: &pb::ActionState, entity_id: u6
         Some(pb::action_state::Exec::Research(_)) => "Research",
         Some(pb::action_state::Exec::Deliver(d)) => if d.donor_id == 0 { "Deliver" } else { "Transport" },
         Some(pb::action_state::Exec::Resupply(_)) => "Resupply",
+        Some(pb::action_state::Exec::Colonize(_)) => "Colonize",
         None => "Unknown",
     };
     info!(
@@ -827,5 +836,55 @@ mod tests {
                 target_id: 42
             }))
         ));
+    }
+
+    #[test]
+    fn colonize_intent_starts_a_targeted_channel_without_advancing_it() {
+        let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
+        let intent = pb::Intent {
+            kind: Some(pb::intent::Kind::Colonize(pb::ColonizeIntent {
+                entity_id: 4,
+                planet_entity_id: 9,
+            })),
+        };
+
+        let outcome = manager.try_activate(
+            intent,
+            make_metadata(4, pb::IntentPolicy::ReplaceActive),
+            "habitat",
+        );
+        assert!(outcome.started.is_some(), "protocol seam accepts the intent structurally");
+        assert!(!outcome.rejected_busy);
+
+        let active = manager
+            .active_intents()
+            .get(&4)
+            .expect("colonize action is active");
+        let Some(pb::action_state::Exec::Colonize(state)) = active.action.exec.as_ref() else {
+            panic!("colonize action state missing");
+        };
+        assert_eq!(state.planet_entity_id, 9);
+        assert_eq!(state.progress, 0.0);
+
+        // The seam owns no channel timing: eligibility, range revalidation, and
+        // completion land with the engine integration task. Advancing ticks must
+        // not finish or panic on the placeholder action.
+        let mut state = GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
+            tick: 0,
+            entities: vec![pb::Entity {
+                id: 4,
+                entity_type_id: "habitat".into(),
+                owner_player_id: "tester".into(),
+                health: 400.0,
+                pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }),
+                ..Default::default()
+            }],
+            technologies: Default::default(),
+        };
+        let finished = manager.follow_targets(&mut state, 90.0, 1.0);
+        assert!(finished.is_empty());
+        assert!(manager.active_intents().contains_key(&4));
     }
 }

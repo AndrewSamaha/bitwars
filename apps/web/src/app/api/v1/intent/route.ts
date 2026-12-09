@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/db/connection";
-import { CollectIntentSchema, CollectionTravelPlanSchema, JettisonCargoIntentSchema, SelfDestructIntentSchema, ResupplyIntentSchema, AssignDepotIntentSchema, EscortIntentSchema, SentryIntentSchema, ConvoyIntentSchema, BuildIntentSchema, DeliverIntentSchema, IntentEnvelopeSchema, IntentPolicy, MoveToLocationIntentSchema, RepairIntentSchema, ResearchIntentSchema, UpgradeIntentSchema } from "@bitwars/shared/gen/intent_pb";
+import { CollectIntentSchema, CollectionTravelPlanSchema, ColonizeIntentSchema, JettisonCargoIntentSchema, SelfDestructIntentSchema, ResupplyIntentSchema, AssignDepotIntentSchema, EscortIntentSchema, SentryIntentSchema, ConvoyIntentSchema, BuildIntentSchema, DeliverIntentSchema, IntentEnvelopeSchema, IntentPolicy, MoveToLocationIntentSchema, RepairIntentSchema, ResearchIntentSchema, UpgradeIntentSchema } from "@bitwars/shared/gen/intent_pb";
 import { Vec2Schema } from "@bitwars/shared/gen/vec2_pb";
 import { toBinary, create } from "@bufbuild/protobuf";
 import { parse as parseUuid, validate as validateUuid, version as uuidVersion } from "uuid";
@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
     }
 
     const t = (body?.type ?? "").toString();
-    if (t !== "JettisonCargo" && t !== "SelfDestruct" && t !== "Escort" && t !== "Sentry" && t !== "Convoy" && t !== "Move" && t !== "Collect" && t !== "Build" && t !== "Upgrade" && t !== "Repair" && t !== "Research" && t !== "Deliver" && t !== "Transport" && t !== "Assign" && t !== "Resupply") {
-      return NextResponse.json({ error: "unsupported type; expected Escort, Sentry, Convoy, Move, Collect, Build, Upgrade, Repair, Research, Deliver, Transport, Assign, Resupply, SelfDestruct, or JettisonCargo" }, { status: 400 });
+    if (t !== "JettisonCargo" && t !== "SelfDestruct" && t !== "Escort" && t !== "Sentry" && t !== "Convoy" && t !== "Move" && t !== "Collect" && t !== "Build" && t !== "Upgrade" && t !== "Repair" && t !== "Research" && t !== "Deliver" && t !== "Transport" && t !== "Assign" && t !== "Resupply" && t !== "Colonize") {
+      return NextResponse.json({ error: "unsupported type; expected Escort, Sentry, Convoy, Move, Collect, Build, Upgrade, Repair, Research, Deliver, Transport, Assign, Resupply, Colonize, SelfDestruct, or JettisonCargo" }, { status: 400 });
     }
 
     const entityIdVal = body?.entity_id;
@@ -91,6 +91,11 @@ export async function POST(req: NextRequest) {
     }
     if ((t === "Repair" || t === "Deliver" || t === "Transport") && (!Number.isInteger(Number(body?.target_id)) || Number(body.target_id) <= 0)) {
       return NextResponse.json({ error: `target_id must be a positive integer for ${t}` }, { status: 400 });
+    }
+    if (t === "Colonize" && (!Number.isSafeInteger(Number(entityIdVal)) || Number(entityIdVal) <= 0
+      || !Number.isSafeInteger(Number(body?.planet_entity_id)) || Number(body.planet_entity_id) <= 0
+      || Number(body.planet_entity_id) === Number(entityIdVal))) {
+      return NextResponse.json({ error: "Colonize requires a positive habitat entity_id and a distinct positive planet_entity_id" }, { status: 400 });
     }
     if ((t === "Deliver" || t === "Transport") && (!Array.isArray(body.resource_type_ids)
       || body.resource_type_ids.length === 0 || body.resource_type_ids.length > 64
@@ -279,6 +284,15 @@ export async function POST(req: NextRequest) {
         payload: { case: "upgrade", value: upgrade },
       });
       bytes = toBinary(IntentEnvelopeSchema, envelope);
+    } else if (t === "Colonize") {
+      // Forward the intent only; the engine decides eligibility and completion.
+      bytes = toBinary(IntentEnvelopeSchema, create(IntentEnvelopeSchema, {
+        clientCmdId: clientCmdBytes, intentId: new Uint8Array(), playerId,
+        clientSeq: BigInt(clientSeqVal), serverTick: 0n, protocolVersion: ENGINE_PROTOCOL_MAJOR, policy,
+        payload: { case: "colonize", value: create(ColonizeIntentSchema, {
+          entityId, planetEntityId: BigInt(Number(body.planet_entity_id)),
+        }) },
+      }));
     } else if (t === "Resupply") {
       const envelope = create(IntentEnvelopeSchema, {
         clientCmdId: clientCmdBytes, intentId: new Uint8Array(), playerId,
