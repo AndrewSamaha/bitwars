@@ -68,6 +68,7 @@ export const mapDeltaToJson = (d: Delta, playerId?: string) => ({
   type: "delta" as const,
   tick: biToNumOrStr(d.tick),
   removed_entity_ids: (d.removedEntityIds ?? []).map(biToNumOrStr),
+  non_destructive_removed_entity_ids: (d.nonDestructiveRemovedEntityIds ?? []).map(biToNumOrStr),
   ...mapKnowledgeUpdateToJson(d, playerId),
   escort_order_updates: (d.escortOrderUpdates ?? []).map(mapEscortOrderToJson),
   escort_order_removals: (d.escortOrderRemovals ?? []).map((order) => ({ player_id: order.playerId, client_cmd_id: mapUuid(order.clientCmdId) })),

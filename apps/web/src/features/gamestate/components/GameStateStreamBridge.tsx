@@ -78,6 +78,7 @@ type DeltaPayload = {
   type: "delta";
   tick: number | string;
   removed_entity_ids?: Array<number | string>;
+  non_destructive_removed_entity_ids?: Array<number | string>;
   hidden_entity_ids?: Array<number | string>;
   remembered_entity_updates?: EntityObservation[];
   forgotten_entity_ids?: Array<number | string>;
@@ -353,11 +354,15 @@ export default function GameStateStreamBridge() {
           hud.actions.setTooltip(null);
         }
       }
+      // Consumption is server-marked for all viewers, independently of private
+      // intent history or lifecycle delivery order. Unmarked deaths still explode.
+      const nonDestructiveRemovals = payload.non_destructive_removed_entity_ids?.length
+        ? new Set(payload.non_destructive_removed_entity_ids.map(normalizeId)) : undefined;
       for (const id of payload.removed_entity_ids ?? []) {
         const key = normalizeId(id);
         const existing = byId.get(key);
         if (!existing) continue;
-        if (existing.entity_type_id !== projectileType) dispatchEntityExploded(existing);
+        if (existing.entity_type_id !== projectileType && !nonDestructiveRemovals?.has(key)) dispatchEntityExploded(existing);
         try {
           // @ts-ignore - sprite is optional
           existing.sprite?.destroy?.();
