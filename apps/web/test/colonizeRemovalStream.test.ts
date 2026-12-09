@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { parse as parseUuid } from "uuid";
 import { DeltaSchema } from "@bitwars/shared/gen/delta_pb";
 import { ColonizeRejectionReason, EventsStreamRecordSchema, LifecycleState, type EventsStreamRecord } from "@bitwars/shared/gen/intent_pb";
@@ -120,10 +120,13 @@ function setup(viewer: string) {
   const delta = (consumed: boolean) => send(create(EventsStreamRecordSchema, {
     record: { case: "delta", value: create(DeltaSchema, {
       tick: 2n, removedEntityIds: [1n], nonDestructiveRemovedEntityIds: consumed ? [1n] : [],
-      updates: consumed ? [{ id: 2n, entityTypeId: "planet_blue_inhabitated", ownerPlayerId: "me", health: 200 }] : [],
+      updates: consumed ? [{ id: 2n, entityTypeId: "planet_blue_inhabitated", ownerPlayerId: "me", health: 200,
+        clearResourceDeposit: true, clearSupply: true,
+        resources: { resources: [{ resourceType: "food", amount: 120 }, { resourceType: "minerals", amount: 25 }] },
+      }] : [],
     }) },
   }));
-  return { exploded, completed, status, buildCompleted, destroy, lifecycle, delta };
+  return { exploded, completed, status, buildCompleted, destroy, lifecycle, delta, send };
 }
 
 it.each([
@@ -143,6 +146,12 @@ it.each([
   expect(minimapMemory.get(1)).toBeUndefined();
   expect(h.destroy).toHaveBeenCalledOnce();
   expect(entity(2)).toMatchObject({ entity_type_id: "planet_blue_inhabitated", owner_player_id: "me", health: 200 });
+  expect(entity(2)?.resource_deposit).toBeNull();
+  expect(entity(2)?.supply).toBeUndefined();
+  if (viewer === "me") expect(entity(2)?.resources).toEqual([
+    { resource_type: "food", amount: 120 }, { resource_type: "minerals", amount: 25 },
+  ]);
+  else expect(entity(2)?.resources).toBeUndefined();
   expect(h.exploded).not.toHaveBeenCalled();
   if (order === "delta first") {
     expect(h.completed).not.toHaveBeenCalled();
@@ -208,5 +217,25 @@ it("suppresses only marked removals in a delta that also contains a genuine deat
   expect(entity(3)).toBeUndefined();
   expect(h.exploded).toHaveBeenCalledOnce();
   expect(h.exploded).toHaveBeenCalledWith(expect.objectContaining({ id: 3 }));
+  expect(h.completed).not.toHaveBeenCalled();
+});
+
+it("applies explicit supply clears while sparse omissions retain existing deposit state", async () => {
+  const h = setup("me");
+  const update = (updates: MessageInitShape<typeof DeltaSchema>) => h.send(create(EventsStreamRecordSchema, {
+    record: { case: "delta", value: create(DeltaSchema, updates) },
+  }));
+  await update({ tick: 2n, updates: [{ id: 1n, supply: {
+    depotId: 1n, operational: false, waitingFor: "colonize",
+  } }] });
+  expect(entity(1)?.supply?.waiting_for).toBe("colonize");
+  await update({ tick: 3n, updates: [{ id: 1n, health: 99 }, { id: 2n, health: 99 }] });
+  expect(entity(1)?.supply?.waiting_for).toBe("colonize");
+  expect(entity(2)?.resource_deposit).toEqual(planet.resource_deposit);
+  await update({ tick: 4n, updates: [{ id: 1n, clearSupply: true }, { id: 2n, clearResourceDeposit: true }] });
+  expect(entity(1)?.supply).toBeUndefined();
+  expect(Object.hasOwn(entity(1)!, "supply")).toBe(false);
+  expect(entity(2)?.resource_deposit).toBeNull();
+  expect(h.exploded).not.toHaveBeenCalled();
   expect(h.completed).not.toHaveBeenCalled();
 });

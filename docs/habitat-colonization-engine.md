@@ -67,9 +67,11 @@ Generated Rust and TypeScript include these additive delta fields:
 - `EntityDelta.clear_resource_deposit` and `EntityDelta.clear_supply`: explicit
   clears, since an omitted sparse optional message otherwise means unchanged.
 
-The client implementer must forward/filter these fields through the web delta
-mappers and apply the clears and cue suppression. No web/client files are changed
-in this engine assignment. The existing construction-progress batch includes
+The integrated web delta mappers forward/filter these fields. Explicit clears
+become JSON nulls (an omitted field still means unchanged); the stream bridge
+clears the deposit and removes the supply component. Consumption suppresses
+explosion cues for every authorized viewer, independently of private intent
+history or lifecycle/delta arrival order. The existing construction-progress batch includes
 Colonize rows with `intent_kind = colonize` and produced-type blueprint
 `planet_blue_inhabitated`; the existing periodic build-progress payload includes
 those same authoritative fractions. Completion never comes from client timers.
@@ -105,3 +107,37 @@ Rust generation uses the engine build script; TypeScript generation uses the
 repository's Buf configuration. No tests, app, engine, Redis, or shared services
 were run. The harness must execute `cargo test -p rts-engine --lib` and perform
 final feature/client validation; this note does not claim they have passed.
+
+
+## Integration audit (round 1)
+
+The task branch merges the exact contribution tips `4a4cafb` (engine) and
+`184b2be` (client), without squashing or importing another branch. Their shared
+ancestry includes the separate legacy-start baseline fix `854c4c8`; its resolved
+entries are removed from the requirements' Known baseline failures list. The
+requirements remain the behavior authority; no idiom deviations are introduced.
+
+Static seam audit:
+
+| Contract | Evidence / disposition |
+| --- | --- |
+| Intent and version | Stage -> intent queue -> `/api/v1/intent` -> generated Colonize envelope use actor and target IDs, with protocol major 24 in web and Rust. `colonizeIntent.test.ts` and `colonizeAction.test.ts` cover forwarding without world mutation. |
+| Acceptance and cancellation | Engine preflight and channel/completion share eligibility checks; typed lifecycle details cross protobuf/SSE into the shared blocker formatter. `colonizeRejectionSse.test.ts` and `colonizeLifecycle.test.ts` cover owner filtering, typed failures, dedupe, and busy fallback. |
+| Action and progress | Colonize has its own exclusive top-level branch, target gesture, panel progress registration and Stage progress arc. Existing owner-scoped progress tracking/batches and reconnect retain the target and fraction; `colonizeAction.test.ts` and `colonizeTransport.test.ts` cover those paths. |
+| Completion and consumption | The delta contains the surviving planet's type/owner/health/inventory and the habitat's non-destructive removal. Client completion requires FINISHED plus the authoritative converted world state, in either arrival order. Owner/observer binary-to-SSE-to-ECS tests in `colonizeRemovalStream.test.ts` cover this atomically, without a Build or destruction cue. |
+| Sparse clears | Fixed an integration defect: the web mapper omitted Rust's clear flags. Conversion now clears stale deposits; supply null removes the ECS component, while sparse omissions preserve existing state. Transport tests include both cases. |
+| Fog and cargo privacy | The visibility projection filters conversion updates and consumption markers and strips non-owned inventory/supply. Hidden observers receive no new ownership/type or consumption IDs; existing authoritative memory remains unchanged. `colonizeRemovalTransport.test.ts` covers filtered removals, and engine colonization tests cover observation memory. |
+| Restore/reload and tick cost | Existing engine tests cover checkpointed target/progress and revalidation, content dependency rules, death-before-completion, inactive cargo/sensors, competing claims and exact-once transfers. Integration adds no simulation tick scan, allocation, serialization or I/O. The activation funding helper reuses the existing non-indexed availability path when no shadow actor is needed, removing a newly unused wrapper warning without changing payments or scan count. |
+| Generated artifacts | Resolved duplicate field-14 declarations by retaining one non-destructive-removal field, then regenerated Rust and TS. Fixed the content schema generator's standalone module linkage to use the library content model, whose validation now depends on the engine-owned output mapping. Regeneration produces the committed content schema unchanged. |
+
+No unresolved critical/high integration finding remains from this source audit.
+This is not a runtime pass or a rendered-session idiom score. DSGN-001/002 input
+and branch coverage is present in the client tests; real rendered keyboard and
+pointer delivery remains unverified because this worker must not start the app.
+
+Integration checks: shared TypeScript build, web typecheck, Rust library check,
+content schema generation, and whitespace checks pass. No tests or game/shared
+services were run by this worker. Existing Rust warnings are not suppressed;
+the newly unused availability wrapper is used by the production path again.
+The harness still owns `cargo test -p rts-engine --lib`, execution of the added
+client tests, and final runtime/performance validation. No p95/p99 claim is made.

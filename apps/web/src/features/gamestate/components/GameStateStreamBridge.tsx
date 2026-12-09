@@ -59,7 +59,7 @@ type SnapshotPayload = {
     pos?: Pos;
     vel?: Pos;
     force?: Pos;
-    supply?: Entity["supply"];
+    supply?: Entity["supply"] | null;
     resources?: Array<{ resource_type: string; amount: number }>;
     resource_deposit?: { amount: number; remaining: number } | null;
   }>;
@@ -88,7 +88,7 @@ type DeltaPayload = {
     owner_player_id?: string;
     health?: number;
     damage_type?: string;
-    supply?: Entity["supply"];
+    supply?: Entity["supply"] | null;
     resources?: Array<{ resource_type: string; amount: number }>;
     resource_deposit?: { amount: number; remaining: number } | null;
     pos?: Pos;
@@ -287,7 +287,7 @@ export default function GameStateStreamBridge() {
           ...(s.owner_player_id !== undefined ? { owner_player_id: s.owner_player_id } : {}),
           ...(s.health !== undefined ? { health: s.health } : {}),
           ...(s.resource_deposit !== undefined ? { resource_deposit: s.resource_deposit } : {}),
-          ...(s.supply !== undefined ? { supply: s.supply } : {}),
+          ...(s.supply ? { supply: s.supply } : {}),
           ...(s.resources !== undefined ? { resources: s.resources } : {}),
           ...(s.pos ? { pos: { x: s.pos.x, y: s.pos.y }, authoritative_pos: s.pos } : {}),
           ...(s.vel ? { vel: { x: s.vel.x, y: s.vel.y } } : {}),
@@ -390,7 +390,8 @@ export default function GameStateStreamBridge() {
             else { existing.vel.x = u.vel.x; existing.vel.y = u.vel.y; }
           }
           if (u.owner_player_id !== undefined) existing.owner_player_id = u.owner_player_id;
-          if (u.supply !== undefined) existing.supply = u.supply;
+          if (u.supply === null) world.removeComponent(existing, "supply");
+          else if (u.supply !== undefined) existing.supply = u.supply;
           if (u.resources !== undefined) existing.resources = u.resources;
           if (u.resource_deposit !== undefined) existing.resource_deposit = u.resource_deposit;
           if (u.health !== undefined) {
@@ -429,7 +430,7 @@ export default function GameStateStreamBridge() {
             ...(u.owner_player_id !== undefined ? { owner_player_id: u.owner_player_id } : {}),
             ...(u.health !== undefined ? { health: u.health } : {}),
             ...(u.resource_deposit !== undefined ? { resource_deposit: u.resource_deposit } : {}),
-            ...(u.supply !== undefined ? { supply: u.supply } : {}),
+            ...(u.supply ? { supply: u.supply } : {}),
             ...(u.resources !== undefined ? { resources: u.resources } : {}),
             ...(u.pos ? { pos: { x: u.pos.x, y: u.pos.y }, authoritative_pos: u.pos } : {}),
             ...(u.vel ? { vel: { x: u.vel.x, y: u.vel.y } } : {}),

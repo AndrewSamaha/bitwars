@@ -2,6 +2,7 @@ import { type Delta } from "@bitwars/shared/gen/delta_pb";
 import { type Entity } from "@bitwars/shared/gen/entity_pb";
 import type { EscortOrderState, SentryOrderState, MoveOrderState } from "@bitwars/shared/gen/navigation_pb";
 import { type Snapshot } from "@bitwars/shared/gen/snapshot_pb";
+import type { StreamEntity } from "./visibility";
 import type { EntityObservation } from "@bitwars/shared/gen/player_knowledge_pb";
 
 // Helpers to convert protobuf-es messages into compact, client-friendly JSON
@@ -78,7 +79,7 @@ export const mapDeltaToJson = (d: Delta, playerId?: string) => ({
   move_order_removals: (d.moveOrderRemovals ?? []).map((order) => ({
     entity_id: biToNumOrStr(order.entityId), player_id: order.playerId, client_cmd_id: mapUuid(order.clientCmdId),
   })),
-  updates: (d.updates ?? []).map((u) => {
+  updates: (d.updates ?? []).map((u): StreamEntity => {
     const uAny = u as { ownerPlayerId?: string; entityTypeId?: string; health?: number };
     return {
       id: biToNumOrStr(u.id),
@@ -89,8 +90,8 @@ export const mapDeltaToJson = (d: Delta, playerId?: string) => ({
       ...(uAny.ownerPlayerId !== undefined ? { owner_player_id: uAny.ownerPlayerId } : {}),
       ...(uAny.health !== undefined ? { health: uAny.health } : {}),
       ...(u.damageType ? { damage_type: u.damageType } : {}),
-      ...(u.resourceDeposit ? { resource_deposit: { amount: u.resourceDeposit.amount, remaining: u.resourceDeposit.remaining } } : {}),
-      ...(u.supply ? { supply: { depot_id: biToNumOrStr(u.supply.depotId), delivery_depot_id: biToNumOrStr(u.supply.deliveryDepotId), missing_resources: u.supply.missingResources, operational: u.supply.operational, waiting_for: u.supply.waitingFor } } : {}),
+      ...(u.clearResourceDeposit ? { resource_deposit: null } : u.resourceDeposit ? { resource_deposit: { amount: u.resourceDeposit.amount, remaining: u.resourceDeposit.remaining } } : {}),
+      ...(u.clearSupply ? { supply: null } : u.supply ? { supply: { depot_id: biToNumOrStr(u.supply.depotId), delivery_depot_id: biToNumOrStr(u.supply.deliveryDepotId), missing_resources: u.supply.missingResources, operational: u.supply.operational, waiting_for: u.supply.waitingFor } } : {}),
       ...(u.resources ? { resources: u.resources.resources.map((r) => ({ resource_type: r.resourceType, amount: r.amount })) } : {}),
     };
   }),

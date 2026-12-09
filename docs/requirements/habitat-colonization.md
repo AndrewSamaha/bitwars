@@ -215,15 +215,11 @@ truth. Schema regeneration must leave `packages/shared/src/gen` and
 
 ## Known baseline failures
 
-These fail on the base commit and are not caused by this feature. A separate
-baseline task fixes the first two because they exercise configuration this
-feature depends on: the starting food/energy grant exceeds `habitat` capacity
-when the legacy (non-converting) start is used. The rest are environmental
-(missing Axiom token, module resolution) and must be treated as pre-existing.
+The legacy-start capacity failures in the engine generation test and web spawn
+configuration test are fixed by the separate baseline task described below.
+These unrelated environmental failures remain pre-existing and out of scope:
 
-- `cargo test -p rts-engine --lib`: `engine::generation::tests::conversion_preserves_planet_identity_and_legacy_starts_keep_the_deposit`
-- `apps/web`: `test/spawnConfig.test.ts > procedural spawn rules > accepts legacy starts without conversion and validates inhabited planet loadouts`
-- `apps/web`: `buildStateV3`, `gameStateKnowledge`, `redis-streams`, `scenarioAccess` (environmental)
+- `apps/web`: `buildStateV3`, `gameStateKnowledge`, `redis-streams`, `scenarioAccess` (environmental: missing Axiom token or module resolution)
 
 **Rule chosen for the legacy-start bug (baseline fixer).** A configured starting
 grant larger than the recipient's `max_capacity` is clamped per resource to that
@@ -235,4 +231,4 @@ default grant (1,500 food, 1,500 minerals, 700 energy) therefore fits
 `planet_blue_inhabitated` exactly, and a legacy non-converting start whose
 `habitat` recipient holds less receives the clamped stock. Capacities and
 `build_cost` are unchanged; this is configuration semantics only and does not
-affect colonization. The two failures above are fixed by this rule.
+affect colonization. The legacy-start failures are fixed by this rule.

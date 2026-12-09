@@ -223,9 +223,11 @@ impl<'a> ActionFunding<'a> {
     }
 
     pub(super) fn available(&self, resource: &str) -> f64 {
-        let hub = self.resumed_actor.as_ref().filter(|actor| Some(actor.id) == self.source)
-            .or_else(|| self.source.and_then(|id| self.entities.iter().find(|e| e.id == id && e.health > 0.0)));
-        hub.map_or(0.0, |hub| available_from_hub(self.entities, self.content, hub, resource, None))
+        if let Some(hub) = self.resumed_actor.as_ref().filter(|actor| Some(actor.id) == self.source) {
+            available_from_hub(self.entities, self.content, hub, resource, None)
+        } else {
+            available(self.entities, self.content, self.source, resource)
+        }
     }
 }
 
