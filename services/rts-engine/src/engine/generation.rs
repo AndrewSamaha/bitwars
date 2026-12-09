@@ -486,12 +486,9 @@ fn candidate(
                     continue;
                 }
                 let index = trial.iter().position(|e| e.id == planet.id)?;
-                let mut inhabited = neutral_entity(
-                    planet.id, id, pos(planet)[0], pos(planet)[1], content,
-                );
-                inhabited.owner_player_id = owner.to_string();
-                inhabited.resources.get_or_insert_with(Default::default);
-                trial[index] = inhabited;
+                // Join-time grants keep their existing stock policy; the shared
+                // replacement only handles identity, health, motion and inventory initialization.
+                super::state::convert_planet_in_place(&mut trial[index], id, owner, content);
             }
             if !trial
                 .iter()

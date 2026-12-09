@@ -1172,6 +1172,9 @@ fn validate_gameplay_content(
                 "entity {id}: colonize duration_seconds must be positive and finite");
             anyhow::ensure!(colonizes.range.is_finite() && colonizes.range > 0.0,
                 "entity {id}: colonize range must be positive and finite");
+            let product = crate::engine::colonize::produced_type(&colonizes.entity_type_id)
+                .with_context(|| format!("entity {id}: unsupported colonize target {}", colonizes.entity_type_id))?;
+            anyhow::ensure!(entities.contains_key(product), "entity {id}: colonize result {product} is missing");
         }
         if let Some(node) = &def.resource_node {
             anyhow::ensure!(resources.contains_key(&node.resource_type), "entity {id}: unknown resource node type");
@@ -1815,6 +1818,24 @@ mod tests {
     }
 
     #[test]
+    fn colonize_requires_a_supported_mapping_and_existing_produced_type() {
+        let pack = ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap();
+        let mut definitions = pack.entity_types.clone();
+        definitions.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().entity_type_id = "planet_ice".into();
+        let error = validate_gameplay_content(&definitions, &pack.resource_types, &pack.technologies).unwrap_err().to_string();
+        assert!(error.contains("unsupported colonize target"), "{error}");
+        let mut definitions = pack.entity_types.clone();
+        definitions.remove("planet_blue_inhabitated");
+        for definition in definitions.values_mut() {
+            definition.builds.clear();
+            definition.upgrades.clear();
+        }
+        let error = validate_gameplay_content(&definitions, &pack.resource_types, &pack.technologies).unwrap_err().to_string();
+        assert!(error.contains("colonize result planet_blue_inhabitated is missing"), "{error}");
+    }
+
+    #[test]
     fn colonize_option_is_required_fields_only_and_fails_content_load() {
         let missing_duration = serde_yaml::from_str::<EntityTypeDef>(
             "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  range: 100\n",
@@ -1831,7 +1852,7 @@ mod tests {
 
         // The pack loader runs the same validation as startup on minimal types.
         let actor: EntityTypeDef = serde_yaml::from_str(
-            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: target\n  duration_seconds: 5\n  range: 100\n",
+            "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: planet_blue\n  duration_seconds: 5\n  range: 100\n",
         )
         .unwrap();
         let target: EntityTypeDef = serde_yaml::from_str(
@@ -1839,7 +1860,7 @@ mod tests {
         )
         .unwrap();
         let definitions = |actor: &EntityTypeDef| serde_json::json!({
-            "entity_types": { "actor": actor, "target": &target },
+            "entity_types": { "actor": actor, "planet_blue": &target, "planet_blue_inhabitated": &target },
         });
         assert!(ContentPack::from_definitions(definitions(&actor)).is_ok());
         let mut invalid = actor.clone();

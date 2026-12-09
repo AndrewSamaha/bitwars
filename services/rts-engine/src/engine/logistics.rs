@@ -1,5 +1,5 @@
 //! Physical depot stock, stable local associations, and atomic single-source payments.
-use super::{pb, resource_amount, set_resource_amount, EntityTypeDef};
+use super::{pb, resource_amount, set_resource_amount, state::channel_inactive, EntityTypeDef};
 use crate::content::ContentPack;
 use std::collections::HashMap;
 
@@ -10,6 +10,7 @@ pub(super) fn jettison_cargo(
     let actor = entities.iter_mut().find(|e| e.id == actor_id && e.health > 0.0)
         .ok_or(pb::LifecycleReason::InvalidTarget)?;
     if actor.owner_player_id != player { return Err(pb::LifecycleReason::NotOwned); }
+    if channel_inactive(actor) { return Err(pb::LifecycleReason::EntityBusy); }
     let def = content.get(&actor.entity_type_id).ok_or(pb::LifecycleReason::InvalidTarget)?;
     if def.depot || def.speed <= 0.0 || !def.max_capacity.values().any(|capacity| *capacity > 0.0) {
         return Err(pb::LifecycleReason::InvalidTarget);
@@ -31,6 +32,7 @@ type StorageCandidates = HashMap<String, HashMap<String, Vec<usize>>>;
 fn storage_candidates(entities: &[pb::Entity], content: &ContentPack) -> StorageCandidates {
     let mut candidates = StorageCandidates::new();
     for (index, entity) in entities.iter().enumerate() {
+        if channel_inactive(entity) { continue; }
         let Some(def) = content.get(&entity.entity_type_id).filter(|def| def.depot) else {
             continue;
         };
@@ -48,7 +50,7 @@ fn linked_container(
 ) -> bool {
     if !content.get(&container.entity_type_id)
         .is_some_and(|def| def.depot && def.shareable_with_hub.iter().any(|id| id.as_str() == resource))
-        || container.health <= 0.0 || container.owner_player_id != hub.owner_player_id
+        || channel_inactive(container) || container.health <= 0.0 || container.owner_player_id != hub.owner_player_id
     {
         return false;
     }
@@ -71,6 +73,7 @@ fn available_indexed(
     let Some(hub) = source.and_then(|id| entities.iter().find(|e| e.id == id && e.health > 0.0)) else {
         return 0.0;
     };
+    if hub.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return 0.0; }
     let own = resource_amount(hub, resource);
     if !is_hub(hub, content) { return own; }
     let shared = if let Some(candidates) = candidates {
@@ -93,7 +96,7 @@ pub(super) fn eligible_depot(
     depot: &pb::Entity,
     content: &ContentPack,
 ) -> bool {
-    if depot.health <= 0.0 || actor.owner_player_id != depot.owner_player_id {
+    if channel_inactive(depot) || depot.health <= 0.0 || actor.owner_player_id != depot.owner_player_id {
         return false;
     }
     let Some(def) = content.get(&depot.entity_type_id).filter(|d| d.depot) else {
@@ -110,6 +113,7 @@ pub(super) fn depot_id(
     content: &ContentPack,
     actor: &pb::Entity,
 ) -> Option<u64> {
+    if actor.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return None; }
     if content.get(&actor.entity_type_id).is_some_and(|d| d.depot) && actor.health > 0.0 {
         return Some(actor.id);
     }
@@ -190,6 +194,12 @@ pub(super) fn funding_source(
     let actor = entities
         .iter()
         .find(|e| e.id == actor_id && e.owner_player_id == player_id && e.health > 0.0)?;
+    // Upgrade construction retains its existing right to fund itself; inactive
+    // depots cannot fund neighbors. Colonization never pays from its cargo.
+    if actor.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return None; }
+    if channel_inactive(actor) && content.get(&actor.entity_type_id).is_some_and(|d| d.depot) {
+        return Some(actor.id);
+    }
     depot_id(entities, content, actor).or_else(|| {
         // Only physical cargo carriers can fund remote actions from their cargo.
         content
@@ -252,6 +262,9 @@ fn pay_indexed(
     let Some(index) = source.and_then(|id| entities.iter().position(|e| e.id == id && e.health > 0.0)) else {
         return costs.values().all(|n| *n == 0.0);
     };
+    if entities[index].supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") {
+        return costs.values().all(|n| *n == 0.0);
+    }
     let hub = &entities[index];
     let linked = if is_hub(hub, content) && costs.iter().any(|(r, n)|
         *n as f64 > resource_amount(hub, r))
@@ -301,6 +314,7 @@ pub(super) fn collection_depot_id(
     entities: &[pb::Entity], content: &ContentPack, actor: &pb::Entity,
 ) -> Option<u64> {
     let assigned = actor.supply.as_ref().map_or(0, |s| s.delivery_depot_id);
+    if channel_inactive(actor) { return None; }
     if assigned == 0 { return depot_id(entities, content, actor); }
     entities.iter().find(|d| d.id == assigned && eligible_depot(actor, d, content)).map(|d| d.id)
 }
@@ -317,7 +331,7 @@ impl CollectionDepots {
     pub(super) fn new(entities: &[pb::Entity], content: &ContentPack) -> Self {
         let mut by_owner: HashMap<String, Vec<usize>> = HashMap::new();
         for (index, entity) in entities.iter().enumerate() {
-            if content.get(&entity.entity_type_id).is_some_and(|def| def.depot) {
+            if !channel_inactive(entity) && content.get(&entity.entity_type_id).is_some_and(|def| def.depot) {
                 by_owner.entry(entity.owner_player_id.clone()).or_default().push(index);
             }
         }
@@ -329,6 +343,7 @@ impl CollectionDepots {
         resource: &str, batch: f64, active: Option<u64>, by_id: &HashMap<u64, usize>,
         retry: Option<(&mut u64, u64, u64)>,
     ) -> Option<u64> {
+        if channel_inactive(actor) { return None; }
         if !matches!(actor.entity_type_id.as_str(), "collector_solar" | "collector_solar_v2") {
             return collection_depot_id(entities, content, actor);
         }
@@ -419,6 +434,7 @@ pub(super) fn assign_delivery_depot(
     if target_id != 0 {
         let target = entities.iter().find(|e| e.id == target_id && e.health > 0.0 && e.owner_player_id == player)
             .ok_or(pb::LifecycleReason::InvalidTarget)?;
+        if channel_inactive(target) { return Err(pb::LifecycleReason::InvalidTarget); }
         let target_def = content.get(&target.entity_type_id).filter(|d| d.depot)
             .ok_or(pb::LifecycleReason::InvalidTarget)?;
         if !collector.collects.iter().any(|r| target_def.max_capacity.get(r).is_some_and(|v| *v > 0.0))
@@ -513,7 +529,7 @@ pub(super) fn charge_construction(
         let missing = missing_resources(entities, content, source, costs);
         let status = entities[index].supply.get_or_insert_with(Default::default);
         status.missing_resources = missing;
-        status.waiting_for = "construction".into();
+        if status.waiting_for != "upgrade" { status.waiting_for = "construction".into(); }
         return None;
     }
     let status = entities[index].supply.get_or_insert_with(Default::default);
@@ -556,12 +572,9 @@ pub(super) fn operate(
         let Some(def) = content.get(&entity.entity_type_id) else {
             continue;
         };
+        if upgrading.contains(&id) || channel_inactive(entity) { continue; }
         let owner = entity.owner_player_id.clone();
-        let costs = if upgrading.contains(&id) {
-            HashMap::new()
-        } else {
-            operating_costs(def, dt)
-        };
+        let costs = operating_costs(def, dt);
         let depot = operating_depot_id(entities, content, entity, &costs, Some(&candidates));
         // Preserve expedition reserves while a depot can cover the full bill.
         // Otherwise pay atomically from onboard supplies, including outside coverage.

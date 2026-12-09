@@ -90,7 +90,10 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
                     .with_context(|| format!("entity {entity_id} active colonize target removed"))?;
                 anyhow::ensure!(option.entity_type_id == target.entity_type_id,
                     "entity {entity_id} active colonize target type changed");
-                Some(option.entity_type_id.as_str())
+                let product = super::colonize::produced_type(&option.entity_type_id)
+                    .context("active colonize target is unsupported")?;
+                candidate.get(product).context("active colonize result removed")?;
+                None // Colonization has no technology prerequisite.
             }
             _ => None,
         };

@@ -128,6 +128,11 @@ pub struct EntityDelta {
     pub resource_deposit: ::core::option::Option<ResourceDeposit>,
     #[prost(message, optional, tag = "11")]
     pub supply: ::core::option::Option<DepotSupply>,
+    /// Explicit clears distinguish removal from an unchanged sparse optional field.
+    #[prost(bool, tag = "12")]
+    pub clear_resource_deposit: bool,
+    #[prost(bool, tag = "13")]
+    pub clear_supply: bool,
 }
 /// Authoritative collector telemetry for one entity. This travels with the
 /// normal snapshot/delta stream instead of a separately polled UI side channel.
@@ -413,6 +418,10 @@ pub struct Delta {
     /// Server-side witnesses of kinetic kills and projectile terminations.
     #[prost(message, repeated, tag = "13")]
     pub kinetic_removals: ::prost::alloc::vec::Vec<KineticRemoval>,
+    /// Subset of removed_entity_ids consumed without death, explosion, or salvage.
+    /// Player projections must filter this list to their authorized removals.
+    #[prost(uint64, repeated, tag = "14")]
+    pub non_destructive_removed_entity_ids: ::prost::alloc::vec::Vec<u64>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct KineticRemoval {

@@ -45,6 +45,37 @@ pub(crate) fn initial_resource_inventory(definition: &EntityTypeDef) -> Option<c
     Some(crate::pb::ResourceInventory { resources })
 }
 
+/// Derived from the active Upgrade/Colonize slot on transitions and restore.
+/// Reuse operating status for passive systems, never an independent cargo pool.
+pub(super) fn channel_inactive(entity: &Entity) -> bool {
+    entity.supply.as_ref().is_some_and(|s| matches!(s.waiting_for.as_str(), "upgrade" | "colonize"))
+}
+
+pub(super) fn set_channel(entity: &mut Entity, kind: Option<&str>) {
+    if let Some(kind) = kind {
+        let supply = entity.supply.get_or_insert_with(Default::default);
+        supply.waiting_for = kind.into();
+        supply.operational = false;
+        if kind == "colonize" { supply.depot_id = 0; }
+        entity.vel = Some(Vec2 { x: 0.0, y: 0.0 });
+        entity.force = Some(Vec2 { x: 0.0, y: 0.0 });
+    } else if channel_inactive(entity) {
+        let supply = entity.supply.as_mut().unwrap();
+        supply.waiting_for.clear();
+        supply.operational = true;
+    }
+}
+
+/// Shared by join-time conversion and colonization, independent of spawn config.
+pub(super) fn convert_planet_in_place(entity: &mut Entity, target: &str, owner: &str, content: &ContentPack) {
+    let position = entity.pos;
+    let mut converted = neutral_entity(entity.id, target, 0.0, 0.0, content);
+    converted.pos = position;
+    converted.owner_player_id = owner.into();
+    converted.resources.get_or_insert_with(Default::default);
+    *entity = converted;
+}
+
 pub fn resource_capacity(content: &ContentPack, entity_type_id: &str, resource_type: &str) -> f64 {
     content
         .get(entity_type_id)
@@ -110,7 +141,7 @@ pub fn regenerate_resource_deposits(entities: &mut [Entity], content: &ContentPa
 pub fn regenerate_inventory(entities: &mut [Entity], content: &ContentPack, dt: f64) {
     if !dt.is_finite() || dt <= 0.0 { return; }
     for entity in entities {
-        if !entity.health.is_finite() || entity.health <= 0.0 { continue; }
+        if !entity.health.is_finite() || entity.health <= 0.0 || channel_inactive(entity) { continue; }
         let Some(definition) = content.get(&entity.entity_type_id) else { continue; };
         if definition.inventory_regeneration.is_empty() { continue; }
         let Some(inventory) = entity.resources.as_mut() else { continue; };
