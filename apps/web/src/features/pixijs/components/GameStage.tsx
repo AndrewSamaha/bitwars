@@ -9,6 +9,7 @@ import { buildProgressMetrics } from "@/features/build-state/buildProgressMetric
 import { TooltipOverlay } from "@/features/hud/components/TooltipOverlay";
 import { CoordsOverlay } from "@/features/hud/components/CoordsOverlay";
 import { FpsOverlay } from "@/features/hud/components/FpsOverlay";
+import { colonizeBlocker } from "@/features/hud/colonizeTargets";
 import { useHUD } from "@/features/hud/components/HUDContext";
 import { gestureId, isPanCode, lookupStageKey, panCodes } from "@/features/input-actions";
 import { useSession } from "@/features/users/components/identity/SessionContext";
@@ -21,7 +22,7 @@ import { reconcileEntityRenderEffects, reconcileWorldParticleFlowEffects } from 
 import { drawEnemyHalo, shouldDrawEnemyHalo } from "@/features/pixijs/effects/particle_flow";
 import { createDespawnExplosionSystem } from "@/features/pixijs/effects/despawnExplosion";
 import { contentManager } from "@/features/content/contentManager";
-import { BUILD_COMPLETED_EVENT, CENTER_CAMERA_ON_ENTITY_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, dispatchCommandFeedback } from "@/features/gamestate/events";
+import { COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, CENTER_CAMERA_ON_ENTITY_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, dispatchCommandFeedback } from "@/features/gamestate/events";
 import {
   createGameEntityVisual,
   createGameWorldContainer,
@@ -35,7 +36,7 @@ import { PLAYER_PALETTES, paletteForOwner } from "@/lib/playerPalettes";
 import { gameEntityScale } from "@/features/pixijs/renderer/entityScale";
 import { drawRadiationRanges } from "@/features/pixijs/renderer/radiationRanges";
 import { minimapMemory } from "@/features/gamestate/minimapMemory";
-import { getOwnedSensorSources } from "@/features/pixijs/renderer/visibilityFog";
+import { getOwnedSensorSources, isInactiveChannel } from "@/features/pixijs/renderer/visibilityFog";
 import { spreadMoveTargets } from "@/features/pixijs/utils/moveTargets";
 import { selectEntitiesOfTypeInView } from "@/features/pixijs/utils/typeSelection";
 import { minimapOffsetToWorld, worldToMinimapOffset } from "@/features/pixijs/utils/minimap";
@@ -172,6 +173,13 @@ export default function GameStage() {
               type: "Build",
               entity_id: params.entityId,
               blueprint_id: params.blueprintId,
+              client_cmd_id: params.clientCmdId,
+              client_seq: params.clientSeq,
+              policy: params.policy,
+            } : params.kind === "Colonize" ? {
+              type: "Colonize",
+              entity_id: params.entityId,
+              planet_entity_id: params.planetEntityId,
               client_cmd_id: params.clientCmdId,
               client_seq: params.clientSeq,
               policy: params.policy,
@@ -321,6 +329,7 @@ export default function GameStage() {
           });
         };
         window.addEventListener(ENTITY_DETECTED_EVENT, onEntityDetected);
+        window.addEventListener(COLONIZE_COMPLETED_EVENT, onEntityDetected);
         window.addEventListener(BUILD_COMPLETED_EVENT, onEntityDetected);
         const renderSonarPings = (nowMs: number) => {
           for (let index = sonarPings.length - 1; index >= 0; index -= 1) {
@@ -391,7 +400,7 @@ export default function GameStage() {
         const renderRadiationRanges = () => {
           radiationRangeGraphics.clear();
           for (const entity of game.world.with("pos", "entity_type_id").without("remembered")) {
-            if (String((entity as any).active_intent_kind).toLowerCase() === "upgrade") continue;
+            if (isInactiveChannel(entity.active_intent_kind)) continue;
             const sources = contentManager.getEntityType(entity.entity_type_id ?? "")?.radiation_sources;
             drawRadiationRanges(radiationRangeGraphics, sources, entity.pos.x, entity.pos.y);
           }
@@ -650,8 +659,7 @@ export default function GameStage() {
 
         const sensorSources = () => {
           return getOwnedSensorSources(
-            Array.from(game.world.with("pos", "entity_type_id").without("remembered"))
-              .filter((entity) => String((entity as any).active_intent_kind).toLowerCase() !== "upgrade"),
+            game.world.with("pos", "entity_type_id").without("remembered"),
             myPlayerIdRef.current,
             (typeId) => contentManager.getEntityType(typeId)?.sensor?.range,
           );
@@ -830,7 +838,7 @@ export default function GameStage() {
           if (nowMs - lastBuildProgressScanAt < BUILD_PROGRESS_SCAN_MS) return;
           lastBuildProgressScanAt = nowMs;
           const entityIds = Array.from(game.world.with("id"))
-            .filter((entity) => ["build", "upgrade", "research"].includes(String((entity as any).active_intent_kind).toLowerCase()))
+            .filter((entity) => ["build", "upgrade", "colonize", "research"].includes(String((entity as any).active_intent_kind).toLowerCase()))
             .map((entity) => String((entity as any).id));
           buildProgressStore.setIds(buildProgressSource, entityIds);
         };
@@ -1027,7 +1035,7 @@ export default function GameStage() {
                 .on("mouseover", () => {
                   const live = findLiveEntityById(id);
                   if (!live) return;
-                  if (!live.remembered && contentManager.getEntityType(live.entity_type_id ?? "")?.suppress_hover) return;
+                  if (latestSelectorsRef.current.selectedAction !== "Colonize" && !live.remembered && contentManager.getEntityType(live.entity_type_id ?? "")?.suppress_hover) return;
                   (live as any).hover = true;
                   (live as any).pixiContainer = entityContainer;
                   setHovered(live);
@@ -1044,7 +1052,8 @@ export default function GameStage() {
                     return;
                   }
                   const originalEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
-                  entityPress = { id, shift: !!originalEvent?.shiftKey };
+                  entityPress = { id, shift: !!originalEvent?.shiftKey,
+                    colonizeActorId: sel.selectedAction === "Colonize" ? sel.firstSelectedId ?? undefined : undefined };
                 });
               renderById.set(id, visual);
             }
@@ -1074,7 +1083,7 @@ export default function GameStage() {
 
             const typeId = ((e as any).entity_type_id as string | undefined) ?? "";
             const remembered = e.remembered !== undefined;
-            const suppressHover = !remembered && contentManager.getEntityType(typeId)?.suppress_hover === true;
+            const suppressHover = latestSelectorsRef.current.selectedAction !== "Colonize" && !remembered && contentManager.getEntityType(typeId)?.suppress_hover === true;
             if (suppressHover && (e as any).hover) {
               (e as any).hover = false;
               setHovered(null);
@@ -1187,7 +1196,7 @@ export default function GameStage() {
             const shouldShowHealthArc = !remembered && hasHealth && ((e as any).hover || isSelected || (isOwned && health < maxHealth));
             const buildState = buildProgressStore.getSnapshot()[id];
             const buildProgress = buildState?.progress;
-            const isBuilding = ["build", "upgrade", "research"].includes(String((e as any).active_intent_kind).toLowerCase());
+            const isBuilding = ["build", "upgrade", "colonize", "research"].includes(String((e as any).active_intent_kind).toLowerCase());
             reconcileEntityRenderEffects(container, e as Entity, performance.now());
             if (((e as any).hover || isSelected) && !suppressHover) {
               if (primary) (primary as any).tint = isOwned || isSystemOwner ? SELECTED_COLOR : NON_OWNED_TINT;
@@ -1329,7 +1338,7 @@ export default function GameStage() {
 
         type SelectionDrag = { startX: number; startY: number; shift: boolean; moveMode: boolean; ctrl: boolean };
         type CameraDrag = { startX: number; startY: number; cameraX: number; cameraY: number; moved: boolean };
-        type EntityPress = { id: string; shift: boolean };
+        type EntityPress = { id: string; shift: boolean; colonizeActorId?: string };
         type MinimapDrag = { worldX: number; worldY: number; moved: boolean };
         let selectionDrag: SelectionDrag | null = null;
         let cameraDrag: CameraDrag | null = null;
@@ -1503,6 +1512,21 @@ export default function GameStage() {
           setSelectedAction(null);
         };
 
+        const dispatchColonize = (targetId: string) => {
+          const sel = latestSelectorsRef.current;
+          if (sel.selectedEntities.length !== 1) return;
+          const actor = findLiveEntityById(sel.firstSelectedId ?? "");
+          const target = findLiveEntityById(targetId);
+          const blocker = colonizeBlocker(actor, target,
+            contentManager.getEntityType(actor?.entity_type_id ?? ""), myPlayerIdRef.current);
+          if (blocker !== null) {
+            dispatchCommandFeedback({ kind: "colonize-blocked", reason: blocker });
+            return;
+          }
+          intentQueue.handleColonizeCommand(Number(actor!.id), Number(target!.id));
+          setSelectedAction(null);
+        };
+
         const dispatchRepair = (targetId: string) => {
           const sel = latestSelectorsRef.current;
           const target = findLiveEntityById(targetId);
@@ -1555,11 +1579,15 @@ export default function GameStage() {
           "target.escortLeader": dispatchEscort,
           "target.transferDepot": dispatchDeliver,
           "target.repairEntity": dispatchRepair,
+          "target.colonizePlanet": dispatchColonize,
         };
 
         const releasePressedEntity = (press: EntityPress, shift: boolean, ctrl: boolean) => {
           const { selectedAction } = latestSelectorsRef.current;
-          if (selectedAction === "Assign") worldActions[gestureId("world", "assignTap")](press.id);
+          if (selectedAction === "Colonize") {
+            if (press.colonizeActorId === latestSelectorsRef.current.firstSelectedId) worldActions[gestureId("world", "colonizeTap")](press.id);
+          } else if (press.colonizeActorId) return;
+          else if (selectedAction === "Assign") worldActions[gestureId("world", "assignTap")](press.id);
           else if (selectedAction === "Escort") worldActions[gestureId("world", "escortTap")](press.id);
           else if (selectedAction && typeof selectedAction === "object") {
             worldActions[gestureId("world", "transferTap")](press.id, shift, ctrl);
@@ -1596,6 +1624,7 @@ export default function GameStage() {
                 MINIMAP_RADIUS_PX,
                 MINIMAP_DISTANCE_SCALE,
               );
+              if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
               minimapDrag = { worldX: center.x + offset.x, worldY: center.y + offset.y, moved: false };
               return;
             }
@@ -1657,7 +1686,10 @@ export default function GameStage() {
           const pan = cameraDrag;
           if (pan) {
             cameraDrag = null;
-            if (pan.moved) return;
+            if (pan.moved) {
+              if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
+              return;
+            }
             const press = entityPress;
             entityPress = null;
             if (press) {
@@ -1667,7 +1699,7 @@ export default function GameStage() {
             const { selectedAction } = latestSelectorsRef.current;
             if (selectedAction === "Move" || selectedAction === "Convoy" || selectedAction === "Sentry") {
               worldActions[gestureId("world", "destinationTap")]({ x: ev.global.x, y: ev.global.y }, false, false);
-            } else if (selectedAction === "Repair" || (selectedAction && typeof selectedAction === "object")) {
+            } else if (selectedAction === "Repair" || selectedAction === "Colonize" || (selectedAction && typeof selectedAction === "object")) {
               worldActions[gestureId("world", "cancelTap")]();
             } else if (selectedAction !== "Escort" && selectedAction !== "Assign") {
               worldActions[gestureId("world", "clearTap")]();
@@ -1691,7 +1723,7 @@ export default function GameStage() {
               return;
             }
             const { selectedAction } = latestSelectorsRef.current;
-            if (selectedAction && typeof selectedAction === "object") {
+            if (selectedAction === "Colonize" || (selectedAction && typeof selectedAction === "object")) {
               worldActions[gestureId("world", "cancelTap")]();
               return;
             }
@@ -1817,6 +1849,7 @@ export default function GameStage() {
           window.removeEventListener(CENTER_CAMERA_ON_ENTITY_EVENT, onCenterCameraOnEntity);
           window.removeEventListener("bitwars:laser-shot", onLaserShot);
           window.removeEventListener(ENTITY_DETECTED_EVENT, onEntityDetected);
+          window.removeEventListener(COLONIZE_COMPLETED_EVENT, onEntityDetected);
           window.removeEventListener(BUILD_COMPLETED_EVENT, onEntityDetected);
           window.removeEventListener(ENTITY_EXPLODED_EVENT, onEntityExploded);
           unsubscribeMinimapSoundPings();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
+import { COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
 import { audio, SoundEffect } from "@/features/audio/audioManager";
 
 /** Connects semantic game presentation events to their audio responses. */
@@ -34,6 +34,7 @@ export default function AudioEventBridge() {
     window.addEventListener(ENTITY_EXPLODED_EVENT, onEntityExploded);
     window.addEventListener(ENTITY_UNDER_ATTACK_EVENT, onEntityUnderAttack);
     window.addEventListener(ENTITY_DETECTED_EVENT, onEntityDetected);
+    window.addEventListener(COLONIZE_COMPLETED_EVENT, onBuildCompleted);
     window.addEventListener(BUILD_COMPLETED_EVENT, onBuildCompleted);
     window.addEventListener("bitwars:laser-shot", onLaserShot);
     return () => {
@@ -41,6 +42,7 @@ export default function AudioEventBridge() {
       window.removeEventListener(ENTITY_EXPLODED_EVENT, onEntityExploded);
       window.removeEventListener(ENTITY_UNDER_ATTACK_EVENT, onEntityUnderAttack);
       window.removeEventListener(ENTITY_DETECTED_EVENT, onEntityDetected);
+      window.removeEventListener(COLONIZE_COMPLETED_EVENT, onBuildCompleted);
       window.removeEventListener(BUILD_COMPLETED_EVENT, onBuildCompleted);
       window.removeEventListener("bitwars:laser-shot", onLaserShot);
       for (const id of registered) audio.unregisterSfx(id);

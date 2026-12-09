@@ -20,6 +20,7 @@ const entityDefaults = {
   "entity.transport": "o",
   "entity.build": "b",
   "entity.upgrade": "u",
+  "entity.colonize": "y",
   "entity.research": "t",
   "entity.repair": "r",
   "entity.jettisonCargo": "j",
@@ -171,6 +172,7 @@ describe("recognized gestures", () => {
       ["escortTap", "target.escortLeader"],
       ["transferTap", "target.transferDepot"],
       ["repairTap", "target.repairEntity"],
+      ["colonizeTap", "target.colonizePlanet"],
     ] as const) {
       expect(gestureId("world", token)).toBe(id);
     }
@@ -229,4 +231,13 @@ it("freezes default records, alias tuples, and every kind of match at runtime", 
     if ("slot" in match) expect(Reflect.set(match, "slot", 99)).toBe(false);
     if ("code" in match) expect(Reflect.set(match, "code", "KeyK")).toBe(false);
   }
+});
+
+it("reserves a collision-free Colonize shortcut and names its own world gesture", () => {
+  expect(lookupHudKey("entity", "y")).toBe("entity.colonize");
+  expect(lookupHudKey("option", "y")).toBeUndefined();
+  expect(lookupHudKey("transfer", "y")).toBeUndefined();
+  expect(lookupStageKey("y", "KeyY")).toBeUndefined();
+  expect(new Set(Object.values(hudKeys.entity)).size).toBe(Object.keys(hudKeys.entity).length);
+  expect(gestureId("world", "colonizeTap")).toBe("target.colonizePlanet");
 });

@@ -3,6 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import * as PIXI from "pixi.js";
 import { CollectionAssignment } from "./CollectionAssignment";
+import { game } from "@/features/gamestate/world";
+import { planetColonizableHint } from "@/features/hud/colonizeTargets";
+import { useSession } from "@/features/users/components/identity/SessionContext";
 import { useHUD } from "./HUDContext";
 import { usePlayer } from "@/features/users/components/identity/PlayerContext";
 import { contentManager } from "@/features/content/contentManager";
@@ -11,6 +14,7 @@ import { GAMESTATE_UPDATED_EVENT, type GameStateUpdatedDetail } from "@/features
 export function TooltipOverlay() {
   const { selectors: { hoveredEntity, app } } = useHUD();
   const { player } = usePlayer();
+  const { effectivePlayerId } = useSession();
   useSyncExternalStore(contentManager.subscribe, contentManager.getContentVersion, () => "");
   const [pos, setPos] = useState<{x:number;y:number}|null>(null);
   const [playerNamesById, setPlayerNamesById] = useState<Record<string, string>>({});
@@ -79,13 +83,13 @@ export function TooltipOverlay() {
     if (!hoveredEntityId) return;
     const onGameStateUpdated = (event: Event) => {
       const changedIds = (event as CustomEvent<GameStateUpdatedDetail>).detail?.entityIds;
-      if (!changedIds || changedIds.includes(hoveredEntityId)) {
+      if (hoveredEntity?.entity_type_id === "planet_blue" || !changedIds || changedIds.includes(hoveredEntityId)) {
         forceRerender((n) => (n + 1) % 1_000_000);
       }
     };
     window.addEventListener(GAMESTATE_UPDATED_EVENT, onGameStateUpdated);
     return () => window.removeEventListener(GAMESTATE_UPDATED_EVENT, onGameStateUpdated);
-  }, [hoveredEntityId]);
+  }, [hoveredEntityId, hoveredEntity?.entity_type_id]);
 
   if (!hoveredEntity || !pos) {
     return null
@@ -111,6 +115,8 @@ export function TooltipOverlay() {
   const deposit = (hoveredEntity as any).resource_deposit as { amount: number; remaining: number } | null | undefined;
   const depositResource = contentManager.getEntityType(entityTypeId)?.resource_node?.resource_type;
   const remembered = hoveredEntity.remembered !== undefined;
+  const colonizable = entityTypeId === "planet_blue" && planetColonizableHint(hoveredEntity,
+    Array.from(game.world.with("id")), id => contentManager.getEntityType(id), effectivePlayerId);
 
   return (
     <div
@@ -126,6 +132,7 @@ export function TooltipOverlay() {
         fontSize: 12
       }}
     >
+      {colonizable && <div className="text-xs text-muted-foreground">Colonizable: select your habitat in range, then Colonize.</div>}
       {remembered && <div><b>Last known</b></div>}
       {ownerPlayerName && <div><b>owner:</b> {ownerPlayerName}</div>}
       <div><b>{entityTypeId || "—"}</b></div>

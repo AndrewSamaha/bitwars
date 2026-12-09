@@ -120,3 +120,10 @@ it("snapshots the latest batched shot IDs, labels and positions at event time", 
   expect(entry.message).toBe("2 laser shots; latest from laser frigate #5 to Entity #6.");
   expect(messageEntityLinks(entry).map(link => link.entityId)).toEqual(["5", "6"]);
 });
+
+it("logs server-confirmed colonization once with the surviving planet as its focus, independently of audio", () => {
+  emit("bitwars:colonize-completed", { id: 8, entity_type_id: "planet_blue_inhabitated" });
+  expect(fixture.pushMessageLog).toHaveBeenCalledTimes(1);
+  expect(fixture.pushMessageLog.mock.calls[0]![0]).toMatchObject({ kind: "colonize-completed", title: "Colonization completed", focusEntityId: "8" });
+  expect(messageEntityLinks(fixture.pushMessageLog.mock.calls[0]![0])).toEqual([expect.objectContaining({ entityId: "8" })]);
+});

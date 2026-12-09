@@ -1,6 +1,7 @@
+import { colonizeReasonText } from "./colonizeTargets";
 import { LifecycleReason } from "@bitwars/shared/gen/intent_pb";
 import type {
-  BuildRejectedDetail, CollectionDestinationChangedDetail, CollectionRejectedDetail,
+  ColonizeStatusDetail, BuildRejectedDetail, CollectionDestinationChangedDetail, CollectionRejectedDetail,
   CollectionRoutingBlockedDetail, MinimumDistanceViolationDetail,
 } from "@/features/gamestate/events";
 import type { MessageLogEntry } from "./messageLog";
@@ -9,10 +10,12 @@ export const WAYPOINT_MIGRATION_MESSAGE = "Saved waypoints were cleared during t
 
 /** Each case represents a distinct source event, not a display title or delivery channel. */
 export type MessageInput =
-  | { kind: "entity-under-attack" | "entity-detected" | "build-completed" | "entity-exploded"; entityId?: string; label: string; count?: number }
+  | { kind: "entity-under-attack" | "entity-detected" | "colonize-completed" | "build-completed" | "entity-exploded"; entityId?: string; label: string; count?: number }
   | { kind: "laser-fired"; origin: { x: number; y: number }; target: { x: number; y: number }; count?: number; attacker?: EntityMention; targetEntity?: EntityMention }
   | { kind: "waypoints-cleared"; message: string }
   | { kind: "collection-spacing-blocked"; detail: MinimumDistanceViolationDetail }
+  | { kind: "colonize-status"; detail: ColonizeStatusDetail }
+  | { kind: "colonize-blocked"; reason: number }
   | { kind: "build-rejected"; detail: BuildRejectedDetail }
   | { kind: "collection-rejected"; detail: CollectionRejectedDetail }
   | { kind: "collection-route-blocked"; detail: CollectionRoutingBlockedDetail }
@@ -28,7 +31,7 @@ export type MessageInput =
   | { kind: "escort-invalid-target" };
 
 export type MessageKind = MessageInput["kind"];
-export type CommandFeedback = Extract<MessageInput, { kind: "move-route-unavailable" | "move-route-blocked" | "escort-invalid-target" }>;
+export type CommandFeedback = Extract<MessageInput, { kind: "move-route-unavailable" | "move-route-blocked" | "escort-invalid-target" | "colonize-blocked" }>;
 
 type MessageContent = Omit<MessageLogEntry, "timestamp" | "kind">;
 
@@ -54,10 +57,11 @@ export function formatMessage(input: MessageInput): MessageContent {
   switch (input.kind) {
     case "entity-under-attack":
     case "entity-detected":
+    case "colonize-completed":
     case "build-completed":
     case "entity-exploded": {
-      const titles = { "entity-under-attack": "Under attack", "entity-detected": "Entity detected", "build-completed": "Build completed", "entity-exploded": "Entity destroyed" };
-      const verbs = { "entity-under-attack": "is under attack", "entity-detected": "entered sensor coverage", "build-completed": "completed construction", "entity-exploded": "was destroyed" };
+      const titles = { "colonize-completed": "Colonization completed", "entity-under-attack": "Under attack", "entity-detected": "Entity detected", "build-completed": "Build completed", "entity-exploded": "Entity destroyed" };
+      const verbs = { "colonize-completed": "was colonized", "entity-under-attack": "is under attack", "entity-detected": "entered sensor coverage", "build-completed": "completed construction", "entity-exploded": "was destroyed" };
       const mention = input.entityId ? entity(input.entityId, input.label) : input.label;
       const prefix = (input.count ?? 1) > 1 ? `${input.count} detections; latest: ` : "";
       return { title: titles[input.kind], ...linked`${prefix}${mention} ${verbs[input.kind]}.`, focusEntityId: input.entityId, focusLabel: input.label };
@@ -74,6 +78,15 @@ export function formatMessage(input: MessageInput): MessageContent {
       return { title: "Collection blocked",
         ...linked`${entity(collectorEntityId, `Collector ${collectorEntityId}`)} is ${Math.round(actualDistance)} units from ${entity(blockingEntityId, `collector ${blockingEntityId}`)}; ${Math.round(requiredDistance)} required. Click to focus it.`,
         focusEntityId: blockingEntityId };
+    }
+    case "colonize-blocked":
+      return { title: "Colonization blocked", message: colonizeReasonText(input.reason) };
+    case "colonize-status": {
+      const { actorEntityId, reason, lifecycleReason, state } = input.detail;
+      return { title: state === "cancelled" ? "Colonization cancelled" : "Colonization rejected",
+        ...linked`${entity(actorEntityId, `Habitat #${actorEntityId}`)}: ${reason === undefined && lifecycleReason === LifecycleReason.ENTITY_BUSY
+          ? "The habitat is busy." : colonizeReasonText(reason ?? 0)}`,
+        focusEntityId: actorEntityId };
     }
     case "build-rejected": {
       const { actorEntityId, blueprintId, missingTechnologyIds, resourceShortfalls, reason } = input.detail;

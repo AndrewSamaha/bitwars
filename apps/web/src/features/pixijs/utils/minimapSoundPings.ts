@@ -1,8 +1,8 @@
 import type { Entity } from "@/features/gamestate/world";
-import { BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
+import { COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
 
 type Position = { x: number; y: number };
-const ENTITY_SOUND_EVENTS = [ENTITY_DETECTED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT];
+const ENTITY_SOUND_EVENTS = [COLONIZE_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT];
 
 /** Use the same semantic events as AudioEventBridge; the laser origin is its firing source. */
 export function subscribeToMinimapSoundPings(notify: (position: Position, entityId?: number | string) => void): () => void {

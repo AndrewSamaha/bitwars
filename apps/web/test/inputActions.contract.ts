@@ -29,6 +29,11 @@ export function checkInputActionContract(token: "buildOption" | "selectOnly", co
     "build.chooseBlueprint": (_blueprintId: string, _append: boolean) => {},
     "selection.selectOnly": (_entityId: number) => {},
   };
+  const colonize: EntityActionId = "entity.colonize";
+  activateEntity(colonize);
+  const colonizeGesture: "target.colonizePlanet" = gestureId("world", "colonizeTap");
+  const worldActions = { "target.colonizePlanet": (_planetEntityId: string) => {} };
+  worldActions[colonizeGesture]("42");
   const build = gestureId("panel", "buildOption");
   panelActions[build]("blueprint", true);
   const id = gestureId("panel", token);
