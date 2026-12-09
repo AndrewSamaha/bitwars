@@ -315,6 +315,20 @@ pub(super) fn rejection_detail(
     }
 }
 
+pub(super) fn interruption_event(
+    emitted: &mut std::collections::HashSet<(Vec<u8>, pb::LifecycleState)>,
+    metadata: &super::intent::IntentMetadata,
+    detail: Option<&pb::ColonizeRejectionDetail>,
+    tick: u64,
+) -> Option<pb::LifecycleEvent> {
+    let mut event = lifecycle_event(
+        emitted, metadata, None, None, pb::LifecycleState::Canceled,
+        pb::LifecycleReason::Interrupted, tick,
+    )?;
+    event.colonize_rejection = detail.cloned();
+    Some(event)
+}
+
 /// Prepare the shipped lifecycle payload and dedupe before any publication I/O.
 pub(super) fn lifecycle_event(
     emitted: &mut std::collections::HashSet<(Vec<u8>, pb::LifecycleState)>,
@@ -1089,6 +1103,112 @@ mod tests {
             Some(4),
             &[("energy".into(), 1.0)].into()
         ));
+    }
+
+    fn assert_normal_habitat_operation(pack: &ContentPack, world: &mut state::GameState) {
+        let habitat = world.entities.iter().find(|e| e.id == 4).unwrap();
+        let worker = world.entities.iter().find(|e| e.id == 10).unwrap();
+        assert!(!state::channel_inactive(habitat));
+        assert!(habitat.supply.as_ref().unwrap().operational);
+        assert!(logistics::eligible_depot(worker, habitat, pack));
+        assert_eq!(logistics::funding_source(&world.entities, pack, 4, "alice"), Some(4));
+        assert_eq!(logistics::funding_source(&world.entities, pack, 10, "alice"), Some(4));
+        assert_eq!(logistics::collection_depot_id(&world.entities, pack, worker), Some(4));
+
+        let energy = state::resource_amount(habitat, "energy");
+        let spends = logistics::operate(&mut world.entities, pack, 1.0, &Default::default());
+        assert!(spends.iter().any(|(owner, resource, amount)|
+            owner == "alice" && resource == "energy" && *amount > 0.0));
+        assert!(state::resource_amount(&world.entities[0], "energy") < energy);
+        let food = state::resource_amount(&world.entities[0], "food");
+        state::regenerate_inventory(&mut world.entities, pack, 1.0);
+        assert!(state::resource_amount(&world.entities[0], "food") > food);
+
+        let index = collection_entity_index(&world.entities);
+        let depots = logistics::CollectionDepots::new(&world.entities, pack);
+        let energy = state::resource_amount(&world.entities[0], "energy");
+        assert_eq!(logistics::collect_to_depot_indexed(
+            &mut world.entities, pack, 4, 11, "energy", 1.0, None, &depots, &index,
+        ), (1.0, Some(4)));
+        assert_eq!(state::resource_amount(&world.entities[0], "energy"), energy + 1.0);
+
+        world.tick += 1;
+        discovery::observe(world, pack);
+        assert!(discovery::prior_visibility_witnesses(world, 9).contains("alice"));
+        let starts = world.entities.iter().map(|e| (e.id, e.pos.unwrap())).collect();
+        let sensors = discovery::ImpactSensors::new(world, pack, &starts, &Default::default());
+        assert!(sensors.witnesses(crate::combat::Impact {
+            fraction: 1.0, position: (1000.0, 0.0),
+        }, 0.0).contains("alice"));
+    }
+
+    #[test]
+    fn colonize_to_convoy_restores_operation_before_io_and_after_arrival() {
+        let (pack, mut world, mut intents) = fixture();
+        let mut worker = state::neutral_entity(10, "worker", 0.0, 200.0, &pack);
+        worker.owner_player_id = "alice".into();
+        world.entities.push(worker);
+        world.entities.push(state::neutral_entity(11, "star_yellow", 2000.0, 0.0, &pack));
+        activate(&mut world, &mut intents, 4);
+        let habitat_before = world.entities[0].clone();
+        let planet_before = world.entities[1].clone();
+        let layout = super::super::formation::formation_layout(&world.entities, &[4, 10], |e|
+            pack.get(&e.entity_type_id).unwrap().hull_radius).unwrap();
+        let destination = pb::Vec2 { x: 100.0, y: 100.0 };
+        let mut canceled = Vec::new();
+        for slot in &layout.slots {
+            let mut member = metadata(slot.entity_id, pb::IntentPolicy::ReplaceActive);
+            member.intent_id = vec![40; 16];
+            member.client_cmd_id = vec![41; 16];
+            let offset = slot.offset.unwrap();
+            let entity_type = world.entities.iter().find(|e| e.id == slot.entity_id)
+                .unwrap().entity_type_id.clone();
+            // This is the production transition used by Convoy, Sentry and Escort.
+            let outcome = intents.activate_in_world(
+                &mut world.entities,
+                pb::Intent { kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
+                    entity_id: slot.entity_id,
+                    target: Some(pb::Vec2 { x: destination.x + offset.x, y: destination.y + offset.y }),
+                    ..Default::default()
+                })) }, member, &entity_type, true,
+            );
+            assert!(outcome.started.is_some());
+            canceled.extend(outcome.canceled);
+        }
+        intents.convoys.push(pb::ConvoyOrderState {
+            intent_id: vec![40; 16], client_cmd_id: vec![41; 16], player_id: "alice".into(),
+            anchor: Some(layout.anchor), destination: Some(destination), slots: layout.slots,
+            ..Default::default()
+        });
+        assert_eq!(canceled.len(), 1);
+        let (id, previous, detail) = &canceled[0];
+        assert_eq!(*id, 4);
+        assert_eq!(*detail, Some(rejection_detail(Some(9), Reason::Interrupted)));
+        let mut emitted = Default::default();
+        let event = interruption_event(&mut emitted, previous, detail.as_ref(), world.tick).unwrap();
+        assert_eq!(event.state, pb::LifecycleState::Canceled as i32);
+        assert_eq!(event.reason, pb::LifecycleReason::Interrupted as i32);
+        assert_eq!(event.entity_id, 4);
+        assert_eq!(event.intent_id, metadata(4, pb::IntentPolicy::ReplaceActive).intent_id);
+        assert_eq!(event.colonize_rejection, *detail);
+        assert!(interruption_event(&mut emitted, previous, detail.as_ref(), world.tick).is_none());
+        assert!(matches!(intents.active_intents()[&4].action.exec, Some(pb::action_state::Exec::Move(_))));
+        assert_eq!(world.entities[0].resources, habitat_before.resources);
+        assert_eq!(world.entities[1], planet_before);
+        assert_normal_habitat_operation(&pack, &mut world);
+
+        let mut finished = Vec::new();
+        for _ in 0..100 {
+            finished.extend(intents.tick_convoys(&mut world, 1.0));
+            if intents.convoys.is_empty() { break; }
+        }
+        assert!(intents.convoys.is_empty());
+        finished.sort_unstable_by_key(|(id, _)| *id);
+        assert_eq!(finished.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![4, 10]);
+        assert!(!intents.active_intents().contains_key(&4));
+        assert_normal_habitat_operation(&pack, &mut world);
+        assert_eq!(world.entities[1], planet_before);
+        assert_eq!(world.entities[0].health, habitat_before.health);
     }
 
     #[test]

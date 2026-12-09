@@ -7313,38 +7313,14 @@ impl Engine {
                 }
             }
         }
-        let previous_colonize = self.intents.active_intents().get(&entity_id).and_then(|active|
-            match active.action.exec.as_ref() {
-                Some(pb::action_state::Exec::Colonize(channel)) => Some(channel.planet_entity_id),
-                _ => None,
-            });
-        // M1: Try to activate immediately (no server-side queue).
-        let outcome = self
-            .intents
-            .try_activate(payload_intent, metadata.clone(), &entity_type_id);
+        // Commit the action and channel eligibility before any publication I/O.
+        let outcome = self.intents.activate_in_world(
+            &mut self.state.entities, payload_intent, metadata.clone(), &entity_type_id, false,
+        );
 
-        // The simulation transition must not depend on persistence/publication succeeding.
-        if outcome.started.is_some() {
-            if let Some(entity) = self.state.entities.iter_mut().find(|entity| entity.id == entity_id) {
-                state::set_channel(entity, matches!(intent_kind, "upgrade" | "colonize").then_some(intent_kind));
-            }
-        }
-
-        // M2: Clear tracking for any preempted intents, then emit CANCELED
-        for (entity_id, canceled_metadata) in outcome.canceled.iter() {
+        for (entity_id, canceled_metadata, detail) in &outcome.canceled {
             self.redis.clear_active_intent(*entity_id).await?;
-            if let Some(planet) = previous_colonize {
-                self.emit_colonize_rejection(canceled_metadata, Some(planet), pb::ColonizeRejectionReason::Interrupted,
-                    pb::LifecycleState::Canceled, pb::LifecycleReason::Interrupted, self.state.tick).await?;
-                continue;
-            }
-            self.emit_lifecycle_event(
-                canceled_metadata,
-                pb::LifecycleState::Canceled,
-                pb::LifecycleReason::Interrupted,
-                self.state.tick,
-            )
-            .await?;
+            self.emit_activation_interruption(canceled_metadata, detail.as_ref()).await?;
         }
 
         if outcome.rejected_busy {
@@ -7499,6 +7475,17 @@ impl Engine {
         };
 
         self.handle_envelope(envelope).await
+    }
+
+    async fn emit_activation_interruption(
+        &mut self,
+        metadata: &IntentMetadata,
+        detail: Option<&pb::ColonizeRejectionDetail>,
+    ) -> Result<()> {
+        let Some(event) = colonize::interruption_event(
+            &mut self.lifecycle_emitted, metadata, detail, self.state.tick,
+        ) else { return Ok(()); };
+        self.publish_lifecycle_event(event).await
     }
 
     /// Publish a typed colonization rejection/cancellation. The detail travels on

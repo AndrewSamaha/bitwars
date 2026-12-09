@@ -26,7 +26,7 @@ pub struct ActiveIntent {
 /// Result of claiming an active action slot. Move route edits use a separate path.
 pub struct ActivationOutcome {
     /// Intents that were canceled by this activation (REPLACE_ACTIVE preemption).
-    pub canceled: Vec<(u64, IntentMetadata)>,
+    pub canceled: Vec<(u64, IntentMetadata, Option<pb::ColonizeRejectionDetail>)>,
     /// The intent was started: (entity_id, metadata). None if rejected.
     pub started: Option<(u64, IntentMetadata)>,
     /// True if the intent was rejected because the entity already has an active intent
@@ -149,6 +149,34 @@ impl IntentManager {
         self.try_activate_with_role(intent, metadata, entity_type_id, true)
     }
 
+    /// Commit derived passive-system eligibility with the action slot, before
+    /// callers perform any persistence or lifecycle publication.
+    pub(super) fn activate_in_world(
+        &mut self,
+        entities: &mut [pb::Entity],
+        intent: pb::Intent,
+        metadata: IntentMetadata,
+        entity_type_id: &str,
+        group_member: bool,
+    ) -> ActivationOutcome {
+        let outcome = if group_member {
+            self.try_activate_group_member(intent, metadata, entity_type_id)
+        } else {
+            self.try_activate(intent, metadata, entity_type_id)
+        };
+        if let Some((id, _)) = &outcome.started {
+            let kind = self.current_action.get(id).and_then(|active| match active.action.exec.as_ref() {
+                Some(pb::action_state::Exec::Upgrade(_)) => Some("upgrade"),
+                Some(pb::action_state::Exec::Colonize(_)) => Some("colonize"),
+                _ => None,
+            });
+            if let Some(entity) = entities.iter_mut().find(|entity| entity.id == *id) {
+                super::state::set_channel(entity, kind);
+            }
+        }
+        outcome
+    }
+
     fn try_activate_with_role(
         &mut self,
         intent: pb::Intent,
@@ -200,7 +228,15 @@ impl IntentManager {
                 // Cancel current if present, then start new
                 if let Some(active) = self.current_action.remove(&entity_id) {
                     log_cancel(&active.metadata, entity_id, "replace_active");
-                    canceled.push((entity_id, active.metadata));
+                    let detail = match active.action.exec {
+                        Some(pb::action_state::Exec::Colonize(channel)) => Some(
+                            super::colonize::rejection_detail(
+                                Some(channel.planet_entity_id), pb::ColonizeRejectionReason::Interrupted,
+                            ),
+                        ),
+                        _ => None,
+                    };
+                    canceled.push((entity_id, active.metadata, detail));
                 }
             }
             pb::IntentPolicy::Append | pb::IntentPolicy::ClearThenAppend => {}
