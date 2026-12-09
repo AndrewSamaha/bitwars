@@ -23,6 +23,10 @@ message Delta {
   repeated EscortOrderRemoval escort_order_removals = 11;
   // Server-side witnesses of kinetic kills and projectile terminations.
   repeated KineticRemoval kinetic_removals = 13;
+  // Subset of removed_entity_ids removed without destruction (e.g. a habitat
+  // consumed by colonization). Applies to every viewer, not just the actor's
+  // owner; clients still remove these entities but must not emit death cues.
+  repeated uint64 non_destructive_removed_entity_ids = 14;
 }
 
 message KineticRemoval {

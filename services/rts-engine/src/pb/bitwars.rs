@@ -413,6 +413,11 @@ pub struct Delta {
     /// Server-side witnesses of kinetic kills and projectile terminations.
     #[prost(message, repeated, tag = "13")]
     pub kinetic_removals: ::prost::alloc::vec::Vec<KineticRemoval>,
+    /// Subset of removed_entity_ids removed without destruction (e.g. a habitat
+    /// consumed by colonization). Applies to every viewer, not just the actor's
+    /// owner; clients still remove these entities but must not emit death cues.
+    #[prost(uint64, repeated, tag = "14")]
+    pub non_destructive_removed_entity_ids: ::prost::alloc::vec::Vec<u64>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct KineticRemoval {

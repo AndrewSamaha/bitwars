@@ -165,6 +165,7 @@ pub fn compute_delta(
     Delta {
         player_knowledge_updates: Vec::new(),
         kinetic_removals: Vec::new(),
+        non_destructive_removed_entity_ids: Vec::new(),
         sentry_order_updates: Vec::new(),
         sentry_order_removals: Vec::new(),
         escort_order_updates: Vec::new(),
