@@ -2757,7 +2757,10 @@ fn restore_colonize(
         return None;
     }
     let planet = state.entities.iter().find(|entity| entity.id == planet_id)?;
-    if planet.health <= 0.0 || planet.owner_player_id != UNIVERSE_OWNER {
+    // "neutral" is the pre-migration spelling of the universe owner; the
+    // legacy owner migration runs after this filter.
+    let neutral = matches!(planet.owner_player_id.as_str(), UNIVERSE_OWNER | "neutral");
+    if planet.health <= 0.0 || !neutral {
         return None;
     }
     let colonizes = content.get(&actor.entity_type_id)?.colonizes.as_ref()?;
@@ -7713,6 +7716,11 @@ mod colonize_restore_tests {
         let mut dead_planet = world("planet_blue");
         dead_planet.entities[1].health = 0.0;
         assert!(restore_colonize(&tracking(), &dead_planet, &pack).is_none());
+
+        // Legacy saves spell the universe owner "neutral"; the channel still resumes.
+        let mut legacy = world("planet_blue");
+        legacy.entities[1].owner_player_id = "neutral".into();
+        assert_eq!(restore_colonize(&tracking(), &legacy, &pack), Some((9, 0.35)));
 
         // A target that is already inhabited cannot resume either.
         assert!(restore_colonize(&tracking(), &world("planet_blue_inhabitated"), &pack).is_none());
