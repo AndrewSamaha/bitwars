@@ -4122,9 +4122,6 @@ impl Engine {
             let old_elapsed = old_progress * duration;
             let new_elapsed = new_progress * duration;
             let mut tick_costs = HashMap::new();
-            let funding = logistics::ActionFunding::for_activation(
-                &self.state.entities, content, &self.intents, entity_id, &player_id, policy,
-            );
             for (resource, cost) in &technology.research_cost {
                 let rate = technology
                     .research_rates
