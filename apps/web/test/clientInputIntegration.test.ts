@@ -18,7 +18,7 @@ const orders = (h: Client) => Object.entries(h.queue)
   .filter(([name]) => name.startsWith("handle"))
   .flatMap(([, command]) => vi.mocked(command).mock.calls);
 
-async function tap(h: Client, point = start) {
+async function tap(h: Client, point: Parameters<Client["pointer"]>[1] = start) {
   await h.pointer("pointerdown", point);
   await h.pointer("pointerup", point);
 }
@@ -163,6 +163,84 @@ describe("combined HUD capture and Stage bubble", () => {
       [2, { x: 1265, y: 785 }, { shift: false, ctrl: false }],
     ]);
     expect(tapped.button).toEqual(tapped.key);
+  });
+
+  it.each(["shortcut", "button"] as const)("ends a Move chain on Shift release after arming by %s", async (entry) => {
+    const h = await mountClient([unit(1)], ["1"]);
+    if (entry === "shortcut") expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    else await clickAction(h, "move");
+    expect(highlighted(h)).toEqual(["move"]);
+    expect(orders(h)).toEqual([]);
+
+    const modifiers = { shift: true, ctrl: false };
+    const first = [1, destination, modifiers];
+    const second = [1, { x: 1408, y: 832 }, modifiers];
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([first]);
+    expect(highlighted(h)).toEqual(["move"]);
+    await tap(h, { x: 222, y: 146, shiftKey: true });
+    expect(orders(h)).toEqual([first, second]);
+    expect(highlighted(h)).toEqual(["move"]);
+
+    await h.key("keyup", "Shift", "ShiftLeft");
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+    expect(orders(h)).toEqual([first, second]);
+    expect.soft(h.hud.selectors.selectedAction).toBeNull();
+    expect.soft(highlighted(h)).toEqual([]);
+
+    await tap(h, { x: 224, y: 147 });
+    expect(orders(h)).toEqual([first, second]);
+    expect(h.hud.selectors.selectedEntities).toEqual([]);
+  });
+
+  it.each(["shortcut", "button"] as const)("drops a Shift click whose release happens after Shift is let go, armed by %s", async (entry) => {
+    const h = await mountClient([unit(1)], ["1"]);
+    if (entry === "shortcut") expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    else await clickAction(h, "move");
+    const modifiers = { shift: true, ctrl: false };
+    const first = [1, destination, modifiers];
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([first]);
+
+    // Press the next destination, let go of Shift, then release the mouse.
+    await h.pointer("pointerdown", { x: 222, y: 146, shiftKey: true });
+    await h.key("keyup", "Shift", "ShiftLeft");
+    await h.pointer("pointerup", { x: 222, y: 146 });
+    expect(orders(h)).toEqual([first]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+
+    // A press that begins after the release is an ordinary selection click.
+    await tap(h, { x: 224, y: 147 });
+    expect(orders(h)).toEqual([first]);
+    expect(h.hud.selectors.selectedEntities).toEqual([]);
+  });
+
+  it("sends nothing when Escape dismisses Move between press and release", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await h.pointer("pointerdown", { ...start, shiftKey: true });
+    await h.key("keydown", "Escape", "Escape", { shiftKey: true });
+    await act(async () => {});
+    await h.pointer("pointerup", { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+  });
+
+  it("does not send a destination when Move is armed after the press, Shift held or not", async () => {
+    for (const shiftKey of [true, false]) {
+      const h = await mountClient([unit(1)], ["1"]);
+      await h.pointer("pointerdown", { ...start, shiftKey });
+      expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+      await h.pointer("pointerup", { ...start, shiftKey });
+      expect(orders(h)).toEqual([]);
+      expect(h.hud.selectors.selectedAction).toBe("move");
+      expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+    }
   });
 
   it("switches Build to Upgrade before a slot and keeps unaffordable, Shift and disabled options", async () => {

@@ -27,7 +27,7 @@ Each channel can choose whether to deliver and how to throttle or batch. Shared 
 
 **Current gap:** [`GameStage`](../../apps/web/src/features/pixijs/components/GameStage.tsx) has separate **Cycle Owned Entities** and **Jump to Latest Minimap Ping** behaviors. The latter selects the ping's entity only if it is still live and owned. **Focus Latest Event Entity** is the intended action described here; its behavior is independent of any input binding.
 
-See [Announce changes, not persistent conditions](drafts/announce-changes.md) for when to notify, [Place spatial alerts on the minimap](drafts/spatial-alerts-on-minimap.md) for where to show a spatial cue, and [ADR 004](../adr/004-render-effects-from-authoritative-state.md) for the authority boundary.
+See [ADR 004](../adr/004-render-effects-from-authoritative-state.md) for the authority boundary.
 
 ## Review checks
 

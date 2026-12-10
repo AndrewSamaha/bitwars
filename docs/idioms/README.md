@@ -8,19 +8,9 @@ Use accepted idioms as defaults when designing or reviewing changes. Drafts are 
 - [DSGN-002 — Name the action before handling the input](input-actions-own-routing.md)
 - [DSGN-003 — One event, multiple cues](one-event-multiple-cues.md)
 
-## Drafts
+## Proposed
 
-- [Announce changes, not persistent conditions](drafts/announce-changes.md)
-- [Distinguish what the player assigned from what the unit is using](drafts/assigned-versus-effective.md)
-- [Explain the blocker and what happens next](drafts/explain-blockers.md)
-- [Treat fog-of-war sightings as last known, not live](drafts/last-known-sightings.md)
-- [Make pending orders look pending](drafts/pending-orders.md)
-- [Restore the player’s view when they return](drafts/restore-player-view.md)
-- [Select, act, target](drafts/select-act-target.md)
-- [Show what the selected entity is doing](drafts/show-active-order.md)
-- [Place spatial alerts on the minimap](drafts/spatial-alerts-on-minimap.md)
-- [Let text input own the keyboard](drafts/text-input-owns-keyboard.md)
-- [Reuse the waypoint gestures](drafts/waypoint-gestures.md)
+- [Chaining Move destinations](chaining-move.md)
 
 ## Scoring an audit
 
