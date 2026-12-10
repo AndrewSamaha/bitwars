@@ -1,5 +1,9 @@
 # Agent-managed workmux integration workflow (v5)
 
+> **Retired.** Kept for historical reference only. For current Bitwars
+> delegation, use the [Tesselate workflow](./tesselate-workflow.md). The
+> Workmux launcher, project config, and skill are no longer maintained here.
+
 Use one worktree as the integration environment and the only place running the server and Next.js app. Its checked-out feature branch is the integration branch. Task agents work in separate branches and worktrees; the integration agent reviews and combines their work locally before the integration branch is published as a PR to `main`.
 
 ## Branch ownership rule

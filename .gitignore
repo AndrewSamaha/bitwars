@@ -42,7 +42,7 @@ coverage/
 .DS_Store
 *.pem
 
-# Integration-agent handoff and dispatch prompts (local to each worktree).
+# Keep existing retired Workmux handoffs and prompts out of Git.
 /.workmux-local/
 
 # Locally generated image candidates; selected final sprites are committed separately.
