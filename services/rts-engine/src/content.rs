@@ -1775,7 +1775,7 @@ mod tests {
         assert_eq!(colonizes.entity_type_id, "planet_blue");
         assert_eq!(colonizes.becomes, "planet_blue_inhabitated");
         assert_eq!(colonizes.duration_seconds, 120.0);
-        assert_eq!(colonizes.range, 1200.0);
+        assert_eq!(colonizes.range, 50.0);
         assert!(
             pack.entity_types.values().filter(|def| def.colonizes.is_some()).count() == 1,
             "only the habitat declares colonization in this version"

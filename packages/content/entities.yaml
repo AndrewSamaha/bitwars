@@ -273,7 +273,7 @@ entity_types:
       becomes: planet_blue_inhabitated
       duration_seconds: 120
       entity_type_id: planet_blue
-      range: 1200
+      range: 50
     combat:
       acquisition_range: 500
       attacks:
@@ -311,7 +311,7 @@ entity_types:
       cost_per_minute:
         energy: 5
       range: 4000
-    speed: 80
+    speed: 800
     stop_radius: 0.5
     visual:
       scale: 2

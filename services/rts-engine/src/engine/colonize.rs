@@ -359,6 +359,10 @@ mod tests {
     use super::*;
     use prost::Message;
 
+    fn habitat_colonize_range(pack: &ContentPack) -> f32 {
+        pack.entity_types["habitat"].colonizes.as_ref().unwrap().range
+    }
+
     fn fixture() -> (ContentPack, state::GameState, IntentManager) {
         let content = ContentPack::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -370,7 +374,8 @@ mod tests {
         for (resource, amount) in [("food", 10.0), ("energy", 20.0), ("minerals", 30.0)] {
             state::set_resource_amount(&mut actor, resource, amount);
         }
-        let mut planet = state::neutral_entity(9, "planet_blue", 1000.0, 0.0, &content);
+        let planet_x = habitat_colonize_range(&content) / 2.0;
+        let mut planet = state::neutral_entity(9, "planet_blue", planet_x, 0.0, &content);
         planet.resource_deposit = Some(pb::ResourceDeposit {
             amount: 100.0,
             remaining: 50.0,
@@ -599,7 +604,7 @@ mod tests {
         activate(&mut world, &mut intents, 4);
         ready(&mut intents, 4);
         let deposit = world.entities[1].resource_deposit;
-        world.entities[1].pos.as_mut().unwrap().x = 1201.0;
+        world.entities[1].pos.as_mut().unwrap().x = habitat_colonize_range(&pack) + 1.0;
         let effects = complete_ready(&mut world.entities, &pack, &mut intents);
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].rejection, Some(Reason::OutOfRange));
@@ -643,11 +648,7 @@ mod tests {
     #[test]
     fn range_is_inclusive_and_euclidean() {
         let (pack, mut world, _) = fixture();
-        let range = pack.entity_types["habitat"]
-            .colonizes
-            .as_ref()
-            .unwrap()
-            .range;
+        let range = habitat_colonize_range(&pack);
         for (x, y, expected) in [
             (range, 0.0, Ok(())),
             (range + 0.01, 0.0, Err(Reason::OutOfRange)),
@@ -734,7 +735,7 @@ mod tests {
             let stock = world.entities[0].resources.clone();
             let deposit = world.entities[1].resource_deposit;
             match reason {
-                Reason::OutOfRange => world.entities[1].pos.as_mut().unwrap().x = 1201.0,
+                Reason::OutOfRange => world.entities[1].pos.as_mut().unwrap().x = habitat_colonize_range(&pack) + 1.0,
                 Reason::ActorNotOwned => world.entities[0].owner_player_id = "bob".into(),
                 Reason::TargetNotNeutral => world.entities[1].owner_player_id = "bob".into(),
                 Reason::TargetNoDeposit => {
@@ -1525,7 +1526,8 @@ mod tests {
             .as_mut()
             .unwrap()
             .range = 100.0;
-        let mut observer = state::neutral_entity(20, "scout", 1000.0, 0.0, &pack);
+        let planet_x = world.entities[1].pos.unwrap().x;
+        let mut observer = state::neutral_entity(20, "scout", planet_x, 0.0, &pack);
         observer.owner_player_id = "bob".into();
         world.entities.push(observer);
         discovery::observe(&mut world, &pack);
@@ -1563,7 +1565,7 @@ mod tests {
             .pos
             .as_mut()
             .unwrap()
-            .x = 1000.0;
+            .x = planet_x;
         world.tick += 1;
         discovery::observe(&mut world, &pack);
         let knowledge = world.discovered_entities.knowledge_for_snapshot();
