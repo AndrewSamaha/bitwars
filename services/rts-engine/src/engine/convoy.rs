@@ -185,7 +185,8 @@ impl Engine {
                 x: destination.x + offset.x,
                 y: destination.y + offset.y,
             };
-            let outcome = self.intents.try_activate_group_member(
+            let outcome = self.intents.activate_in_world(
+                &mut self.state.entities,
                 pb::Intent {
                     kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
                         entity_id: id,
@@ -195,6 +196,7 @@ impl Engine {
                 },
                 member_metadata.clone(),
                 &entity_type,
+                true,
             );
             self.intents.detach_convoy_member(id);
             self.intents.detach_sentry_member(id);
@@ -218,14 +220,8 @@ impl Engine {
         // Commit all in-memory membership before I/O, and expose the new member
         // tracking rows in one Redis transaction for reconnect readers.
         self.redis.persist_formation_members(&members, "convoy", None).await?;
-        for (_, old_metadata) in canceled {
-            self.emit_lifecycle_event(
-                &old_metadata,
-                pb::LifecycleState::Canceled,
-                pb::LifecycleReason::Interrupted,
-                self.state.tick,
-            )
-            .await?;
+        for (_, old_metadata, detail) in canceled {
+            self.emit_activation_interruption(&old_metadata, detail.as_ref()).await?;
         }
         for (_, member_metadata, _) in members {
             self.emit_lifecycle_event(
@@ -325,6 +321,7 @@ impl Engine {
                             x: target.x,
                             y: target.y,
                         }),
+                        None,
                         None,
                         None,
                     )

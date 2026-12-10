@@ -18,4 +18,7 @@ message EntityDelta {
   optional string damage_type = 9; // e.g. resource_starvation
   optional ResourceDeposit resource_deposit = 10;
   optional DepotSupply supply = 11;
+  // Explicit clears distinguish removal from an unchanged sparse optional field.
+  bool clear_resource_deposit = 12;
+  bool clear_supply = 13;
 }

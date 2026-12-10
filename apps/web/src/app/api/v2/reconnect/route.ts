@@ -92,6 +92,7 @@ export async function GET() {
         initial_to_depot: boolean;
       };
       resupply?: { depot_id: number; target_amounts: Record<string, number> };
+      colonize_planet_entity_id?: number;
       blueprint_id?: string;
       progress?: number;
     }> = [];
@@ -114,6 +115,8 @@ export async function GET() {
             ...(entry.collect_travel_plan ? { collect_travel_plan: entry.collect_travel_plan } : {}),
             ...(entry.resupply ? { resupply: entry.resupply } : {}),
             ...(entry.transfer_route ? { transfer_route: entry.transfer_route } : {}),
+            ...(Number.isSafeInteger(Number(entry.colonize_planet_entity_id)) && Number(entry.colonize_planet_entity_id) > 0
+              ? { colonize_planet_entity_id: Number(entry.colonize_planet_entity_id) } : {}),
             ...(typeof entry.blueprint_id === "string" ? { blueprint_id: entry.blueprint_id } : {}),
             ...(Number.isFinite(Number(entry.progress)) ? { progress: Number(entry.progress) } : {}),
             ...(mt && Number.isFinite(Number(mt?.x)) && Number.isFinite(Number(mt?.y))

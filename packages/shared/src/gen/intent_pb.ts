@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file intent.proto.
  */
 export const file_intent: GenFile = /*@__PURE__*/
-  fileDesc("CgxpbnRlbnQucHJvdG8SB2JpdHdhcnMiQgoMTW90aW9uVGFyZ2V0Eh0KBnRhcmdldBgBIAEoCzINLmJpdHdhcnMuVmVjMhITCgtzdG9wX3JhZGl1cxgCIAEoAiKWAQoUTW92ZVRvTG9jYXRpb25JbnRlbnQSEQoJZW50aXR5X2lkGAEgASgEEh0KBnRhcmdldBgCIAEoCzINLmJpdHdhcnMuVmVjMhIZCg1jbGllbnRfY21kX2lkGAMgASgJQgIYARIVCglwbGF5ZXJfaWQYBCABKAlCAhgBEhoKA3ZpYRgFIAMoCzINLmJpdHdhcnMuVmVjMiJmCgxBdHRhY2tJbnRlbnQSEQoJZW50aXR5X2lkGAEgASgEEhEKCXRhcmdldF9pZBgCIAEoBBIZCg1jbGllbnRfY21kX2lkGAMgASgJQgIYARIVCglwbGF5ZXJfaWQYBCABKAlCAhgBIokBCgtCdWlsZEludGVudBIRCgllbnRpdHlfaWQYASABKAQSFAoMYmx1ZXByaW50X2lkGAIgASgJEh8KCGxvY2F0aW9uGAMgASgLMg0uYml0d2Fycy5WZWMyEhkKDWNsaWVudF9jbWRfaWQYBCABKAlCAhgBEhUKCXBsYXllcl9pZBgFIAEoCUICGAEiQQoNVXBncmFkZUludGVudBIRCgllbnRpdHlfaWQYASABKAQSHQoVdGFyZ2V0X2VudGl0eV90eXBlX2lkGAIgASgJIjoKDlJlc2VhcmNoSW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIVCg10ZWNobm9sb2d5X2lkGAIgASgJIpcBChRDb2xsZWN0aW9uVHJhdmVsUGxhbhIYChBzb3VyY2VfZW50aXR5X2lkGAEgASgEEhcKD2RlcG90X2VudGl0eV9pZBgCIAEoBBIUCgx3YXlwb2ludF9pZHMYAyADKAQSHAoUaW5pdGlhbF93YXlwb2ludF9pZHMYBCADKAQSGAoQaW5pdGlhbF90b19kZXBvdBgFIAEoCCK+AQoNQ29sbGVjdEludGVudBIRCgllbnRpdHlfaWQYASABKAQSGQoNY2xpZW50X2NtZF9pZBgCIAEoCUICGAESFQoJcGxheWVyX2lkGAMgASgJQgIYARIYChByZXNvdXJjZV90eXBlX2lkGAQgASgJEhoKEm5lYXJlc3RfY29tcGF0aWJsZRgFIAEoCBIyCgt0cmF2ZWxfcGxhbhgGIAEoCzIdLmJpdHdhcnMuQ29sbGVjdGlvblRyYXZlbFBsYW4iZgoMUmVwYWlySW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQSGQoNY2xpZW50X2NtZF9pZBgDIAEoCUICGAESFQoJcGxheWVyX2lkGAQgASgJQgIYASJiCg1EZWxpdmVySW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQSGQoRcmVzb3VyY2VfdHlwZV9pZHMYAyADKAkSEAoIZG9ub3JfaWQYBCABKAQirwEKDlJlc3VwcGx5SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIQCghkZXBvdF9pZBgCIAEoBBJCCg50YXJnZXRfYW1vdW50cxgDIAMoCzIqLmJpdHdhcnMuUmVzdXBwbHlJbnRlbnQuVGFyZ2V0QW1vdW50c0VudHJ5GjQKElRhcmdldEFtb3VudHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAE6AjgBIjkKEUFzc2lnbkRlcG90SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQiJwoSU2VsZkRlc3RydWN0SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBCIoChNKZXR0aXNvbkNhcmdvSW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBCL0BgoOSW50ZW50RW52ZWxvcGUSFQoNY2xpZW50X2NtZF9pZBgBIAEoDBIRCglpbnRlbnRfaWQYAiABKAwSEQoJcGxheWVyX2lkGAMgASgJEhIKCmNsaWVudF9zZXEYBCABKAQSEwoLc2VydmVyX3RpY2sYBSABKAQSGAoQcHJvdG9jb2xfdmVyc2lvbhgGIAEoDRIlCgZwb2xpY3kYByABKA4yFS5iaXR3YXJzLkludGVudFBvbGljeRItCgRtb3ZlGAogASgLMh0uYml0d2Fycy5Nb3ZlVG9Mb2NhdGlvbkludGVudEgAEicKBmF0dGFjaxgLIAEoCzIVLmJpdHdhcnMuQXR0YWNrSW50ZW50SAASJQoFYnVpbGQYDCABKAsyFC5iaXR3YXJzLkJ1aWxkSW50ZW50SAASKQoHY29sbGVjdBgNIAEoCzIWLmJpdHdhcnMuQ29sbGVjdEludGVudEgAEicKBnJlcGFpchgOIAEoCzIVLmJpdHdhcnMuUmVwYWlySW50ZW50SAASKQoHdXBncmFkZRgQIAEoCzIWLmJpdHdhcnMuVXBncmFkZUludGVudEgAEisKCHJlc2VhcmNoGBEgASgLMhcuYml0d2Fycy5SZXNlYXJjaEludGVudEgAEikKB2RlbGl2ZXIYEiABKAsyFi5iaXR3YXJzLkRlbGl2ZXJJbnRlbnRIABInCgZjb252b3kYEyABKAsyFS5iaXR3YXJzLkNvbnZveUludGVudEgAEicKBnNlbnRyeRgUIAEoCzIVLmJpdHdhcnMuU2VudHJ5SW50ZW50SAASJwoGZXNjb3J0GBUgASgLMhUuYml0d2Fycy5Fc2NvcnRJbnRlbnRIABIyCgxhc3NpZ25fZGVwb3QYFiABKAsyGi5iaXR3YXJzLkFzc2lnbkRlcG90SW50ZW50SAASKwoIcmVzdXBwbHkYFyABKAsyFy5iaXR3YXJzLlJlc3VwcGx5SW50ZW50SAASNAoNc2VsZl9kZXN0cnVjdBgYIAEoCzIbLmJpdHdhcnMuU2VsZkRlc3RydWN0SW50ZW50SAASNgoOamV0dGlzb25fY2FyZ28YGSABKAsyHC5iaXR3YXJzLkpldHRpc29uQ2FyZ29JbnRlbnRIAEIJCgdwYXlsb2FkSgQICBAJSgQICRAKSgQIDxAQIpMDCgZJbnRlbnQSLQoEbW92ZRgBIAEoCzIdLmJpdHdhcnMuTW92ZVRvTG9jYXRpb25JbnRlbnRIABInCgZhdHRhY2sYAiABKAsyFS5iaXR3YXJzLkF0dGFja0ludGVudEgAEiUKBWJ1aWxkGAMgASgLMhQuYml0d2Fycy5CdWlsZEludGVudEgAEikKB2NvbGxlY3QYBCABKAsyFi5iaXR3YXJzLkNvbGxlY3RJbnRlbnRIABInCgZyZXBhaXIYBSABKAsyFS5iaXR3YXJzLlJlcGFpckludGVudEgAEikKB3VwZ3JhZGUYBiABKAsyFi5iaXR3YXJzLlVwZ3JhZGVJbnRlbnRIABIrCghyZXNlYXJjaBgHIAEoCzIXLmJpdHdhcnMuUmVzZWFyY2hJbnRlbnRIABIpCgdkZWxpdmVyGAggASgLMhYuYml0d2Fycy5EZWxpdmVySW50ZW50SAASKwoIcmVzdXBwbHkYCSABKAsyFy5iaXR3YXJzLlJlc3VwcGx5SW50ZW50SABCBgoEa2luZCK2AwoOTGlmZWN5Y2xlRXZlbnQSEQoJaW50ZW50X2lkGAEgASgMEhUKDWNsaWVudF9jbWRfaWQYAiABKAwSEQoJcGxheWVyX2lkGAMgASgJEhMKC3NlcnZlcl90aWNrGAQgASgEEiYKBXN0YXRlGAUgASgOMhcuYml0d2Fycy5MaWZlY3ljbGVTdGF0ZRIoCgZyZWFzb24YBiABKA4yGC5iaXR3YXJzLkxpZmVjeWNsZVJlYXNvbhIYChBwcm90b2NvbF92ZXJzaW9uGAcgASgNEkUKGm1pbmltdW1fZGlzdGFuY2VfdmlvbGF0aW9uGAggASgLMiEuYml0d2Fycy5NaW5pbXVtRGlzdGFuY2VWaW9sYXRpb24SEQoJZW50aXR5X2lkGAkgASgEEhIKCnJvdXRlX2VkaXQYCiABKAgSNgoPYnVpbGRfcmVqZWN0aW9uGAsgASgLMh0uYml0d2Fycy5CdWlsZFJlamVjdGlvbkRldGFpbBJAChRjb2xsZWN0aW9uX3JlamVjdGlvbhgMIAEoCzIiLmJpdHdhcnMuQ29sbGVjdGlvblJlamVjdGlvbkRldGFpbCJ2ChlDb2xsZWN0aW9uUmVqZWN0aW9uRGV0YWlsEgwKBGNvZGUYASABKAkSGAoQcmVzb3VyY2VfdHlwZV9pZBgCIAEoCRIYChBzb3VyY2VfZW50aXR5X2lkGAMgASgEEhcKD2RlcG90X2VudGl0eV9pZBgEIAEoBCK1AQoUQnVpbGRSZWplY3Rpb25EZXRhaWwSFAoMYmx1ZXByaW50X2lkGAEgASgJEh4KFm1pc3NpbmdfdGVjaG5vbG9neV9pZHMYAiADKAkSPAoTcmVzb3VyY2Vfc2hvcnRmYWxscxgDIAMoCzIfLmJpdHdhcnMuQnVpbGRSZXNvdXJjZVNob3J0ZmFsbBIpChJyZXF1ZXN0ZWRfbG9jYXRpb24YBCABKAsyDS5iaXR3YXJzLlZlYzIiVwoWQnVpbGRSZXNvdXJjZVNob3J0ZmFsbBIYChByZXNvdXJjZV90eXBlX2lkGAEgASgJEhAKCHJlcXVpcmVkGAIgASgBEhEKCWF2YWlsYWJsZRgDIAEoASJqChhNaW5pbXVtRGlzdGFuY2VWaW9sYXRpb24SGgoSYmxvY2tpbmdfZW50aXR5X2lkGAEgASgEEhkKEXJlcXVpcmVkX2Rpc3RhbmNlGAIgASgCEhcKD2FjdHVhbF9kaXN0YW5jZRgDIAEoAiKLAQoOTGFzZXJTaG90RXZlbnQSEwoLYXR0YWNrZXJfaWQYASABKAQSEQoJdGFyZ2V0X2lkGAIgASgEEh0KBm9yaWdpbhgDIAEoCzINLmJpdHdhcnMuVmVjMhIdCgZ0YXJnZXQYBCABKAsyDS5iaXR3YXJzLlZlYzISEwoLc2VydmVyX3RpY2sYBSABKAQinAEKEkV2ZW50c1N0cmVhbVJlY29yZBIsCglsaWZlY3ljbGUYASABKAsyFy5iaXR3YXJzLkxpZmVjeWNsZUV2ZW50SAASHwoFZGVsdGEYAiABKAsyDi5iaXR3YXJzLkRlbHRhSAASLQoKbGFzZXJfc2hvdBgDIAEoCzIXLmJpdHdhcnMuTGFzZXJTaG90RXZlbnRIAEIICgZyZWNvcmQiLQoLSW50ZW50UXVldWUSHgoFaXRlbXMYASADKAsyDy5iaXR3YXJzLkludGVudCKkAgoLSW50ZW50U3RhdGUSPQoNaW50ZW50X3F1ZXVlcxgBIAMoCzImLmJpdHdhcnMuSW50ZW50U3RhdGUuSW50ZW50UXVldWVzRW50cnkSPwoOY3VycmVudF9hY3Rpb24YAiADKAsyJy5iaXR3YXJzLkludGVudFN0YXRlLkN1cnJlbnRBY3Rpb25FbnRyeRpJChFJbnRlbnRRdWV1ZXNFbnRyeRILCgNrZXkYASABKAQSIwoFdmFsdWUYAiABKAsyFC5iaXR3YXJzLkludGVudFF1ZXVlOgI4ARpKChJDdXJyZW50QWN0aW9uRW50cnkSCwoDa2V5GAEgASgEEiMKBXZhbHVlGAIgASgLMhQuYml0d2Fycy5BY3Rpb25TdGF0ZToCOAEiMgoJTW92ZVN0YXRlEiUKBnRhcmdldBgBIAEoCzIVLmJpdHdhcnMuTW90aW9uVGFyZ2V0IkcKC0F0dGFja1N0YXRlEhEKCXRhcmdldF9pZBgBIAEoBBIlCg5sYXN0X2tub3duX3BvcxgCIAEoCzINLmJpdHdhcnMuVmVjMiJVCgpCdWlsZFN0YXRlEhQKDGJsdWVwcmludF9pZBgBIAEoCRIfCghsb2NhdGlvbhgCIAEoCzINLmJpdHdhcnMuVmVjMhIQCghwcm9ncmVzcxgDIAEoAiI/CgxVcGdyYWRlU3RhdGUSHQoVdGFyZ2V0X2VudGl0eV90eXBlX2lkGAEgASgJEhAKCHByb2dyZXNzGAIgASgCIjgKDVJlc2VhcmNoU3RhdGUSFQoNdGVjaG5vbG9neV9pZBgBIAEoCRIQCghwcm9ncmVzcxgCIAEoAiKEAgoMQ29sbGVjdFN0YXRlEhEKCWVudGl0eV9pZBgBIAEoBBIYChByZXNvdXJjZV90eXBlX2lkGAIgASgJEhoKEm5lYXJlc3RfY29tcGF0aWJsZRgDIAEoCBIyCgt0cmF2ZWxfcGxhbhgEIAEoCzIdLmJpdHdhcnMuQ29sbGVjdGlvblRyYXZlbFBsYW4SHAoUaW5pdGlhbF9sZWdfY29tcGxldGUYBSABKAgSGgoScmV0dXJuaW5nX3RvX2RlcG90GAYgASgIEhsKE25leHRfd2F5cG9pbnRfaW5kZXgYByABKA0SIAoYcm91dGVfY2hlY2twb2ludF9taXNzaW5nGAggASgIIiAKC1JlcGFpclN0YXRlEhEKCXRhcmdldF9pZBgBIAEoBCJ+CgxEZWxpdmVyU3RhdGUSEQoJdGFyZ2V0X2lkGAEgASgEEhkKEXJlc291cmNlX3R5cGVfaWRzGAIgAygJEhAKCGRvbm9yX2lkGAMgASgEEhoKEnJldHVybmluZ190b19kb25vchgEIAEoCBISCgpyZXRyeV90aWNrGAUgASgEIqcDCgtBY3Rpb25TdGF0ZRIfCgZpbnRlbnQYASABKAsyDy5iaXR3YXJzLkludGVudBIiCgRtb3ZlGAIgASgLMhIuYml0d2Fycy5Nb3ZlU3RhdGVIABImCgZhdHRhY2sYAyABKAsyFC5iaXR3YXJzLkF0dGFja1N0YXRlSAASJAoFYnVpbGQYBCABKAsyEy5iaXR3YXJzLkJ1aWxkU3RhdGVIABIoCgdjb2xsZWN0GAUgASgLMhUuYml0d2Fycy5Db2xsZWN0U3RhdGVIABImCgZyZXBhaXIYBiABKAsyFC5iaXR3YXJzLlJlcGFpclN0YXRlSAASKAoHdXBncmFkZRgHIAEoCzIVLmJpdHdhcnMuVXBncmFkZVN0YXRlSAASKgoIcmVzZWFyY2gYCCABKAsyFi5iaXR3YXJzLlJlc2VhcmNoU3RhdGVIABIoCgdkZWxpdmVyGAkgASgLMhUuYml0d2Fycy5EZWxpdmVyU3RhdGVIABIrCghyZXN1cHBseRgKIAEoCzIXLmJpdHdhcnMuUmVzdXBwbHlJbnRlbnRIAEIGCgRleGVjIkYKDENvbnZveUludGVudBISCgplbnRpdHlfaWRzGAEgAygEEiIKC2Rlc3RpbmF0aW9uGAIgASgLMg0uYml0d2Fycy5WZWMyIt8BChBDb252b3lPcmRlclN0YXRlEhEKCWludGVudF9pZBgBIAEoDBIVCg1jbGllbnRfY21kX2lkGAIgASgMEhEKCXBsYXllcl9pZBgDIAEoCRIUCgxzdGFydGVkX3RpY2sYBCABKAQSHQoGYW5jaG9yGAUgASgLMg0uYml0d2Fycy5WZWMyEiIKC2Rlc3RpbmF0aW9uGAYgASgLMg0uYml0d2Fycy5WZWMyEiIKBXNsb3RzGAcgAygLMhMuYml0d2Fycy5Db252b3lTbG90EhEKCXRyYXZlbGluZxgIIAEoCCJjCgxTZW50cnlJbnRlbnQSEgoKZW50aXR5X2lkcxgBIAMoBBIiCgtkZXN0aW5hdGlvbhgCIAEoCzINLmJpdHdhcnMuVmVjMhIbChNvcmRlcl9jbGllbnRfY21kX2lkGAMgASgMIjwKDEVzY29ydEludGVudBISCgplbnRpdHlfaWRzGAEgAygEEhgKEHRhcmdldF9lbnRpdHlfaWQYAiABKAQqZAoMSW50ZW50UG9saWN5Eh0KGUlOVEVOVF9QT0xJQ1lfVU5TUEVDSUZJRUQQABISCg5SRVBMQUNFX0FDVElWRRABEgoKBkFQUEVORBACEhUKEUNMRUFSX1RIRU5fQVBQRU5EEAMqlQEKDkxpZmVjeWNsZVN0YXRlEh8KG0xJRkVDWUNMRV9TVEFURV9VTlNQRUNJRklFRBAAEgwKCFJFQ0VJVkVEEAESDAoIQUNDRVBURUQQAhIPCgtJTl9QUk9HUkVTUxADEgsKB0JMT0NLRUQQBBIMCghGSU5JU0hFRBAFEgwKCENBTkNFTEVEEAYSDAoIUkVKRUNURUQQByrCAgoPTGlmZWN5Y2xlUmVhc29uEiAKHExJRkVDWUNMRV9SRUFTT05fVU5TUEVDSUZJRUQQABIICgROT05FEAESDwoLSU5URVJSVVBURUQQAhINCglEVVBMSUNBVEUQAxIQCgxPVVRfT0ZfT1JERVIQBBISCg5JTlZBTElEX1RBUkdFVBAFEhUKEVBST1RPQ09MX01JU01BVENIEAYSDwoLRU5USVRZX0JVU1kQBxINCglOT1RfT1dORUQQCBIeChpNSU5JTVVNX0RJU1RBTkNFX1ZJT0xBVElPThAJEhoKFlRSQU5TRkVSX0VORFBPSU5UX0xPU1QQChIWChJFU0NPUlRfVEFSR0VUX0xPU1QQCxIWChJNSVNTSU5HX1RFQ0hOT0xPR1kQDBIaChZJTlNVRkZJQ0lFTlRfUkVTT1VSQ0VTEA1iBnByb3RvMw", [file_delta, file_navigation, file_vec2]);
+  fileDesc("CgxpbnRlbnQucHJvdG8SB2JpdHdhcnMiQgoMTW90aW9uVGFyZ2V0Eh0KBnRhcmdldBgBIAEoCzINLmJpdHdhcnMuVmVjMhITCgtzdG9wX3JhZGl1cxgCIAEoAiKWAQoUTW92ZVRvTG9jYXRpb25JbnRlbnQSEQoJZW50aXR5X2lkGAEgASgEEh0KBnRhcmdldBgCIAEoCzINLmJpdHdhcnMuVmVjMhIZCg1jbGllbnRfY21kX2lkGAMgASgJQgIYARIVCglwbGF5ZXJfaWQYBCABKAlCAhgBEhoKA3ZpYRgFIAMoCzINLmJpdHdhcnMuVmVjMiJmCgxBdHRhY2tJbnRlbnQSEQoJZW50aXR5X2lkGAEgASgEEhEKCXRhcmdldF9pZBgCIAEoBBIZCg1jbGllbnRfY21kX2lkGAMgASgJQgIYARIVCglwbGF5ZXJfaWQYBCABKAlCAhgBIokBCgtCdWlsZEludGVudBIRCgllbnRpdHlfaWQYASABKAQSFAoMYmx1ZXByaW50X2lkGAIgASgJEh8KCGxvY2F0aW9uGAMgASgLMg0uYml0d2Fycy5WZWMyEhkKDWNsaWVudF9jbWRfaWQYBCABKAlCAhgBEhUKCXBsYXllcl9pZBgFIAEoCUICGAEiQQoNVXBncmFkZUludGVudBIRCgllbnRpdHlfaWQYASABKAQSHQoVdGFyZ2V0X2VudGl0eV90eXBlX2lkGAIgASgJIj0KDkNvbG9uaXplSW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIYChBwbGFuZXRfZW50aXR5X2lkGAIgASgEIjoKDlJlc2VhcmNoSW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIVCg10ZWNobm9sb2d5X2lkGAIgASgJIpcBChRDb2xsZWN0aW9uVHJhdmVsUGxhbhIYChBzb3VyY2VfZW50aXR5X2lkGAEgASgEEhcKD2RlcG90X2VudGl0eV9pZBgCIAEoBBIUCgx3YXlwb2ludF9pZHMYAyADKAQSHAoUaW5pdGlhbF93YXlwb2ludF9pZHMYBCADKAQSGAoQaW5pdGlhbF90b19kZXBvdBgFIAEoCCK+AQoNQ29sbGVjdEludGVudBIRCgllbnRpdHlfaWQYASABKAQSGQoNY2xpZW50X2NtZF9pZBgCIAEoCUICGAESFQoJcGxheWVyX2lkGAMgASgJQgIYARIYChByZXNvdXJjZV90eXBlX2lkGAQgASgJEhoKEm5lYXJlc3RfY29tcGF0aWJsZRgFIAEoCBIyCgt0cmF2ZWxfcGxhbhgGIAEoCzIdLmJpdHdhcnMuQ29sbGVjdGlvblRyYXZlbFBsYW4iZgoMUmVwYWlySW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQSGQoNY2xpZW50X2NtZF9pZBgDIAEoCUICGAESFQoJcGxheWVyX2lkGAQgASgJQgIYASJiCg1EZWxpdmVySW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQSGQoRcmVzb3VyY2VfdHlwZV9pZHMYAyADKAkSEAoIZG9ub3JfaWQYBCABKAQirwEKDlJlc3VwcGx5SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIQCghkZXBvdF9pZBgCIAEoBBJCCg50YXJnZXRfYW1vdW50cxgDIAMoCzIqLmJpdHdhcnMuUmVzdXBwbHlJbnRlbnQuVGFyZ2V0QW1vdW50c0VudHJ5GjQKElRhcmdldEFtb3VudHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAE6AjgBIjkKEUFzc2lnbkRlcG90SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQiJwoSU2VsZkRlc3RydWN0SW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBCIoChNKZXR0aXNvbkNhcmdvSW50ZW50EhEKCWVudGl0eV9pZBgBIAEoBCKhBwoOSW50ZW50RW52ZWxvcGUSFQoNY2xpZW50X2NtZF9pZBgBIAEoDBIRCglpbnRlbnRfaWQYAiABKAwSEQoJcGxheWVyX2lkGAMgASgJEhIKCmNsaWVudF9zZXEYBCABKAQSEwoLc2VydmVyX3RpY2sYBSABKAQSGAoQcHJvdG9jb2xfdmVyc2lvbhgGIAEoDRIlCgZwb2xpY3kYByABKA4yFS5iaXR3YXJzLkludGVudFBvbGljeRItCgRtb3ZlGAogASgLMh0uYml0d2Fycy5Nb3ZlVG9Mb2NhdGlvbkludGVudEgAEicKBmF0dGFjaxgLIAEoCzIVLmJpdHdhcnMuQXR0YWNrSW50ZW50SAASJQoFYnVpbGQYDCABKAsyFC5iaXR3YXJzLkJ1aWxkSW50ZW50SAASKQoHY29sbGVjdBgNIAEoCzIWLmJpdHdhcnMuQ29sbGVjdEludGVudEgAEicKBnJlcGFpchgOIAEoCzIVLmJpdHdhcnMuUmVwYWlySW50ZW50SAASKQoHdXBncmFkZRgQIAEoCzIWLmJpdHdhcnMuVXBncmFkZUludGVudEgAEisKCHJlc2VhcmNoGBEgASgLMhcuYml0d2Fycy5SZXNlYXJjaEludGVudEgAEikKB2RlbGl2ZXIYEiABKAsyFi5iaXR3YXJzLkRlbGl2ZXJJbnRlbnRIABInCgZjb252b3kYEyABKAsyFS5iaXR3YXJzLkNvbnZveUludGVudEgAEicKBnNlbnRyeRgUIAEoCzIVLmJpdHdhcnMuU2VudHJ5SW50ZW50SAASJwoGZXNjb3J0GBUgASgLMhUuYml0d2Fycy5Fc2NvcnRJbnRlbnRIABIyCgxhc3NpZ25fZGVwb3QYFiABKAsyGi5iaXR3YXJzLkFzc2lnbkRlcG90SW50ZW50SAASKwoIcmVzdXBwbHkYFyABKAsyFy5iaXR3YXJzLlJlc3VwcGx5SW50ZW50SAASNAoNc2VsZl9kZXN0cnVjdBgYIAEoCzIbLmJpdHdhcnMuU2VsZkRlc3RydWN0SW50ZW50SAASNgoOamV0dGlzb25fY2FyZ28YGSABKAsyHC5iaXR3YXJzLkpldHRpc29uQ2FyZ29JbnRlbnRIABIrCghjb2xvbml6ZRgaIAEoCzIXLmJpdHdhcnMuQ29sb25pemVJbnRlbnRIAEIJCgdwYXlsb2FkSgQICBAJSgQICRAKSgQIDxAQIsADCgZJbnRlbnQSLQoEbW92ZRgBIAEoCzIdLmJpdHdhcnMuTW92ZVRvTG9jYXRpb25JbnRlbnRIABInCgZhdHRhY2sYAiABKAsyFS5iaXR3YXJzLkF0dGFja0ludGVudEgAEiUKBWJ1aWxkGAMgASgLMhQuYml0d2Fycy5CdWlsZEludGVudEgAEikKB2NvbGxlY3QYBCABKAsyFi5iaXR3YXJzLkNvbGxlY3RJbnRlbnRIABInCgZyZXBhaXIYBSABKAsyFS5iaXR3YXJzLlJlcGFpckludGVudEgAEikKB3VwZ3JhZGUYBiABKAsyFi5iaXR3YXJzLlVwZ3JhZGVJbnRlbnRIABIrCghyZXNlYXJjaBgHIAEoCzIXLmJpdHdhcnMuUmVzZWFyY2hJbnRlbnRIABIpCgdkZWxpdmVyGAggASgLMhYuYml0d2Fycy5EZWxpdmVySW50ZW50SAASKwoIcmVzdXBwbHkYCSABKAsyFy5iaXR3YXJzLlJlc3VwcGx5SW50ZW50SAASKwoIY29sb25pemUYCiABKAsyFy5iaXR3YXJzLkNvbG9uaXplSW50ZW50SABCBgoEa2luZCL0AwoOTGlmZWN5Y2xlRXZlbnQSEQoJaW50ZW50X2lkGAEgASgMEhUKDWNsaWVudF9jbWRfaWQYAiABKAwSEQoJcGxheWVyX2lkGAMgASgJEhMKC3NlcnZlcl90aWNrGAQgASgEEiYKBXN0YXRlGAUgASgOMhcuYml0d2Fycy5MaWZlY3ljbGVTdGF0ZRIoCgZyZWFzb24YBiABKA4yGC5iaXR3YXJzLkxpZmVjeWNsZVJlYXNvbhIYChBwcm90b2NvbF92ZXJzaW9uGAcgASgNEkUKGm1pbmltdW1fZGlzdGFuY2VfdmlvbGF0aW9uGAggASgLMiEuYml0d2Fycy5NaW5pbXVtRGlzdGFuY2VWaW9sYXRpb24SEQoJZW50aXR5X2lkGAkgASgEEhIKCnJvdXRlX2VkaXQYCiABKAgSNgoPYnVpbGRfcmVqZWN0aW9uGAsgASgLMh0uYml0d2Fycy5CdWlsZFJlamVjdGlvbkRldGFpbBJAChRjb2xsZWN0aW9uX3JlamVjdGlvbhgMIAEoCzIiLmJpdHdhcnMuQ29sbGVjdGlvblJlamVjdGlvbkRldGFpbBI8ChJjb2xvbml6ZV9yZWplY3Rpb24YDSABKAsyIC5iaXR3YXJzLkNvbG9uaXplUmVqZWN0aW9uRGV0YWlsInYKGUNvbGxlY3Rpb25SZWplY3Rpb25EZXRhaWwSDAoEY29kZRgBIAEoCRIYChByZXNvdXJjZV90eXBlX2lkGAIgASgJEhgKEHNvdXJjZV9lbnRpdHlfaWQYAyABKAQSFwoPZGVwb3RfZW50aXR5X2lkGAQgASgEIn8KF0NvbG9uaXplUmVqZWN0aW9uRGV0YWlsEjAKBnJlYXNvbhgBIAEoDjIgLmJpdHdhcnMuQ29sb25pemVSZWplY3Rpb25SZWFzb24SHQoQcGxhbmV0X2VudGl0eV9pZBgCIAEoBEgAiAEBQhMKEV9wbGFuZXRfZW50aXR5X2lkIrUBChRCdWlsZFJlamVjdGlvbkRldGFpbBIUCgxibHVlcHJpbnRfaWQYASABKAkSHgoWbWlzc2luZ190ZWNobm9sb2d5X2lkcxgCIAMoCRI8ChNyZXNvdXJjZV9zaG9ydGZhbGxzGAMgAygLMh8uYml0d2Fycy5CdWlsZFJlc291cmNlU2hvcnRmYWxsEikKEnJlcXVlc3RlZF9sb2NhdGlvbhgEIAEoCzINLmJpdHdhcnMuVmVjMiJXChZCdWlsZFJlc291cmNlU2hvcnRmYWxsEhgKEHJlc291cmNlX3R5cGVfaWQYASABKAkSEAoIcmVxdWlyZWQYAiABKAESEQoJYXZhaWxhYmxlGAMgASgBImoKGE1pbmltdW1EaXN0YW5jZVZpb2xhdGlvbhIaChJibG9ja2luZ19lbnRpdHlfaWQYASABKAQSGQoRcmVxdWlyZWRfZGlzdGFuY2UYAiABKAISFwoPYWN0dWFsX2Rpc3RhbmNlGAMgASgCIosBCg5MYXNlclNob3RFdmVudBITCgthdHRhY2tlcl9pZBgBIAEoBBIRCgl0YXJnZXRfaWQYAiABKAQSHQoGb3JpZ2luGAMgASgLMg0uYml0d2Fycy5WZWMyEh0KBnRhcmdldBgEIAEoCzINLmJpdHdhcnMuVmVjMhITCgtzZXJ2ZXJfdGljaxgFIAEoBCKcAQoSRXZlbnRzU3RyZWFtUmVjb3JkEiwKCWxpZmVjeWNsZRgBIAEoCzIXLmJpdHdhcnMuTGlmZWN5Y2xlRXZlbnRIABIfCgVkZWx0YRgCIAEoCzIOLmJpdHdhcnMuRGVsdGFIABItCgpsYXNlcl9zaG90GAMgASgLMhcuYml0d2Fycy5MYXNlclNob3RFdmVudEgAQggKBnJlY29yZCItCgtJbnRlbnRRdWV1ZRIeCgVpdGVtcxgBIAMoCzIPLmJpdHdhcnMuSW50ZW50IqQCCgtJbnRlbnRTdGF0ZRI9Cg1pbnRlbnRfcXVldWVzGAEgAygLMiYuYml0d2Fycy5JbnRlbnRTdGF0ZS5JbnRlbnRRdWV1ZXNFbnRyeRI/Cg5jdXJyZW50X2FjdGlvbhgCIAMoCzInLmJpdHdhcnMuSW50ZW50U3RhdGUuQ3VycmVudEFjdGlvbkVudHJ5GkkKEUludGVudFF1ZXVlc0VudHJ5EgsKA2tleRgBIAEoBBIjCgV2YWx1ZRgCIAEoCzIULmJpdHdhcnMuSW50ZW50UXVldWU6AjgBGkoKEkN1cnJlbnRBY3Rpb25FbnRyeRILCgNrZXkYASABKAQSIwoFdmFsdWUYAiABKAsyFC5iaXR3YXJzLkFjdGlvblN0YXRlOgI4ASIyCglNb3ZlU3RhdGUSJQoGdGFyZ2V0GAEgASgLMhUuYml0d2Fycy5Nb3Rpb25UYXJnZXQiRwoLQXR0YWNrU3RhdGUSEQoJdGFyZ2V0X2lkGAEgASgEEiUKDmxhc3Rfa25vd25fcG9zGAIgASgLMg0uYml0d2Fycy5WZWMyIlUKCkJ1aWxkU3RhdGUSFAoMYmx1ZXByaW50X2lkGAEgASgJEh8KCGxvY2F0aW9uGAIgASgLMg0uYml0d2Fycy5WZWMyEhAKCHByb2dyZXNzGAMgASgCIj8KDFVwZ3JhZGVTdGF0ZRIdChV0YXJnZXRfZW50aXR5X3R5cGVfaWQYASABKAkSEAoIcHJvZ3Jlc3MYAiABKAIiOwoNQ29sb25pemVTdGF0ZRIYChBwbGFuZXRfZW50aXR5X2lkGAEgASgEEhAKCHByb2dyZXNzGAIgASgCIjgKDVJlc2VhcmNoU3RhdGUSFQoNdGVjaG5vbG9neV9pZBgBIAEoCRIQCghwcm9ncmVzcxgCIAEoAiKEAgoMQ29sbGVjdFN0YXRlEhEKCWVudGl0eV9pZBgBIAEoBBIYChByZXNvdXJjZV90eXBlX2lkGAIgASgJEhoKEm5lYXJlc3RfY29tcGF0aWJsZRgDIAEoCBIyCgt0cmF2ZWxfcGxhbhgEIAEoCzIdLmJpdHdhcnMuQ29sbGVjdGlvblRyYXZlbFBsYW4SHAoUaW5pdGlhbF9sZWdfY29tcGxldGUYBSABKAgSGgoScmV0dXJuaW5nX3RvX2RlcG90GAYgASgIEhsKE25leHRfd2F5cG9pbnRfaW5kZXgYByABKA0SIAoYcm91dGVfY2hlY2twb2ludF9taXNzaW5nGAggASgIIiAKC1JlcGFpclN0YXRlEhEKCXRhcmdldF9pZBgBIAEoBCJ+CgxEZWxpdmVyU3RhdGUSEQoJdGFyZ2V0X2lkGAEgASgEEhkKEXJlc291cmNlX3R5cGVfaWRzGAIgAygJEhAKCGRvbm9yX2lkGAMgASgEEhoKEnJldHVybmluZ190b19kb25vchgEIAEoCBISCgpyZXRyeV90aWNrGAUgASgEItMDCgtBY3Rpb25TdGF0ZRIfCgZpbnRlbnQYASABKAsyDy5iaXR3YXJzLkludGVudBIiCgRtb3ZlGAIgASgLMhIuYml0d2Fycy5Nb3ZlU3RhdGVIABImCgZhdHRhY2sYAyABKAsyFC5iaXR3YXJzLkF0dGFja1N0YXRlSAASJAoFYnVpbGQYBCABKAsyEy5iaXR3YXJzLkJ1aWxkU3RhdGVIABIoCgdjb2xsZWN0GAUgASgLMhUuYml0d2Fycy5Db2xsZWN0U3RhdGVIABImCgZyZXBhaXIYBiABKAsyFC5iaXR3YXJzLlJlcGFpclN0YXRlSAASKAoHdXBncmFkZRgHIAEoCzIVLmJpdHdhcnMuVXBncmFkZVN0YXRlSAASKgoIcmVzZWFyY2gYCCABKAsyFi5iaXR3YXJzLlJlc2VhcmNoU3RhdGVIABIoCgdkZWxpdmVyGAkgASgLMhUuYml0d2Fycy5EZWxpdmVyU3RhdGVIABIrCghyZXN1cHBseRgKIAEoCzIXLmJpdHdhcnMuUmVzdXBwbHlJbnRlbnRIABIqCghjb2xvbml6ZRgLIAEoCzIWLmJpdHdhcnMuQ29sb25pemVTdGF0ZUgAQgYKBGV4ZWMiRgoMQ29udm95SW50ZW50EhIKCmVudGl0eV9pZHMYASADKAQSIgoLZGVzdGluYXRpb24YAiABKAsyDS5iaXR3YXJzLlZlYzIi3wEKEENvbnZveU9yZGVyU3RhdGUSEQoJaW50ZW50X2lkGAEgASgMEhUKDWNsaWVudF9jbWRfaWQYAiABKAwSEQoJcGxheWVyX2lkGAMgASgJEhQKDHN0YXJ0ZWRfdGljaxgEIAEoBBIdCgZhbmNob3IYBSABKAsyDS5iaXR3YXJzLlZlYzISIgoLZGVzdGluYXRpb24YBiABKAsyDS5iaXR3YXJzLlZlYzISIgoFc2xvdHMYByADKAsyEy5iaXR3YXJzLkNvbnZveVNsb3QSEQoJdHJhdmVsaW5nGAggASgIImMKDFNlbnRyeUludGVudBISCgplbnRpdHlfaWRzGAEgAygEEiIKC2Rlc3RpbmF0aW9uGAIgASgLMg0uYml0d2Fycy5WZWMyEhsKE29yZGVyX2NsaWVudF9jbWRfaWQYAyABKAwiPAoMRXNjb3J0SW50ZW50EhIKCmVudGl0eV9pZHMYASADKAQSGAoQdGFyZ2V0X2VudGl0eV9pZBgCIAEoBCpkCgxJbnRlbnRQb2xpY3kSHQoZSU5URU5UX1BPTElDWV9VTlNQRUNJRklFRBAAEhIKDlJFUExBQ0VfQUNUSVZFEAESCgoGQVBQRU5EEAISFQoRQ0xFQVJfVEhFTl9BUFBFTkQQAyqVAQoOTGlmZWN5Y2xlU3RhdGUSHwobTElGRUNZQ0xFX1NUQVRFX1VOU1BFQ0lGSUVEEAASDAoIUkVDRUlWRUQQARIMCghBQ0NFUFRFRBACEg8KC0lOX1BST0dSRVNTEAMSCwoHQkxPQ0tFRBAEEgwKCEZJTklTSEVEEAUSDAoIQ0FOQ0VMRUQQBhIMCghSRUpFQ1RFRBAHKsICCg9MaWZlY3ljbGVSZWFzb24SIAocTElGRUNZQ0xFX1JFQVNPTl9VTlNQRUNJRklFRBAAEggKBE5PTkUQARIPCgtJTlRFUlJVUFRFRBACEg0KCURVUExJQ0FURRADEhAKDE9VVF9PRl9PUkRFUhAEEhIKDklOVkFMSURfVEFSR0VUEAUSFQoRUFJPVE9DT0xfTUlTTUFUQ0gQBhIPCgtFTlRJVFlfQlVTWRAHEg0KCU5PVF9PV05FRBAIEh4KGk1JTklNVU1fRElTVEFOQ0VfVklPTEFUSU9OEAkSGgoWVFJBTlNGRVJfRU5EUE9JTlRfTE9TVBAKEhYKEkVTQ09SVF9UQVJHRVRfTE9TVBALEhYKEk1JU1NJTkdfVEVDSE5PTE9HWRAMEhoKFklOU1VGRklDSUVOVF9SRVNPVVJDRVMQDSruBAoXQ29sb25pemVSZWplY3Rpb25SZWFzb24SKQolQ09MT05JWkVfUkVKRUNUSU9OX1JFQVNPTl9VTlNQRUNJRklFRBAAEi8KK0NPTE9OSVpFX1JFSkVDVElPTl9SRUFTT05fQUNUT1JfVU5TVVBQT1JURUQQARIrCidDT0xPTklaRV9SRUpFQ1RJT05fUkVBU09OX0FDVE9SX01JU1NJTkcQAhItCilDT0xPTklaRV9SRUpFQ1RJT05fUkVBU09OX0FDVE9SX05PVF9PV05FRBADEigKJENPTE9OSVpFX1JFSkVDVElPTl9SRUFTT05fQUNUT1JfREVBRBAEEiwKKENPTE9OSVpFX1JFSkVDVElPTl9SRUFTT05fVEFSR0VUX01JU1NJTkcQBRIvCitDT0xPTklaRV9SRUpFQ1RJT05fUkVBU09OX1RBUkdFVF9XUk9OR19UWVBFEAYSMAosQ09MT05JWkVfUkVKRUNUSU9OX1JFQVNPTl9UQVJHRVRfTk9UX05FVVRSQUwQBxIpCiVDT0xPTklaRV9SRUpFQ1RJT05fUkVBU09OX1RBUkdFVF9ERUFEEAgSLworQ09MT05JWkVfUkVKRUNUSU9OX1JFQVNPTl9UQVJHRVRfTk9fREVQT1NJVBAJEioKJkNPTE9OSVpFX1JFSkVDVElPTl9SRUFTT05fT1VUX09GX1JBTkdFEAoSLQopQ09MT05JWkVfUkVKRUNUSU9OX1JFQVNPTl9DT05URU5UX0NIQU5HRUQQCxIpCiVDT0xPTklaRV9SRUpFQ1RJT05fUkVBU09OX0lOVEVSUlVQVEVEEAxiBnByb3RvMw", [file_delta, file_navigation, file_vec2]);
 
 /**
  * Represents an in-flight destination for an entity (server-side).
@@ -209,6 +209,34 @@ export const UpgradeIntentSchema: GenMessage<UpgradeIntent> = /*@__PURE__*/
   messageDesc(file_intent, 4);
 
 /**
+ * Convert a neutral blue planet in place using an owned habitat.
+ *
+ * @generated from message bitwars.ColonizeIntent
+ */
+export type ColonizeIntent = Message<"bitwars.ColonizeIntent"> & {
+  /**
+   * colonizing habitat
+   *
+   * @generated from field: uint64 entity_id = 1;
+   */
+  entityId: bigint;
+
+  /**
+   * neutral planet_blue to inhabit
+   *
+   * @generated from field: uint64 planet_entity_id = 2;
+   */
+  planetEntityId: bigint;
+};
+
+/**
+ * Describes the message bitwars.ColonizeIntent.
+ * Use `create(ColonizeIntentSchema)` to create a new message.
+ */
+export const ColonizeIntentSchema: GenMessage<ColonizeIntent> = /*@__PURE__*/
+  messageDesc(file_intent, 5);
+
+/**
  * Research one content-defined technology using a research-capable entity.
  *
  * @generated from message bitwars.ResearchIntent
@@ -230,7 +258,7 @@ export type ResearchIntent = Message<"bitwars.ResearchIntent"> & {
  * Use `create(ResearchIntentSchema)` to create a new message.
  */
 export const ResearchIntentSchema: GenMessage<ResearchIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 5);
+  messageDesc(file_intent, 6);
 
 /**
  * Client-planned transport route. The server checks legality, never hazard safety.
@@ -274,7 +302,7 @@ export type CollectionTravelPlan = Message<"bitwars.CollectionTravelPlan"> & {
  * Use `create(CollectionTravelPlanSchema)` to create a new message.
  */
 export const CollectionTravelPlanSchema: GenMessage<CollectionTravelPlan> = /*@__PURE__*/
-  messageDesc(file_intent, 6);
+  messageDesc(file_intent, 7);
 
 /**
  * Collect intent payload (authoritative server-side).
@@ -328,7 +356,7 @@ export type CollectIntent = Message<"bitwars.CollectIntent"> & {
  * Use `create(CollectIntentSchema)` to create a new message.
  */
 export const CollectIntentSchema: GenMessage<CollectIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 7);
+  messageDesc(file_intent, 8);
 
 /**
  * Repair intent payload (authoritative server-side).
@@ -368,7 +396,7 @@ export type RepairIntent = Message<"bitwars.RepairIntent"> & {
  * Use `create(RepairIntentSchema)` to create a new message.
  */
 export const RepairIntentSchema: GenMessage<RepairIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 8);
+  messageDesc(file_intent, 9);
 
 /**
  * Deliver currently held inventory and collection cargo to a friendly entity.
@@ -404,7 +432,7 @@ export type DeliverIntent = Message<"bitwars.DeliverIntent"> & {
  * Use `create(DeliverIntentSchema)` to create a new message.
  */
 export const DeliverIntentSchema: GenMessage<DeliverIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 9);
+  messageDesc(file_intent, 10);
 
 /**
  * Load physical cargo up to requested absolute inventory targets at a friendly depot.
@@ -433,7 +461,7 @@ export type ResupplyIntent = Message<"bitwars.ResupplyIntent"> & {
  * Use `create(ResupplyIntentSchema)` to create a new message.
  */
 export const ResupplyIntentSchema: GenMessage<ResupplyIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 10);
+  messageDesc(file_intent, 11);
 
 /**
  * Changes collection destination without replacing the active order. Zero restores automatic selection.
@@ -457,7 +485,7 @@ export type AssignDepotIntent = Message<"bitwars.AssignDepotIntent"> & {
  * Use `create(AssignDepotIntentSchema)` to create a new message.
  */
 export const AssignDepotIntentSchema: GenMessage<AssignDepotIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 11);
+  messageDesc(file_intent, 12);
 
 /**
  * Immediately destroy an owned entity without a resource refund.
@@ -476,7 +504,7 @@ export type SelfDestructIntent = Message<"bitwars.SelfDestructIntent"> & {
  * Use `create(SelfDestructIntentSchema)` to create a new message.
  */
 export const SelfDestructIntentSchema: GenMessage<SelfDestructIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 12);
+  messageDesc(file_intent, 13);
 
 /**
  * Immediately discard all cargo from an owned mobile carrier without interrupting orders.
@@ -496,7 +524,7 @@ export type JettisonCargoIntent = Message<"bitwars.JettisonCargoIntent"> & {
  * Use `create(JettisonCargoIntentSchema)` to create a new message.
  */
 export const JettisonCargoIntentSchema: GenMessage<JettisonCargoIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 13);
+  messageDesc(file_intent, 14);
 
 /**
  * Transport envelope that wraps all intent payloads and carries authoritative metadata.
@@ -644,6 +672,12 @@ export type IntentEnvelope = Message<"bitwars.IntentEnvelope"> & {
      */
     value: JettisonCargoIntent;
     case: "jettisonCargo";
+  } | {
+    /**
+     * @generated from field: bitwars.ColonizeIntent colonize = 26;
+     */
+    value: ColonizeIntent;
+    case: "colonize";
   } | { case: undefined; value?: undefined };
 };
 
@@ -652,7 +686,7 @@ export type IntentEnvelope = Message<"bitwars.IntentEnvelope"> & {
  * Use `create(IntentEnvelopeSchema)` to create a new message.
  */
 export const IntentEnvelopeSchema: GenMessage<IntentEnvelope> = /*@__PURE__*/
-  messageDesc(file_intent, 14);
+  messageDesc(file_intent, 15);
 
 /**
  * Extensible Intent envelope.
@@ -718,6 +752,12 @@ export type Intent = Message<"bitwars.Intent"> & {
      */
     value: ResupplyIntent;
     case: "resupply";
+  } | {
+    /**
+     * @generated from field: bitwars.ColonizeIntent colonize = 10;
+     */
+    value: ColonizeIntent;
+    case: "colonize";
   } | { case: undefined; value?: undefined };
 };
 
@@ -726,7 +766,7 @@ export type Intent = Message<"bitwars.Intent"> & {
  * Use `create(IntentSchema)` to create a new message.
  */
 export const IntentSchema: GenMessage<Intent> = /*@__PURE__*/
-  messageDesc(file_intent, 15);
+  messageDesc(file_intent, 16);
 
 /**
  * @generated from message bitwars.LifecycleEvent
@@ -797,6 +837,11 @@ export type LifecycleEvent = Message<"bitwars.LifecycleEvent"> & {
    * @generated from field: bitwars.CollectionRejectionDetail collection_rejection = 12;
    */
   collectionRejection?: CollectionRejectionDetail;
+
+  /**
+   * @generated from field: bitwars.ColonizeRejectionDetail colonize_rejection = 13;
+   */
+  colonizeRejection?: ColonizeRejectionDetail;
 };
 
 /**
@@ -804,7 +849,7 @@ export type LifecycleEvent = Message<"bitwars.LifecycleEvent"> & {
  * Use `create(LifecycleEventSchema)` to create a new message.
  */
 export const LifecycleEventSchema: GenMessage<LifecycleEvent> = /*@__PURE__*/
-  messageDesc(file_intent, 16);
+  messageDesc(file_intent, 17);
 
 /**
  * Server-validated collection assignment or route failure. Entity IDs are
@@ -839,7 +884,32 @@ export type CollectionRejectionDetail = Message<"bitwars.CollectionRejectionDeta
  * Use `create(CollectionRejectionDetailSchema)` to create a new message.
  */
 export const CollectionRejectionDetailSchema: GenMessage<CollectionRejectionDetail> = /*@__PURE__*/
-  messageDesc(file_intent, 17);
+  messageDesc(file_intent, 18);
+
+/**
+ * Server-validated colonization failure. The target ID is present only when
+ * the request named a planet the server could resolve.
+ *
+ * @generated from message bitwars.ColonizeRejectionDetail
+ */
+export type ColonizeRejectionDetail = Message<"bitwars.ColonizeRejectionDetail"> & {
+  /**
+   * @generated from field: bitwars.ColonizeRejectionReason reason = 1;
+   */
+  reason: ColonizeRejectionReason;
+
+  /**
+   * @generated from field: optional uint64 planet_entity_id = 2;
+   */
+  planetEntityId?: bigint;
+};
+
+/**
+ * Describes the message bitwars.ColonizeRejectionDetail.
+ * Use `create(ColonizeRejectionDetailSchema)` to create a new message.
+ */
+export const ColonizeRejectionDetailSchema: GenMessage<ColonizeRejectionDetail> = /*@__PURE__*/
+  messageDesc(file_intent, 19);
 
 /**
  * @generated from message bitwars.BuildRejectionDetail
@@ -871,7 +941,7 @@ export type BuildRejectionDetail = Message<"bitwars.BuildRejectionDetail"> & {
  * Use `create(BuildRejectionDetailSchema)` to create a new message.
  */
 export const BuildRejectionDetailSchema: GenMessage<BuildRejectionDetail> = /*@__PURE__*/
-  messageDesc(file_intent, 18);
+  messageDesc(file_intent, 20);
 
 /**
  * @generated from message bitwars.BuildResourceShortfall
@@ -898,7 +968,7 @@ export type BuildResourceShortfall = Message<"bitwars.BuildResourceShortfall"> &
  * Use `create(BuildResourceShortfallSchema)` to create a new message.
  */
 export const BuildResourceShortfallSchema: GenMessage<BuildResourceShortfall> = /*@__PURE__*/
-  messageDesc(file_intent, 19);
+  messageDesc(file_intent, 21);
 
 /**
  * @generated from message bitwars.MinimumDistanceViolation
@@ -925,7 +995,7 @@ export type MinimumDistanceViolation = Message<"bitwars.MinimumDistanceViolation
  * Use `create(MinimumDistanceViolationSchema)` to create a new message.
  */
 export const MinimumDistanceViolationSchema: GenMessage<MinimumDistanceViolation> = /*@__PURE__*/
-  messageDesc(file_intent, 20);
+  messageDesc(file_intent, 22);
 
 /**
  * A server-authoritative firing decision. Damage is already resolved at this
@@ -965,7 +1035,7 @@ export type LaserShotEvent = Message<"bitwars.LaserShotEvent"> & {
  * Use `create(LaserShotEventSchema)` to create a new message.
  */
 export const LaserShotEventSchema: GenMessage<LaserShotEvent> = /*@__PURE__*/
-  messageDesc(file_intent, 21);
+  messageDesc(file_intent, 23);
 
 /**
  * @generated from message bitwars.EventsStreamRecord
@@ -1002,7 +1072,7 @@ export type EventsStreamRecord = Message<"bitwars.EventsStreamRecord"> & {
  * Use `create(EventsStreamRecordSchema)` to create a new message.
  */
 export const EventsStreamRecordSchema: GenMessage<EventsStreamRecord> = /*@__PURE__*/
-  messageDesc(file_intent, 22);
+  messageDesc(file_intent, 24);
 
 /**
  * Per-entity queue of intents (for M1 and beyond).
@@ -1021,7 +1091,7 @@ export type IntentQueue = Message<"bitwars.IntentQueue"> & {
  * Use `create(IntentQueueSchema)` to create a new message.
  */
 export const IntentQueueSchema: GenMessage<IntentQueue> = /*@__PURE__*/
-  messageDesc(file_intent, 23);
+  messageDesc(file_intent, 25);
 
 /**
  * Server-side auxiliary state for intents and destinations.
@@ -1052,7 +1122,7 @@ export type IntentState = Message<"bitwars.IntentState"> & {
  * Use `create(IntentStateSchema)` to create a new message.
  */
 export const IntentStateSchema: GenMessage<IntentState> = /*@__PURE__*/
-  messageDesc(file_intent, 24);
+  messageDesc(file_intent, 26);
 
 /**
  * Execution state per kind (authoritative server-side).
@@ -1071,7 +1141,7 @@ export type MoveState = Message<"bitwars.MoveState"> & {
  * Use `create(MoveStateSchema)` to create a new message.
  */
 export const MoveStateSchema: GenMessage<MoveState> = /*@__PURE__*/
-  messageDesc(file_intent, 25);
+  messageDesc(file_intent, 27);
 
 /**
  * @generated from message bitwars.AttackState
@@ -1095,7 +1165,7 @@ export type AttackState = Message<"bitwars.AttackState"> & {
  * Use `create(AttackStateSchema)` to create a new message.
  */
 export const AttackStateSchema: GenMessage<AttackState> = /*@__PURE__*/
-  messageDesc(file_intent, 26);
+  messageDesc(file_intent, 28);
 
 /**
  * @generated from message bitwars.BuildState
@@ -1124,7 +1194,7 @@ export type BuildState = Message<"bitwars.BuildState"> & {
  * Use `create(BuildStateSchema)` to create a new message.
  */
 export const BuildStateSchema: GenMessage<BuildState> = /*@__PURE__*/
-  messageDesc(file_intent, 27);
+  messageDesc(file_intent, 29);
 
 /**
  * @generated from message bitwars.UpgradeState
@@ -1148,7 +1218,31 @@ export type UpgradeState = Message<"bitwars.UpgradeState"> & {
  * Use `create(UpgradeStateSchema)` to create a new message.
  */
 export const UpgradeStateSchema: GenMessage<UpgradeState> = /*@__PURE__*/
-  messageDesc(file_intent, 28);
+  messageDesc(file_intent, 30);
+
+/**
+ * @generated from message bitwars.ColonizeState
+ */
+export type ColonizeState = Message<"bitwars.ColonizeState"> & {
+  /**
+   * @generated from field: uint64 planet_entity_id = 1;
+   */
+  planetEntityId: bigint;
+
+  /**
+   * 0..1 channel progress
+   *
+   * @generated from field: float progress = 2;
+   */
+  progress: number;
+};
+
+/**
+ * Describes the message bitwars.ColonizeState.
+ * Use `create(ColonizeStateSchema)` to create a new message.
+ */
+export const ColonizeStateSchema: GenMessage<ColonizeState> = /*@__PURE__*/
+  messageDesc(file_intent, 31);
 
 /**
  * @generated from message bitwars.ResearchState
@@ -1170,7 +1264,7 @@ export type ResearchState = Message<"bitwars.ResearchState"> & {
  * Use `create(ResearchStateSchema)` to create a new message.
  */
 export const ResearchStateSchema: GenMessage<ResearchState> = /*@__PURE__*/
-  messageDesc(file_intent, 29);
+  messageDesc(file_intent, 32);
 
 /**
  * @generated from message bitwars.CollectState
@@ -1224,7 +1318,7 @@ export type CollectState = Message<"bitwars.CollectState"> & {
  * Use `create(CollectStateSchema)` to create a new message.
  */
 export const CollectStateSchema: GenMessage<CollectState> = /*@__PURE__*/
-  messageDesc(file_intent, 30);
+  messageDesc(file_intent, 33);
 
 /**
  * @generated from message bitwars.RepairState
@@ -1241,7 +1335,7 @@ export type RepairState = Message<"bitwars.RepairState"> & {
  * Use `create(RepairStateSchema)` to create a new message.
  */
 export const RepairStateSchema: GenMessage<RepairState> = /*@__PURE__*/
-  messageDesc(file_intent, 31);
+  messageDesc(file_intent, 34);
 
 /**
  * @generated from message bitwars.DeliverState
@@ -1278,7 +1372,7 @@ export type DeliverState = Message<"bitwars.DeliverState"> & {
  * Use `create(DeliverStateSchema)` to create a new message.
  */
 export const DeliverStateSchema: GenMessage<DeliverState> = /*@__PURE__*/
-  messageDesc(file_intent, 32);
+  messageDesc(file_intent, 35);
 
 /**
  * Unified per-entity execution container (one active at a time).
@@ -1350,6 +1444,12 @@ export type ActionState = Message<"bitwars.ActionState"> & {
      */
     value: ResupplyIntent;
     case: "resupply";
+  } | {
+    /**
+     * @generated from field: bitwars.ColonizeState colonize = 11;
+     */
+    value: ColonizeState;
+    case: "colonize";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1358,7 +1458,7 @@ export type ActionState = Message<"bitwars.ActionState"> & {
  * Use `create(ActionStateSchema)` to create a new message.
  */
 export const ActionStateSchema: GenMessage<ActionState> = /*@__PURE__*/
-  messageDesc(file_intent, 33);
+  messageDesc(file_intent, 36);
 
 /**
  * One temporary group order. Formation is computed by the authoritative engine.
@@ -1382,7 +1482,7 @@ export type ConvoyIntent = Message<"bitwars.ConvoyIntent"> & {
  * Use `create(ConvoyIntentSchema)` to create a new message.
  */
 export const ConvoyIntentSchema: GenMessage<ConvoyIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 34);
+  messageDesc(file_intent, 37);
 
 /**
  * Checkpointed with entity positions, never reconstructed from client selection.
@@ -1436,7 +1536,7 @@ export type ConvoyOrderState = Message<"bitwars.ConvoyOrderState"> & {
  * Use `create(ConvoyOrderStateSchema)` to create a new message.
  */
 export const ConvoyOrderStateSchema: GenMessage<ConvoyOrderState> = /*@__PURE__*/
-  messageDesc(file_intent, 35);
+  messageDesc(file_intent, 38);
 
 /**
  * @generated from message bitwars.SentryIntent
@@ -1465,7 +1565,7 @@ export type SentryIntent = Message<"bitwars.SentryIntent"> & {
  * Use `create(SentryIntentSchema)` to create a new message.
  */
 export const SentryIntentSchema: GenMessage<SentryIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 36);
+  messageDesc(file_intent, 39);
 
 /**
  * @generated from message bitwars.EscortIntent
@@ -1487,7 +1587,7 @@ export type EscortIntent = Message<"bitwars.EscortIntent"> & {
  * Use `create(EscortIntentSchema)` to create a new message.
  */
 export const EscortIntentSchema: GenMessage<EscortIntent> = /*@__PURE__*/
-  messageDesc(file_intent, 37);
+  messageDesc(file_intent, 40);
 
 /**
  * @generated from enum bitwars.IntentPolicy
@@ -1653,4 +1753,83 @@ export enum LifecycleReason {
  */
 export const LifecycleReasonSchema: GenEnum<LifecycleReason> = /*@__PURE__*/
   enumDesc(file_intent, 2);
+
+/**
+ * Typed reason a colonization intent or channel was refused. Enum values are
+ * package-scoped in proto3, so each carries the Colonize prefix.
+ *
+ * @generated from enum bitwars.ColonizeRejectionReason
+ */
+export enum ColonizeRejectionReason {
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_ACTOR_UNSUPPORTED = 1;
+   */
+  ACTOR_UNSUPPORTED = 1,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_ACTOR_MISSING = 2;
+   */
+  ACTOR_MISSING = 2,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_ACTOR_NOT_OWNED = 3;
+   */
+  ACTOR_NOT_OWNED = 3,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_ACTOR_DEAD = 4;
+   */
+  ACTOR_DEAD = 4,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_TARGET_MISSING = 5;
+   */
+  TARGET_MISSING = 5,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_TARGET_WRONG_TYPE = 6;
+   */
+  TARGET_WRONG_TYPE = 6,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_TARGET_NOT_NEUTRAL = 7;
+   */
+  TARGET_NOT_NEUTRAL = 7,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_TARGET_DEAD = 8;
+   */
+  TARGET_DEAD = 8,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_TARGET_NO_DEPOSIT = 9;
+   */
+  TARGET_NO_DEPOSIT = 9,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_OUT_OF_RANGE = 10;
+   */
+  OUT_OF_RANGE = 10,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_CONTENT_CHANGED = 11;
+   */
+  CONTENT_CHANGED = 11,
+
+  /**
+   * @generated from enum value: COLONIZE_REJECTION_REASON_INTERRUPTED = 12;
+   */
+  INTERRUPTED = 12,
+}
+
+/**
+ * Describes the enum bitwars.ColonizeRejectionReason.
+ */
+export const ColonizeRejectionReasonSchema: GenEnum<ColonizeRejectionReason> = /*@__PURE__*/
+  enumDesc(file_intent, 3);
 

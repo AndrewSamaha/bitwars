@@ -12,7 +12,7 @@ export type StreamEntity = {
   vel?: Pos;
   force?: Pos;
   resources?: Array<{ resource_type: string; amount: number }>;
-  supply?: { depot_id: number | string; delivery_depot_id?: number | string; missing_resources: string[]; operational: boolean; waiting_for: string };
+  supply?: { depot_id: number | string; delivery_depot_id?: number | string; missing_resources: string[]; operational: boolean; waiting_for: string } | null;
   resource_deposit?: { amount: number; remaining: number } | null;
 };
 
@@ -55,6 +55,8 @@ type DeltaPayload = {
   type: "delta";
   tick: number | string;
   removed_entity_ids?: Array<number | string>;
+  /** Authoritative world removals that must not produce destruction cues. */
+  non_destructive_removed_entity_ids?: Array<number | string>;
   /** Connection-local visibility loss, not an authoritative world removal. */
   hidden_entity_ids?: Array<number | string>;
   updates: StreamEntity[];
@@ -170,9 +172,11 @@ export class VisibilityFilter {
     const move_order_updates = delta.move_order_updates?.filter((order) => order.player_id === this.playerId);
     const move_order_removals = delta.move_order_removals?.filter((order) => order.player_id === this.playerId);
     if (updates.length === 0 && removed.length === 0 && hidden.length === 0 && !delta.remembered_entity_updates?.length && !delta.forgotten_entity_ids?.length && !collector_state_updates?.length && !combat_effect_state_updates?.length && !move_order_updates?.length && !move_order_removals?.length && !sentry_order_updates?.length && !sentry_order_removals?.length && !escort_order_updates?.length && !escort_order_removals?.length) return undefined;
+    const removedIds = delta.non_destructive_removed_entity_ids?.length ? new Set(removed.map(idOf)) : undefined;
     return {
       ...delta,
       removed_entity_ids: removed,
+      non_destructive_removed_entity_ids: delta.non_destructive_removed_entity_ids?.filter(id => removedIds?.has(idOf(id))),
       hidden_entity_ids: hidden,
       updates,
       collector_state_updates,

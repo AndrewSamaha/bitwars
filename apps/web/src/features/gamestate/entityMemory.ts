@@ -25,7 +25,7 @@ export function reconcileRememberedEntity(
     // Preserve UI references, but never retain hidden live state or movement/actions.
     if (!existing.remembered) {
       for (const component of [
-        "vel", "health", "supply", "resources", "resource_deposit", "collector_state",
+        "vel", "authoritative_pos", "health", "supply", "resources", "resource_deposit", "collector_state",
         "combat_effect_state", "radiation_damage_last_at", "radiation_shed_started_at",
         "active_intent_kind", "active_intent_id", "active_intent_started_tick",
         "active_intent_move_target", "selectable",

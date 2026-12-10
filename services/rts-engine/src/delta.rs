@@ -36,6 +36,8 @@ pub fn compute_delta(
             resources: None,
             damage_type: None,
             supply: None,
+            clear_resource_deposit: false,
+            clear_supply: false,
         };
 
         if let Some(pe) = prev_by_id.get(&ce.id) {
@@ -53,12 +55,16 @@ pub fn compute_delta(
                     ed.damage_type = Some("radiation".to_string());
                 }
             }
-            if pe.supply != ce.supply { ed.supply = ce.supply.clone(); }
+            if pe.supply != ce.supply {
+                ed.supply = ce.supply.clone();
+                ed.clear_supply = ce.supply.is_none();
+            }
             if pe.resources != ce.resources {
                 ed.resources = ce.resources.clone();
             }
             if pe.resource_deposit != ce.resource_deposit {
                 ed.resource_deposit = ce.resource_deposit.clone();
+                ed.clear_resource_deposit = ce.resource_deposit.is_none();
             }
             if let (Some(cp), Some(pp)) = (&ce.pos, &pe.pos) {
                 if (cp.x - pp.x).abs() > eps_pos || (cp.y - pp.y).abs() > eps_pos {
@@ -108,6 +114,8 @@ pub fn compute_delta(
             || ed.supply.is_some()
             || ed.resources.is_some()
             || ed.resource_deposit.is_some()
+            || ed.clear_resource_deposit
+            || ed.clear_supply
         {
             updates.push(ed);
         }
@@ -165,6 +173,7 @@ pub fn compute_delta(
     Delta {
         player_knowledge_updates: Vec::new(),
         kinetic_removals: Vec::new(),
+        non_destructive_removed_entity_ids: Vec::new(),
         sentry_order_updates: Vec::new(),
         sentry_order_removals: Vec::new(),
         escort_order_updates: Vec::new(),

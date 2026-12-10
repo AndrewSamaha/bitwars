@@ -39,7 +39,7 @@ export type HUDState = {
   selectedSet: Set<EntityId>;       // fast membership checks
   selectedAction:
     | "Assign" | "Escort" | "Sentry" | "Convoy" | "Move" | "Repair" | "Measure"
-    | "Collect" | "Build" | "Upgrade" | "Research" | "SelfDestruct"
+    | "Collect" | "Build" | "Upgrade" | "Colonize" | "Research" | "SelfDestruct"
     | { kind: "Deliver" | "Transport" | "Resupply"; resourceTypeIds: string[]; donorId?: string }
     | null;
   panels: HUDPanels;

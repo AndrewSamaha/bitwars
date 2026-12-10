@@ -443,6 +443,19 @@ impl SpawnConfig {
         self.resource_amounts.get(id).map(|d| d.average).or(node.amount)
     }
 
+    /// Configured starting stock after capping each resource at the recipient's capacity.
+    ///
+    /// The shipped default grant targets the inhabited planet. Legacy starts whose
+    /// recipient holds less receive the clamped amount instead of rejecting the config.
+    pub fn starting_resource_amount(&self, content: &crate::content::ContentPack, resource: &str) -> f64 {
+        let capacity = content
+            .get(&self.starting_resources_recipient_type)
+            .and_then(|def| def.max_capacity.get(resource).copied())
+            .unwrap_or(0.0) as f64;
+        let configured = self.starting_resources.get(resource).copied().unwrap_or(0).max(0) as f64;
+        configured.min(capacity)
+    }
+
     pub fn validate_content(&self, content: &crate::content::ContentPack) -> Result<()> {
         self.validate()?;
         let mut ids: Vec<&str> = self.exposure.sources.keys().map(String::as_str).collect();
@@ -523,11 +536,14 @@ impl SpawnConfig {
                 let def = content
                     .get(&self.starting_resources_recipient_type)
                     .unwrap();
+                // Grants above a supported capacity are clamped when applied; only a
+                // positive grant to a recipient with no capacity for it is an error.
                 for (resource, amount) in &self.starting_resources {
                     anyhow::ensure!(
-                        *amount as f64
-                            <= def.max_capacity.get(resource).copied().unwrap_or(0.0) as f64,
-                        "starting {resource} exceeds capacity"
+                        *amount == 0
+                            || def.max_capacity.get(resource).copied().unwrap_or(0.0) > 0.0,
+                        "starting resource recipient {} cannot hold {resource}",
+                        self.starting_resources_recipient_type
                     );
                 }
             }
@@ -686,6 +702,42 @@ mod tests {
         let legacy: SpawnConfig = serde_yaml::from_str(&source).unwrap();
         assert!(legacy.player_starts.inhabited_planet_type.is_none());
         legacy.validate_content(&content).unwrap();
+    }
+
+    #[test]
+    fn starting_grants_clamp_to_the_recipient_and_require_supported_resources() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let content = crate::content::ContentPack::load(&root.join("../../packages/content/entities.yaml")).unwrap();
+        let config = SpawnConfig::load(&root.join("config/spawn.yaml")).unwrap();
+        // The default grant fits the inhabited planet exactly.
+        for (resource, amount) in &config.starting_resources {
+            assert_eq!(config.starting_resource_amount(&content, resource), *amount as f64);
+        }
+        // Legacy habitat recipients hold less than the grant and receive the cap.
+        let mut legacy = config.clone();
+        legacy.player_starts.inhabited_planet_type = None;
+        legacy.loadouts[0].remove("planet_blue_inhabitated");
+        legacy.loadouts[0].insert("habitat".into(), 1);
+        legacy.starting_resources_recipient_type = "habitat".into();
+        legacy.validate_content(&content).unwrap();
+        let capacity = &content.get("habitat").unwrap().max_capacity;
+        for (resource, amount) in &legacy.starting_resources {
+            assert!(capacity[resource] < *amount as f32);
+            assert_eq!(
+                legacy.starting_resource_amount(&content, resource),
+                capacity[resource] as f64
+            );
+        }
+        // A recipient with no capacity for a granted resource remains invalid.
+        legacy.loadouts[0].insert("planet_blue".into(), 1);
+        legacy.starting_resources_recipient_type = "planet_blue".into();
+        // Every granted resource is unsupported here, so the resource named in the
+        // error depends on map order.
+        assert!(legacy
+            .validate_content(&content)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot hold"));
     }
 
     #[test]

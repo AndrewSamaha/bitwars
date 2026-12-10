@@ -139,7 +139,9 @@ export function validateSpawnContent(config: SpawnConfig, content: SpawnContent)
     if (Object.keys(config.starting_resources).length) {
       const recipient = config.starting_resources_recipient_type;
       if (loadout[recipient] !== 1) throw new Error("Starting resource recipient must appear exactly once");
-      for (const [resource, amount] of Object.entries(config.starting_resources)) if (amount > (types[recipient].max_capacity?.[resource] ?? 0)) throw new Error(`Starting ${resource} exceeds capacity`);
+      // Grants above a supported capacity are clamped when applied; a positive
+      // grant to a recipient with no capacity for the resource is an error.
+      for (const [resource, amount] of Object.entries(config.starting_resources)) if (amount > 0 && (types[recipient].max_capacity?.[resource] ?? 0) <= 0) throw new Error(`Starting resource recipient ${recipient} cannot hold ${resource}`);
     }
     if (!Object.entries(loadout).some(([id,n]) => n>0 && (types[id].speed ?? 0)>0 && types[id].collector?.collects?.includes("minerals"))) throw new Error("Loadout needs a mobile mineral collector");
   }

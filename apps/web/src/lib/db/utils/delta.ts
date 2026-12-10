@@ -138,6 +138,12 @@ export async function emitEventFromBuffer(
               })),
             }
           : undefined,
+        colonizeRejection: record.record.value.colonizeRejection
+          ? {
+              reason: record.record.value.colonizeRejection.reason,
+              planetEntityId: record.record.value.colonizeRejection.planetEntityId?.toString(),
+            }
+          : undefined,
         collectionRejection: record.record.value.collectionRejection
           ? {
               code: record.record.value.collectionRejection.code,

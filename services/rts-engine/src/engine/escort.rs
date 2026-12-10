@@ -546,7 +546,8 @@ impl Engine {
                 .clone();
             let mut member = metadata.clone();
             member.entity_id = slot.entity_id;
-            let outcome = self.intents.try_activate_group_member(
+            let outcome = self.intents.activate_in_world(
+                &mut self.state.entities,
                 pb::Intent {
                     kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
                         entity_id: slot.entity_id,
@@ -556,6 +557,7 @@ impl Engine {
                 },
                 member,
                 &entity_type,
+                true,
             );
             canceled.extend(outcome.canceled);
             self.intents.detach_convoy_member(slot.entity_id);
@@ -568,14 +570,8 @@ impl Engine {
         }
         self.intents.escorts.push(order.clone());
         self.persist_escort_changes().await?;
-        for (_, old) in canceled {
-            self.emit_lifecycle_event(
-                &old,
-                pb::LifecycleState::Canceled,
-                pb::LifecycleReason::Interrupted,
-                self.state.tick,
-            )
-            .await?;
+        for (_, old, detail) in canceled {
+            self.emit_activation_interruption(&old, detail.as_ref()).await?;
         }
         for slot in order.slots {
             let mut member = metadata.clone();

@@ -26,7 +26,7 @@ pub struct ActiveIntent {
 /// Result of claiming an active action slot. Move route edits use a separate path.
 pub struct ActivationOutcome {
     /// Intents that were canceled by this activation (REPLACE_ACTIVE preemption).
-    pub canceled: Vec<(u64, IntentMetadata)>,
+    pub canceled: Vec<(u64, IntentMetadata, Option<pb::ColonizeRejectionDetail>)>,
     /// The intent was started: (entity_id, metadata). None if rejected.
     pub started: Option<(u64, IntentMetadata)>,
     /// True if the intent was rejected because the entity already has an active intent
@@ -118,6 +118,7 @@ impl IntentManager {
             pb::intent::Kind::Research(r) => Some(r.entity_id),
             pb::intent::Kind::Deliver(d) => Some(d.entity_id),
             pb::intent::Kind::Resupply(r) => Some(r.entity_id),
+            pb::intent::Kind::Colonize(c) => Some(c.entity_id),
         }
     }
 
@@ -146,6 +147,34 @@ impl IntentManager {
         entity_type_id: &str,
     ) -> ActivationOutcome {
         self.try_activate_with_role(intent, metadata, entity_type_id, true)
+    }
+
+    /// Commit derived passive-system eligibility with the action slot, before
+    /// callers perform any persistence or lifecycle publication.
+    pub(super) fn activate_in_world(
+        &mut self,
+        entities: &mut [pb::Entity],
+        intent: pb::Intent,
+        metadata: IntentMetadata,
+        entity_type_id: &str,
+        group_member: bool,
+    ) -> ActivationOutcome {
+        let outcome = if group_member {
+            self.try_activate_group_member(intent, metadata, entity_type_id)
+        } else {
+            self.try_activate(intent, metadata, entity_type_id)
+        };
+        if let Some((id, _)) = &outcome.started {
+            let kind = self.current_action.get(id).and_then(|active| match active.action.exec.as_ref() {
+                Some(pb::action_state::Exec::Upgrade(_)) => Some("upgrade"),
+                Some(pb::action_state::Exec::Colonize(_)) => Some("colonize"),
+                _ => None,
+            });
+            if let Some(entity) = entities.iter_mut().find(|entity| entity.id == *id) {
+                super::state::set_channel(entity, kind);
+            }
+        }
+        outcome
     }
 
     fn try_activate_with_role(
@@ -199,7 +228,15 @@ impl IntentManager {
                 // Cancel current if present, then start new
                 if let Some(active) = self.current_action.remove(&entity_id) {
                     log_cancel(&active.metadata, entity_id, "replace_active");
-                    canceled.push((entity_id, active.metadata));
+                    let detail = match active.action.exec {
+                        Some(pb::action_state::Exec::Colonize(channel)) => Some(
+                            super::colonize::rejection_detail(
+                                Some(channel.planet_entity_id), pb::ColonizeRejectionReason::Interrupted,
+                            ),
+                        ),
+                        _ => None,
+                    };
+                    canceled.push((entity_id, active.metadata, detail));
                 }
             }
             pb::IntentPolicy::Append | pb::IntentPolicy::ClearThenAppend => {}
@@ -335,6 +372,10 @@ impl IntentManager {
                         finished.push(*eid);
                     }
                 }
+                // Colonization is a channel owned by the engine's channel
+                // advance. It never moves and must never be finished here, so
+                // it is deliberately absent from `finished`.
+                Some(pb::action_state::Exec::Colonize(_)) => {}
                 _ => {}
             }
         }
@@ -487,6 +528,12 @@ fn make_action_state_from_intent(intent: pb::Intent, default_stop_radius: f32) -
                     target_id: r.target_id,
                 }));
             }
+            pb::intent::Kind::Colonize(c) => {
+                exec = Some(pb::action_state::Exec::Colonize(pb::ColonizeState {
+                    planet_entity_id: c.planet_entity_id,
+                    progress: 0.0,
+                }));
+            }
         }
     } else {
         warn!("intent had no kind; ignoring");
@@ -522,6 +569,7 @@ fn log_start(metadata: &IntentMetadata, action: &pb::ActionState, entity_id: u64
         Some(pb::action_state::Exec::Research(_)) => "Research",
         Some(pb::action_state::Exec::Deliver(d)) => if d.donor_id == 0 { "Deliver" } else { "Transport" },
         Some(pb::action_state::Exec::Resupply(_)) => "Resupply",
+        Some(pb::action_state::Exec::Colonize(_)) => "Colonize",
         None => "Unknown",
     };
     trace_start(metadata, kind, entity_id);
@@ -538,6 +586,7 @@ fn log_finish(metadata: &IntentMetadata, action: &pb::ActionState, entity_id: u6
         Some(pb::action_state::Exec::Research(_)) => "Research",
         Some(pb::action_state::Exec::Deliver(d)) => if d.donor_id == 0 { "Deliver" } else { "Transport" },
         Some(pb::action_state::Exec::Resupply(_)) => "Resupply",
+        Some(pb::action_state::Exec::Colonize(_)) => "Colonize",
         None => "Unknown",
     };
     info!(
@@ -604,8 +653,14 @@ mod tests {
     }
 
     fn make_metadata(intent_id_byte: u8, policy: pb::IntentPolicy) -> IntentMetadata {
+        make_metadata_for(0, intent_id_byte, policy)
+    }
+
+    /// Production fills `entity_id` from the envelope target before activation, so
+    /// tests that assert on finished metadata must supply the acting entity.
+    fn make_metadata_for(entity_id: u64, intent_id_byte: u8, policy: pb::IntentPolicy) -> IntentMetadata {
         IntentMetadata {
-            entity_id: 0,
+            entity_id,
             intent_id: vec![intent_id_byte; 16],
             client_cmd_id: vec![intent_id_byte + 1; 16],
             player_id: "tester".into(),
@@ -827,5 +882,111 @@ mod tests {
                 target_id: 42
             }))
         ));
+    }
+
+    #[test]
+    fn colonize_intent_starts_a_targeted_channel_without_advancing_it() {
+        let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
+        let intent = pb::Intent {
+            kind: Some(pb::intent::Kind::Colonize(pb::ColonizeIntent {
+                entity_id: 4,
+                planet_entity_id: 9,
+            })),
+        };
+
+        let outcome = manager.try_activate(
+            intent,
+            make_metadata(4, pb::IntentPolicy::ReplaceActive),
+            "habitat",
+        );
+        assert!(outcome.started.is_some(), "protocol seam accepts the intent structurally");
+        assert!(!outcome.rejected_busy);
+
+        let active = manager
+            .active_intents()
+            .get(&4)
+            .expect("colonize action is active");
+        let Some(pb::action_state::Exec::Colonize(state)) = active.action.exec.as_ref() else {
+            panic!("colonize action state missing");
+        };
+        assert_eq!(state.planet_entity_id, 9);
+        assert_eq!(state.progress, 0.0);
+
+        // The seam owns no channel timing: eligibility, range revalidation, and
+        // completion land with the engine integration task. Advancing ticks must
+        // not finish or panic on the placeholder action.
+        let mut state = GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
+            tick: 0,
+            entities: vec![pb::Entity {
+                id: 4,
+                entity_type_id: "habitat".into(),
+                owner_player_id: "tester".into(),
+                health: 400.0,
+                pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }),
+                ..Default::default()
+            }],
+            technologies: Default::default(),
+        };
+        let finished = manager.follow_targets(&mut state, 90.0, 1.0);
+        assert!(finished.is_empty());
+        assert!(manager.active_intents().contains_key(&4));
+    }
+
+    /// The channel owns no move route, so `follow_targets` must never treat it
+    /// as an arrived Move: it survives every tick and only the conversion path
+    /// (engine integration) may finish it with a lifecycle completion.
+    #[test]
+    fn colonize_channel_survives_many_ticks_without_finishing() {
+        let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
+        manager.try_activate(
+            pb::Intent {
+                kind: Some(pb::intent::Kind::Colonize(pb::ColonizeIntent {
+                    entity_id: 4,
+                    planet_entity_id: 9,
+                })),
+            },
+            make_metadata_for(4, 4, pb::IntentPolicy::ReplaceActive),
+            "habitat",
+        );
+        let mut state = GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
+            tick: 0,
+            entities: vec![pb::Entity {
+                id: 4,
+                entity_type_id: "habitat".into(),
+                owner_player_id: "tester".into(),
+                health: 400.0,
+                pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }),
+                ..Default::default()
+            }],
+            technologies: Default::default(),
+        };
+        for tick in 0..600 {
+            state.tick = tick;
+            let finished = manager.follow_targets(&mut state, 90.0, 0.25);
+            assert!(
+                finished.is_empty(),
+                "colonize must not finish through follow_targets on tick {tick}"
+            );
+            assert!(manager.active_intents().contains_key(&4));
+            // The placeholder channel does not move its actor either.
+            assert_eq!(state.entities[0].pos, Some(pb::Vec2 { x: 0.0, y: 0.0 }));
+        }
+        assert_eq!(
+            manager.active_intents()[&4].action.exec,
+            Some(pb::action_state::Exec::Colonize(pb::ColonizeState {
+                planet_entity_id: 9,
+                progress: 0.0,
+            }))
+        );
+        // Only the engine's explicit completion path finishes the channel, and
+        // the intent it reports is the colonize one.
+        let metadata = manager.finish(4).expect("explicit completion removes the channel");
+        assert_eq!(metadata.entity_id, 4, "finished channel reports its acting habitat");
+        assert_eq!(metadata.intent_id, vec![4_u8; 16]);
+        assert!(manager.active_intents().is_empty());
     }
 }

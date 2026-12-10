@@ -6,6 +6,8 @@ export const GAMESTATE_UPDATED_EVENT = "bitwars:gamestate-updated";
 export const LASER_SHOT_EVENT = "bitwars:laser-shot";
 export const ENTITY_EXPLODED_EVENT = "bitwars:entity-exploded";
 export const ENTITY_DETECTED_EVENT = "bitwars:entity-detected";
+export const COLONIZE_COMPLETED_EVENT = "bitwars:colonize-completed";
+export const COLONIZE_STATUS_EVENT = "bitwars:colonize-status";
 export const BUILD_COMPLETED_EVENT = "bitwars:build-completed";
 export const MINIMUM_DISTANCE_VIOLATION_EVENT = "bitwars:minimum-distance-violation";
 export const BUILD_REJECTED_EVENT = "bitwars:build-rejected";
@@ -175,4 +177,21 @@ export function dispatchLaserShot(payload: {
     origin: payload.origin, target: payload.target,
     attackerId: laserEntityId(payload.attacker_id), targetId: laserEntityId(payload.target_id),
   } }));
+}
+
+export type ColonizeStatusDetail = {
+  actorEntityId: string;
+  planetEntityId?: string;
+  state: "running" | "cancelled" | "rejected" | "completed";
+  reason?: number;
+  lifecycleReason?: number;
+};
+
+export function dispatchColonizeStatus(detail: ColonizeStatusDetail) {
+  window.dispatchEvent(new CustomEvent<ColonizeStatusDetail>(COLONIZE_STATUS_EVENT, { detail }));
+}
+
+/** The focus target is the surviving planet, never the consumed habitat. */
+export function dispatchColonizeCompleted(planet: Entity) {
+  window.dispatchEvent(new CustomEvent<Entity>(COLONIZE_COMPLETED_EVENT, { detail: planet }));
 }

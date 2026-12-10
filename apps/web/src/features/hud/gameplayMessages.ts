@@ -1,4 +1,4 @@
-import { LASER_SHOT_EVENT, laserEntityId, type LaserShotDetail, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
+import { LASER_SHOT_EVENT, laserEntityId, type LaserShotDetail, COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
 import { game, type Entity } from "@/features/gamestate/world";
 import type { MessageInput } from "./messages";
 
@@ -41,6 +41,7 @@ export function subscribeGameplayMessages(target: EventTarget, publish: (input: 
     [ENTITY_UNDER_ATTACK_EVENT, "entity-under-attack"],
     [ENTITY_DETECTED_EVENT, "entity-detected"],
     [BUILD_COMPLETED_EVENT, "build-completed"],
+    [COLONIZE_COMPLETED_EVENT, "colonize-completed"],
     [ENTITY_EXPLODED_EVENT, "entity-exploded"],
   ] as const) {
     listen(name, event => {

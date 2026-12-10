@@ -1094,6 +1094,7 @@ mod tests {
             upgrades: Vec::new(),
             requires_technologies: None,
             researches: Vec::new(),
+            colonizes: None,
         };
         let mut worker = raider.clone();
         worker.combat = None;

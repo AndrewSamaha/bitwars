@@ -116,6 +116,7 @@ const gestureDefaults = Object.freeze({
     escortTap: "target.escortLeader",
     transferTap: "target.transferDepot",
     repairTap: "target.repairEntity",
+    colonizeTap: "target.colonizePlanet",
   } as const),
 });
 

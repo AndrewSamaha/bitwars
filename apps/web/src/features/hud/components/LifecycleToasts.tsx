@@ -1,5 +1,7 @@
 "use client";
 
+import { COLONIZE_STATUS_EVENT, type ColonizeStatusDetail } from "@/features/gamestate/events";
+
 import { AlertTriangle, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -99,6 +101,10 @@ export default function LifecycleToasts() {
       const detail = (event as CustomEvent<MinimumDistanceViolationDetail>).detail;
       if (detail) publishMessage({ kind: "collection-spacing-blocked", detail });
     };
+    const onColonizeStatus = (event: Event) => {
+      const detail = (event as CustomEvent<ColonizeStatusDetail>).detail;
+      if (detail?.state === "cancelled" || detail?.state === "rejected") publishMessage({ kind: "colonize-status", detail });
+    };
     const onBuildRejected = (event: Event) => {
       const detail = (event as CustomEvent<BuildRejectedDetail>).detail;
       if (detail) publishMessage({ kind: "build-rejected", detail });
@@ -166,6 +172,7 @@ export default function LifecycleToasts() {
     window.addEventListener(COLLECTION_DROPOFF_BLOCKED_EVENT, onDropoffBlocked);
     window.addEventListener(COLLECT_COMMAND_EVENT, onCollectCommand);
     window.addEventListener(MINIMUM_DISTANCE_VIOLATION_EVENT, onMinimumDistanceViolation);
+    window.addEventListener(COLONIZE_STATUS_EVENT, onColonizeStatus);
     window.addEventListener(BUILD_REJECTED_EVENT, onBuildRejected);
     window.addEventListener(COLLECTION_REJECTED_EVENT, onCollectionRejected);
     window.addEventListener(COLLECTION_ROUTING_BLOCKED_EVENT, onCollectionRoutingBlocked);
@@ -180,6 +187,7 @@ export default function LifecycleToasts() {
       window.removeEventListener(COLLECTION_DROPOFF_BLOCKED_EVENT, onDropoffBlocked);
       window.removeEventListener(COLLECT_COMMAND_EVENT, onCollectCommand);
       window.removeEventListener(MINIMUM_DISTANCE_VIOLATION_EVENT, onMinimumDistanceViolation);
+      window.removeEventListener(COLONIZE_STATUS_EVENT, onColonizeStatus);
       window.removeEventListener(BUILD_REJECTED_EVENT, onBuildRejected);
       window.removeEventListener(COLLECTION_REJECTED_EVENT, onCollectionRejected);
       window.removeEventListener(COLLECTION_ROUTING_BLOCKED_EVENT, onCollectionRoutingBlocked);

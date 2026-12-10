@@ -5,6 +5,7 @@ import { v4 as uuid } from "uuid";
 // ── Types ──────────────────────────────────────────────────────────────────
 
 export type EntityTypeDef = {
+  colonizes?: { entity_type_id: string; duration_seconds: number; range: number };
   /** Client behavior when an entity of this type leaves sensor coverage. */
   fog_memory: "retain_last_known" | "forget_when_hidden";
   speed: number;

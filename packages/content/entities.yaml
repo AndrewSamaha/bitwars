@@ -72,7 +72,6 @@ entity_types:
       - duration_seconds: 1
         entity_type_id: dead_planet_blue
       - entity_type_id: planet_ice
-      - entity_type_id: planet_blue_inhabitated
     fog_memory: retain_last_known
     health: 100
     hull_radius: 50
@@ -270,6 +269,11 @@ entity_types:
       proximity_rate_per_second: 5
       transport_rate_per_second: 0
       vfx: solar_proximity
+    colonizes:
+      becomes: planet_blue_inhabitated
+      duration_seconds: 120
+      entity_type_id: planet_blue
+      range: 1200
     combat:
       acquisition_range: 500
       attacks:
