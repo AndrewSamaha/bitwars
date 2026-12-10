@@ -59,7 +59,7 @@ habitat:
     entity_type_id: planet_blue            # required, target type
     becomes: planet_blue_inhabitated       # required, resulting type
     duration_seconds: 120                   # required, positive, finite
-    range: 1200                             # required, positive, finite
+    range: 50                               # required, positive, finite
 ```
 
 - Field name `colonizes`, a single optional option object (`ColonizeOptionDef`),

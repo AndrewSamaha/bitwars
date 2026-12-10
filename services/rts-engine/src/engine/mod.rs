@@ -7750,7 +7750,11 @@ mod colonize_restore_tests {
             .join("../../packages/content/entities.yaml")).unwrap()
     }
 
-    fn world(planet_type: &str) -> GameState {
+    fn habitat_colonize_range(pack: &ContentPack) -> f32 {
+        pack.entity_types["habitat"].colonizes.as_ref().unwrap().range
+    }
+
+    fn world(pack: &ContentPack, planet_type: &str) -> GameState {
         GameState {
             discovered_entities: Default::default(),
             generation: Default::default(),
@@ -7760,7 +7764,7 @@ mod colonize_restore_tests {
                 pb::Entity { id: 4, entity_type_id: "habitat".into(), owner_player_id: "alice".into(),
                     health: 400.0, pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() },
                 pb::Entity { id: 9, entity_type_id: planet_type.into(), owner_player_id: UNIVERSE_OWNER.into(),
-                    health: 100.0, pos: Some(pb::Vec2 { x: 100.0, y: 0.0 }),
+                    health: 100.0, pos: Some(pb::Vec2 { x: habitat_colonize_range(pack) / 2.0, y: 0.0 }),
                     resource_deposit: Some(pb::ResourceDeposit { amount: 50.0, remaining: 20.0 }),
                     ..Default::default() },
             ],
@@ -7778,56 +7782,56 @@ mod colonize_restore_tests {
     #[test]
     fn checkpointed_channel_restores_with_target_and_snapshot_progress() {
         let pack = content();
-        let state = world("planet_blue");
+        let state = world(&pack, "planet_blue");
         assert_eq!(restore_colonize(&tracking(), &state, &pack), Some((9, 0.35)));
     }
 
     #[test]
     fn invalid_checkpointed_channel_is_dropped_not_resumed() {
         let pack = content();
-        let mut state = world("planet_blue");
+        let mut state = world(&pack, "planet_blue");
         // The planet changed type out from under the channel.
         state.entities[1].entity_type_id = "planet_ice".into();
         assert!(restore_colonize(&tracking(), &state, &pack).is_none());
         assert_eq!(colonize_drop_reason(&tracking(), &state, &pack), pb::ColonizeRejectionReason::ContentChanged);
 
         // The actor lost ownership.
-        let state = world("planet_blue");
+        let state = world(&pack, "planet_blue");
         let mut lost = tracking();
         lost.player_id = "bob".into();
         assert!(restore_colonize(&lost, &state, &pack).is_none());
         assert_eq!(colonize_drop_reason(&lost, &state, &pack), pb::ColonizeRejectionReason::Interrupted);
 
         // The actor died.
-        let mut dead = world("planet_blue");
+        let mut dead = world(&pack, "planet_blue");
         dead.entities[0].health = 0.0;
         assert!(restore_colonize(&tracking(), &dead, &pack).is_none());
         assert_eq!(colonize_drop_reason(&tracking(), &dead, &pack), pb::ColonizeRejectionReason::Interrupted);
 
         // The planet died.
-        let mut dead_planet = world("planet_blue");
+        let mut dead_planet = world(&pack, "planet_blue");
         dead_planet.entities[1].health = 0.0;
         assert!(restore_colonize(&tracking(), &dead_planet, &pack).is_none());
 
         // Legacy saves spell the universe owner "neutral"; the channel still resumes.
-        let mut legacy = world("planet_blue");
+        let mut legacy = world(&pack, "planet_blue");
         legacy.entities[1].owner_player_id = "neutral".into();
         assert_eq!(restore_colonize(&tracking(), &legacy, &pack), Some((9, 0.35)));
 
         // A target that is already inhabited cannot resume either.
-        assert!(restore_colonize(&tracking(), &world("planet_blue_inhabitated"), &pack).is_none());
+        assert!(restore_colonize(&tracking(), &world(&pack, "planet_blue_inhabitated"), &pack).is_none());
 
-        let mut separated = world("planet_blue");
-        separated.entities[1].pos.as_mut().unwrap().x = 1201.0;
+        let mut separated = world(&pack, "planet_blue");
+        separated.entities[1].pos.as_mut().unwrap().x = habitat_colonize_range(&pack) + 1.0;
         assert!(restore_colonize(&tracking(), &separated, &pack).is_none());
         for (amount, remaining) in [(0.0, 20.0), (50.0, 0.0)] {
-            let mut empty = world("planet_blue");
+            let mut empty = world(&pack, "planet_blue");
             empty.entities[1].resource_deposit = Some(pb::ResourceDeposit { amount, remaining });
             assert!(restore_colonize(&tracking(), &empty, &pack).is_none());
         }
 
         // A target that is no longer neutral cannot resume either.
-        let mut claimed = world("planet_blue");
+        let mut claimed = world(&pack, "planet_blue");
         claimed.entities[1].owner_player_id = "bob".into();
         assert!(restore_colonize(&tracking(), &claimed, &pack).is_none());
 
@@ -7835,13 +7839,13 @@ mod colonize_restore_tests {
         let mut corrupt = tracking();
         corrupt.snapshot_progress = Some(f32::NAN);
         corrupt.progress = None;
-        assert!(restore_colonize(&corrupt, &world("planet_blue"), &pack).is_none());
+        assert!(restore_colonize(&corrupt, &world(&pack, "planet_blue"), &pack).is_none());
     }
 
     #[test]
     fn active_channel_checkpoint_round_trip_finishes_without_double_transfer() {
         let pack = content();
-        let mut world = world("planet_blue");
+        let mut world = world(&pack, "planet_blue");
         set_resource_amount(&mut world.entities[0], "energy", 75.0);
         let snapshot = pb::Snapshot { tick: world.tick as i64, entities: world.entities.clone(), ..Default::default() };
         let snapshot = pb::Snapshot::decode(snapshot.encode_to_vec().as_slice()).unwrap();
@@ -7877,7 +7881,7 @@ mod colonize_restore_tests {
     #[test]
     fn channel_option_removed_by_content_is_reported_as_content_changed() {
         let pack = content();
-        let state = world("planet_blue");
+        let state = world(&pack, "planet_blue");
         let mut candidate = pack.clone();
         candidate.entity_types.get_mut("habitat").unwrap().colonizes = None;
         assert_eq!(colonize_drop_reason(&tracking(), &state, &candidate), pb::ColonizeRejectionReason::ContentChanged);

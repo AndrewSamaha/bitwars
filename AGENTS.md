@@ -7,18 +7,22 @@ Use the `bitwars_game_query` MCP tools when available to access those endpoints
 without shell network requests. The `bitwars_player` MCP is the player interface;
 game-query provides authoritative inspection without logging in as a player.
 
-For workmux integration or delegated task assignments, read
-[`docs/workmux-workflow.v5.md`](docs/workmux-workflow.v5.md) and follow the
-[`workmux-integration` skill](.agents/skills/workmux-integration/SKILL.md).
-Local `main` is reserved for syncing with GitHub; never merge feature/task work
-into it. Task work merges into the integration feature branch, which reaches
-`main` through its PR. Stop and follow v5 recovery guidance if local `main`
-shows ahead/diverged commits.
-Integration agents delegate feature implementation and corrections, then own
-review, merging, and validation. Task agents commit their results, write a local
-completion report, and notify the integration target supplied in their brief.
-Integration agents monitor outstanding tasks and continue through review and
-validation when notified; a `done` status alone does not mean acceptance.
+## Delegated work
+
+**Tesselate is the only delegation workflow for Bitwars.** Follow the installed
+`tesselate-workflow` skill and [Bitwars' Tesselate workflow](docs/tesselate-workflow.md)
+for delegated planning, implementation, review, and corrections. Do not use
+Workmux or switch to another agent launcher when a Tesselate run is blocked.
+
+The human-facing driver coordinates the run and relays approval requests. It
+does not implement fixes or run tests for the workers. Use Tesselate's review
+and validation results to assess the specific commit being delivered; a worker
+finishing is not acceptance.
+
+Local `main` is only for syncing with GitHub. Start runs from synced `main`,
+integrate into a separate feature branch, and land changes through a PR. If
+local `main` is ahead of or has diverged from its upstream, stop and preserve
+its commits before attempting recovery.
 
 ## Architecture and tick performance
 

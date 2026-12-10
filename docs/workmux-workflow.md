@@ -1,5 +1,9 @@
 # Workmux integration workflow
 
+> **Retired.** Kept for historical reference only. For current Bitwars
+> delegation, use the [Tesselate workflow](./tesselate-workflow.md). The
+> Workmux launcher, project config, and skill are no longer maintained here.
+
 Use one worktree as the integration environment and the only place running the server and Next.js app. Give each independent task its own workmux worktree and agent. The integration branch is the branch checked out in the integration worktree; do not assume it is `main`.
 
 1. **Dispatch:** Make sure the starting point is committed on the integration branch. Write a self-contained task prompt with acceptance criteria and local checks. From this repository, create the agent worktree in the background:
