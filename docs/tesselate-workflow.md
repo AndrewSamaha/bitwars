@@ -25,10 +25,19 @@ it is not an alternative way to dispatch agents.
 - The human-facing driver sets scope, routes decisions, and reads evidence. It
   does not write fixes, run tests, or override human-owned approvals. Let the
   supervisor and Tesselate manage assignments, review, and integration.
-- Use Tesselate status and bounded `feature await` calls rather than long shell
-  polling loops. On a stop, inspect the recorded reason and route the correction
-  through Tesselate. If the run cannot accept a correction, report the blocker
-  and agree on recovery; do not switch orchestrators or silently skip a gate.
+- Start `continue` and `resume` as a detached background job, never in the
+  foreground: they drive the run until it next needs a driver, and a foreground
+  call that dies takes the supervisor with it. Workers keep their commits, but
+  the round's result is not recorded and has to be resumed.
+- Watch with `status`, not with a blocking wait. Report progress when the person
+  asks; keep taking other work meanwhile. `feature await` is for unattended
+  scripts, and a driver that blocks for a whole round cannot respond.
+- One driver command at a time; a second `continue`/`resume` fails on the driver
+  lock by design. With the default two-assignment cap, two-review gates sit at
+  partial progress for a while — that is normal, not a stall.
+- On a stop, inspect the recorded reason and route the correction through
+  Tesselate. If the run cannot accept a correction, report the blocker and agree
+  on recovery; do not switch orchestrators or silently skip a gate.
 - Choose a validation command that covers the changed surfaces. For engine and
   web changes together, an engine-only check is not enough. If one command is
   required, use a checked-in validation entry point that runs the needed checks,
