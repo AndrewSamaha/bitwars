@@ -1,44 +1,65 @@
 # Chaining Move destinations
 
-Select an entity with the Move ability and activate Move using its button in the
-Entity Details panel or its assigned shortcut. A plain world click submits one
-Move destination and deselects Move. To chain destinations, hold Shift and click
-world locations in the order you want the entity to visit them. Each click
-submits its destination without waiting for Shift to be released.
-
-Releasing Shift after chaining deselects **Move** in the Entity Details panel.
-It does not deselect the entity or cancel submitted destinations. The next world
-click follows normal selection behavior and sends no Move destination order
-unless the player activates Move again.
+Select an entity with the Move ability and activate Move using its Entity
+Details button or assigned shortcut. A plain world click submits one destination
+and deselects Move. To chain destinations, hold Shift and click locations in the
+order you want the entity to visit them. Each completed click submits its
+location immediately; it does not wait for Shift release or server confirmation.
+The server still decides whether a submitted destination is accepted.
 
 ## What counts as a click
 
-A world click is the pair of a press and its matching release at the same
-location. A Move destination is submitted only when both events qualify:
+A click includes both mouse-down and its matching mouse-up, without becoming a
+pan or selection box. Mouse-down alone never submits a destination.
 
-- **Move is selected at press.** Activating Move after the press, or finishing a
-  press that began with another action, sends nothing on release. A press that
-  began outside Move stays a select, pan, or box gesture.
-- **Shift is held at press and at release.** Releasing Shift between press and
-  release discards that click: no destination is submitted and nothing is
-  cancelled. The press does not become an ordinary selection click either.
-- **Escape cancels the click.** If Escape (or any other dismissal of the HUD
-  action) happens between press and release, the click submits nothing, whether
-  or not Shift is held. It does not fall back to selecting or replacing the
-  route.
+- The destination mode must be selected before mouse-down and remain active for
+  the same ordered entity selection through mouse-up. Dismissing, switching, or
+  rearming a mode cannot revive an unfinished click from the old activation.
+- For a Shift click, Shift must stay held through mouse-up. Releasing Shift
+  before mouse-up discards that click, even if Shift is pressed again before
+  mouse-up. This applies to the first destination as well as later ones.
+- Escape cancels the unfinished destination click whether Shift is held or not.
+  The release sends no order and does not fall through into selection.
+- A press that began with no action remains an ordinary selection/pan/box
+  gesture. Activating Move before mouse-up does not make it a destination:
+  a plain blank click clears selection, an entity click selects that entity,
+  and a short blank Shift click changes nothing. Move arms the next click.
 
-A cancelled or discarded click leaves the selection and every submitted
-destination as they were. It does not send an order, and it does not cancel
-pending work; the player recovers by clicking again.
+These click-eligibility rules also apply to Sentry and Convoy. Their existing
+submission policies remain unchanged; releasing Shift does not dismiss Sentry
+or Convoy. Plain Move remains a one-shot destination and does not require Shift.
+
+## Ending a Move chain
+
+Releasing Shift after chaining deselects **Move**, not the entities. It neither
+cancels nor resubmits destinations already handed to the intent queue. A
+cancelled or discarded destination click leaves entity selection intact.
+The next world click follows ordinary selection unless Move is activated again.
+
+| State when Shift is released | Result |
+| --- | --- |
+| Move armed, no completed chain and no unfinished Shift click | Move stays armed; nothing is submitted. |
+| First Shift destination click unfinished | Discard that click and deselect Move. |
+| Chain established, no click in flight | Deselect Move; keep all submitted destinations. |
+| Chain established, next click unfinished | Discard only that click and deselect Move. |
+
+A pointer event explicitly reporting Shift up recovers a missed keyup. Blur alone
+is not proof of release: returning with Shift still held may continue the chain.
+A guarded keyboard event (text input focused, game not ready, disconnected, or
+claimed upstream) does not dismiss the HUD action or retire its activation.
+Release evidence still invalidates an unfinished Shift click; the next eligible
+world input reconciles a missed chain exit. Hover-only renders do not change
+these outcomes. A stale click never dismisses a newer activation.
 
 ## Review checks
 
 | Gesture | Expected behavior |
 | --- | --- |
-| Activate Move and plain-click a valid world location. | One destination is submitted, and Move is no longer selected. |
-| Activate Move once, then hold Shift and click two distinct world locations. | One destination is submitted per click, in click order. Move remains selected while Shift is held. |
-| Release Shift after the two clicks, then click a third world location. | Move is deselected on keyup, the entity remains selected at that point, and no submitted destination is canceled. The third click sends no Move destination order. |
-| Activate Move, hold Shift, press on a world location, release Shift, then release the mouse without moving. | No destination is submitted. Move is no longer selected, the entity stays selected, and submitted destinations are unchanged. |
-| Complete a chain, then press Shift on a third destination, release Shift, and release the mouse without moving. | No destination is submitted. Move is no longer selected and the earlier destinations stay. |
-| Activate Move, press on a world location, press Escape, then release the mouse. | No destination is submitted and the selection is unchanged. Shift held or not makes no difference. |
-| With nothing selected in Entity Details, press on a world location, activate Move, then release the mouse. | No destination is submitted, whether or not Shift is held. |
+| Activate Move and plain-click a valid world location. | One destination; Move deselected. |
+| Hold Shift and click two distinct world locations. | One destination per completed click, in order; Move stays selected. |
+| Release Shift after the two clicks, then click a third location. | Keyup deselects only Move; the third click sends no destination. |
+| Release Shift between mouse-down and mouse-up on the first or a later destination. | No destination from that click; Move deselected; entity selection and previous destinations unchanged. |
+| Press Escape during a Move, Sentry, or Convoy click, Shift held or not. | No destination and no selection fall-through. |
+| Start a click with no action, then arm Move before release. | No destination; the original selection gesture completes. |
+| Lose keyup, then return with a plain world click or a pan over an entity. | Move closes without replacing the route; no hit leaks into a subsequent blank click. |
+| Shift-box empty space without changing the ordered selection, then release Shift. | The existing chain still closes; an equal new selection array does not reset it. |
