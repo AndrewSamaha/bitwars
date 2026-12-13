@@ -11,8 +11,14 @@ game-query provides authoritative inspection without logging in as a player.
 
 **Tesselate is the only delegation workflow for Bitwars.** Follow the installed
 `tesselate-workflow` skill and [Bitwars' Tesselate workflow](docs/tesselate-workflow.md)
-for delegated planning, implementation, review, and corrections. Do not use
-Workmux or switch to another agent launcher when a Tesselate run is blocked.
+for delegated planning, implementation, review, and corrections. Do not switch
+to another agent launcher when a Tesselate run is blocked.
+
+The Driver/Human Liaison designs the squad and workflow graph for the agreed
+specification or explicitly selects a template. Examples and role presets are
+optional starting points, not a fixed roster. Tesselate executes the approved
+graph subject to supported node kinds, independent-review policy, validation,
+authorization, and resource limits; custom role labels do not grant authority.
 
 The human-facing driver coordinates the run and relays approval requests. It
 does not implement fixes or run tests for the workers. Use Tesselate's review
@@ -23,6 +29,12 @@ Local `main` is only for syncing with GitHub. Start runs from synced `main`,
 integrate into a separate feature branch, and land changes through a PR. If
 local `main` is ahead of or has diverged from its upstream, stop and preserve
 its commits before attempting recovery.
+
+For new supervised runs, explicitly opt in with `supervision: {enabled: true}`.
+These start/continue/resume operations detach automatically and return launch
+receipts; legacy runs still need background execution. A launch receipt is not
+completion. Follow the workflow guide for controls, recovery, and exact-commit
+validation; do not assume upgrading Tesselate migrates an existing run.
 
 ## Architecture and tick performance
 
@@ -36,6 +48,10 @@ its commits before attempting recovery.
   missed tick budgets against a baseline using the same representative workload.
 
 ### Role checklist
+
+Apply these responsibilities to the roles the Driver selected; this is not a
+requirement to create every listed role as a separate agent. Carry the relevant
+checks into the chosen briefs even when responsibilities are combined.
 
 - **Architect:** Identify where authority lives, what runs per tick, how it
   scales, and how to verify correctness and performance.

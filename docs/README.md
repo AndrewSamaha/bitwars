@@ -18,7 +18,9 @@ This directory contains specifications, designs, and decision records for the pr
 - Architecture Decision Records (ADRs)
   - See [docs/adr/](./adr/)
 - [Design idioms](./idioms/README.md)
-- [Delegated development with Tesselate](./tesselate-workflow.md)
+- [Delegated development with Tesselate](./tesselate-workflow.md) - Driver-authored
+  squads, opt-in supervision, recovery, and scoped validation; use the installed
+  `tesselate-workflow` skill for command formats.
 - Production
   - [Hosting Options and Cost Estimates](./production/hosting.md)
 - Glossary
