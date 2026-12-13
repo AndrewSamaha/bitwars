@@ -2,7 +2,7 @@
 import { useBoot } from "@/features/gamestate/components/BootContext";
 import { gameConnection } from "@/features/gamestate/connection";
 import { Application, Container, Graphics, RenderTexture, Sprite, Text } from "pixi.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { game, type Entity } from "@/features/gamestate/world";
 import { buildProgressStore } from "@/features/build-state/buildProgressStore";
 import { buildProgressMetrics } from "@/features/build-state/buildProgressMetrics";
@@ -86,6 +86,13 @@ function isFocusInEditable(): boolean {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 }
 
+function sameOrderedIds(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+type DestinationMode = "Move" | "Sentry" | "Convoy";
+type DestinationActivation = { mode: DestinationMode; ids: string[]; chain: boolean };
+
 export default function GameStage() {
   const ref = useRef<HTMLDivElement>(null);
   const boot = useBoot();
@@ -99,9 +106,37 @@ export default function GameStage() {
     selectors,
     refs: { inputRef },
   } = useHUD();
-  // Keep latest selectors in a ref so event handlers see current selection/action
+  // Keep latest selectors in a ref so event handlers see current selection/action.
+  // Layout timing matters: a committed HUD action must be visible to the next
+  // input event, never one render behind it.
   const latestSelectorsRef = useRef(selectors);
-  useEffect(() => { latestSelectorsRef.current = selectors; }, [selectors]);
+  // Pin clicks to the destination mode and ordered selection they began with.
+  // Reconcile only action/selection changes, not hover updates from the renderer.
+  const destinationActivationRef = useRef<DestinationActivation | null>(null);
+  // A pending HUD clear that Stage requested. A render that still reports "Move"
+  // while it is set is the pre-commit state of that clear, not a fresh re-arm.
+  const moveDismissPendingRef = useRef(false);
+  useLayoutEffect(() => {
+    latestSelectorsRef.current = selectors;
+  }, [selectors]);
+  const { selectedAction, selectedEntities } = selectors;
+  useLayoutEffect(() => {
+    if (selectedAction !== "Move") moveDismissPendingRef.current = false;
+    if (selectedAction !== "Move" && selectedAction !== "Sentry" && selectedAction !== "Convoy") {
+      // Any real dismissal (ours or the HUD's) ends the activation; a later
+      // re-arm starts clean.
+      moveDismissPendingRef.current = false;
+      destinationActivationRef.current = null;
+      return;
+    }
+    if (moveDismissPendingRef.current) return;
+    const current = destinationActivationRef.current;
+    // An empty Shift box can rebuild an equal ordered array; that is not a change.
+    if (current?.mode === selectedAction && sameOrderedIds(current.ids, selectedEntities)) return;
+    // A different ordered selection, or Move re-armed after another action, is a
+    // fresh activation: it never inherits the previous chain or click.
+    destinationActivationRef.current = { mode: selectedAction, ids: [...selectedEntities], chain: false };
+  }, [selectedAction, selectedEntities]);
   // M6: Current player id for ownership gating and visuals (ref so initWorld closure sees latest)
   const myPlayerIdRef = useRef<string | null>(null);
   myPlayerIdRef.current = effectivePlayerId;
@@ -895,15 +930,121 @@ export default function GameStage() {
           }
         };
 
+        // Close the committed activation and drop the unfinished click that
+        // belonged to it. Retiring the activation synchronously is what suppresses
+        // a later press or release that still sees the pre-commit "Move" selector.
+        // The visible deselection is separate: it is written only after the HUD's
+        // claim for the current event is known.
+        const closeMoveActivation = (press: MovePress | null): boolean => {
+          const activation = destinationActivationRef.current;
+          if (!activation || activation.mode !== "Move") return false;
+          // A press pinned to an activation the HUD has since replaced (a real
+          // mode or ordered-selection change) is stale: drop that click, but leave
+          // the HUD's newer Armed Move standing. The stale press must never close
+          // an activation it does not belong to.
+          if (press?.activation && press.activation !== activation) {
+            press.shiftReleased = true;
+            press.discarded = true;
+            return false;
+          }
+          // Shift release ends a committed chain or an unfinished first Shift
+          // click, but does not dismiss Move that was merely armed.
+          if (!activation.chain && !press?.destination) return false;
+          destinationActivationRef.current = null;
+          moveDismissPendingRef.current = true;
+          if (press) {
+            press.shiftReleased = true;
+            press.discarded = true;
+          }
+          return true;
+        };
+        // Shift is demonstrably up (keyup, or a world event that reports it up).
+        // A plain Move click has no Shift to release, so only a Shift-pinned click
+        // or an established chain reacts. This never writes HUD state.
+        const invalidateMoveShift = (press: MovePress | null = movePress): boolean => {
+          if (press) {
+            if (!press.shift) return false;
+            press.shiftReleased = true;
+          }
+          return closeMoveActivation(press);
+        };
+        // Deselect only Move, and only while the committed selector still says
+        // Move. Called after the HUD's claim so an action armed by the HUD in this
+        // same event is never overwritten from a stale selector snapshot.
+        const commitMoveDismissal = () => {
+          if (!moveDismissPendingRef.current) return;
+          // A newer HUD action already replaced Move in this same event.
+          if (latestSelectorsRef.current.selectedAction !== "Move") {
+            moveDismissPendingRef.current = false;
+            return;
+          }
+          setSelectedAction(null);
+        };
+        const releaseMoveShift = (press: MovePress | null = movePress) => {
+          const closed = invalidateMoveShift(press);
+          commitMoveDismissal();
+          return closed;
+        };
+        // Escape dismisses the HUD action; the panel's capture listener normally
+        // does that. A Stage-only mount has no panel, so Stage closes the
+        // activation itself and drops the unfinished click. Committed destinations
+        // and the selection are untouched.
+        const dismissMoveForEscape = () => {
+          if (movePress) movePress.discarded = true;
+          if (!destinationActivationRef.current) return;
+          destinationActivationRef.current = null;
+          moveDismissPendingRef.current = true;
+        };
+
         // Entity action shortcuts are handled by HUD capture before these bubble listeners.
         const onKeyDown = (ev: KeyboardEvent) => {
-          if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
+          if (!bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
+          // The HUD owns Escape on capture. Stage closes its own Move activation
+          // too, so a Stage-only mount and a sequenced dismissal agree, and the
+          // unfinished click can never fall through to selection or a replacement.
+          if (ev.key === "Escape") {
+            if (movePress) movePress.cancelled = true;
+            if (cameraDrag?.moveMode) cameraDrag.cancelled = true;
+            if (selectionDrag?.moveMode) selectionDrag.cancelled = true;
+            if (!ev.defaultPrevented) {
+              dismissMoveForEscape();
+              if (cameraDrag?.moveMode || selectionDrag?.moveMode) setSelectedAction(null);
+            }
+          }
+          // A key event carries the current Shift state, so a keydown with Shift
+          // already up recovers a release whose keyup was never delivered. This is
+          // evidence about Shift, not about the key's claim: mark the click but do
+          // not write HUD state until the HUD's claim for this event is known.
+          if (ev.key !== "Shift" && ev.shiftKey === false) {
+            // The same reconciliation for a Shift gesture that is not a Move chain:
+            // a Sentry or Convoy Shift press released with Shift up submits nothing.
+            if (selectionDrag?.shift) selectionDrag.shiftReleased = true;
+            if (!ev.defaultPrevented) invalidateMoveShift();
+            else if (movePress?.shift) movePress.shiftReleased = true;
+          }
+          if (ev.defaultPrevented) {
+            // The HUD owns any mode change for this event.
+            return;
+          }
+          commitMoveDismissal();
           const match = lookupStageKey(ev.key, ev.code);
           if (match && handleStageKey(match)) ev.preventDefault();
         };
         const onKeyUp = (ev: KeyboardEvent) => {
           if (isPanCode(ev.code)) {
             panKeysRef.current.delete(ev.code);
+          }
+          if (ev.key === "Shift" && ev.shiftKey === false) {
+            // A release invalidates a pending Shift click even when the keyboard
+            // event belongs to a text field or an upstream handler.
+            if (selectionDrag?.shift) selectionDrag.shiftReleased = true;
+            // Record release evidence on the click without retiring a still-
+            // highlighted activation on guarded input. The next eligible world
+            // event can reconcile a missed keyup without depending on a render.
+            if (movePress?.shift) movePress.shiftReleased = true;
+            if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
+            invalidateMoveShift();
+            commitMoveDismissal();
           }
         };
         window.addEventListener('keydown', onKeyDown);
@@ -1047,11 +1188,15 @@ export default function GameStage() {
                 })
                 .on("pointerdown", (ev: any) => {
                   const sel = latestSelectorsRef.current;
-                  // In Move mode, entity clicks should bubble to stage and issue a move command.
-                  if ((sel.selectedAction === "Move" || sel.selectedAction === "Convoy" || sel.selectedAction === "Sentry")) {
+                  if (sel.selectedAction === "Convoy" || sel.selectedAction === "Sentry") return;
+                  const originalEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
+                  // Move owns world coordinates, but a press that begins while a
+                  // chain is closing becomes ordinary selection. Hand that hit to
+                  // Stage's managed press only; it never enters legacy entityPress.
+                  if (sel.selectedAction === "Move") {
+                    moveHit = { id, shift: !!originalEvent?.shiftKey };
                     return;
                   }
-                  const originalEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
                   entityPress = { id, shift: !!originalEvent?.shiftKey,
                     colonizeActorId: sel.selectedAction === "Colonize" ? sel.firstSelectedId ?? undefined : undefined };
                 });
@@ -1336,15 +1481,41 @@ export default function GameStage() {
           return renderedBuildUpdatedAt;
         };
 
-        type SelectionDrag = { startX: number; startY: number; shift: boolean; moveMode: boolean; ctrl: boolean };
-        type CameraDrag = { startX: number; startY: number; cameraX: number; cameraY: number; moved: boolean };
+        // A Shift drag carries a destination mode only for the unmanaged Sentry and
+        // Convoy paths. Move destinations go through `movePress` and finalize once
+        // in `finishMovePress`, so a Move arm here would be dead and a second,
+        // unpinned destination path.
+        type SelectionDrag = {
+          startX: number; startY: number; shift: boolean; moveMode: "Sentry" | "Convoy" | null; ctrl: boolean;
+          shiftReleased: boolean;
+          activation: DestinationActivation | null; cancelled: boolean;
+        };
+        type CameraDrag = {
+          startX: number; startY: number; cameraX: number; cameraY: number; moved: boolean;
+          moveMode: "Sentry" | "Convoy" | null; activation: DestinationActivation | null; cancelled: boolean;
+        };
         type EntityPress = { id: string; shift: boolean; colonizeActorId?: string };
         type MinimapDrag = { worldX: number; worldY: number; moved: boolean };
+        // The one in-flight world press that began under Move. `activation` pins it
+        // to the HUD activation it belongs to, so re-arming cannot revive it.
+        type MovePress = {
+          activation: DestinationActivation | null;
+          destination: boolean;
+          shift: boolean;
+          ctrl: boolean;
+          shiftReleased: boolean;
+          cancelled: boolean;
+          discarded: boolean;
+          hit: EntityPress | null;
+        };
         let selectionDrag: SelectionDrag | null = null;
         let cameraDrag: CameraDrag | null = null;
         let entityPress: EntityPress | null = null;
         let selectionTapId: string | null = null;
         let minimapDrag: MinimapDrag | null = null;
+        // The one in-flight managed press and the child hit handed to it.
+        let movePress: MovePress | null = null;
+        let moveHit: { id: string; shift: boolean } | null = null;
         const SELECTION_DRAG_THRESHOLD_PX = 4;
 
         const moveCameraToMinimapPoint = (global: { x: number; y: number }, draggedWorld?: MinimapDrag) => {
@@ -1403,35 +1574,38 @@ export default function GameStage() {
           if (!sel.hasSelection) {
             if (DEBUG_MOVE_INPUT) console.debug("[MoveInput] ignored: no selection");
             updateMoveDebug("ignored:no_selection");
-            return;
+            return false;
           }
           const local = worldContainer.toLocal(global);
           const target = { x: Number(local.x), y: Number(local.y) };
           if (sel.selectedAction === "Sentry") {
             intentQueue.handleSentryCommand(sel.selectedEntities.map(Number), target, { shift, ctrl });
             if (!shift && !ctrl) setSelectedAction(null);
-            return;
+            return true;
           }
           if (sel.selectedAction === "Convoy") {
             intentQueue.handleConvoyCommand(sel.selectedEntities.map(Number), target);
             setSelectedAction(null);
-            return;
+            return true;
           }
           const targets = spreadMoveTargets(target, sel.selectedEntities.map((id) => {
             const entityTypeId = findLiveEntityById(id)?.entity_type_id ?? "";
             return contentManager.getEntityType(entityTypeId)?.hull_radius ?? 0;
           }));
 
+          let submitted = 0;
           for (const [index, id] of sel.selectedEntities.entries()) {
             const entityIdNum = Number(id);
             if (!Number.isFinite(entityIdNum)) continue;
             intentQueue.handleMoveCommand(entityIdNum, targets[index]!, { shift, ctrl });
+            submitted += 1;
           }
           if (DEBUG_MOVE_INPUT) {
             console.debug("[MoveInput] dispatched", { entityIds: sel.selectedEntities, x: target.x, y: target.y, shift, ctrl });
           }
           updateMoveDebug("dispatched", { entityIds: sel.selectedEntities, x: target.x, y: target.y, shift, ctrl });
           if (!shift && !ctrl) setSelectedAction(null);
+          return submitted > 0;
         };
 
         const dispatchAssign = (targetId: string) => {
@@ -1595,6 +1769,55 @@ export default function GameStage() {
           else worldActions[gestureId("world", "selectionTap")](press);
         };
 
+        // The single terminal outcome for the managed Move press. A destination
+        // commits only when Move is still armed for this same activation and, for
+        // a Shift click, Shift is still down; anything else is suppressed whole.
+        const finishMovePress = (press: MovePress, ev: any, outside: boolean) => {
+          // Escape, or a Shift release already observed, drops this click whole:
+          // it never falls through to selection, a replacement, or a cancel.
+          if (press.cancelled || press.discarded) return;
+          if (!press.destination) {
+            // The press began with no destination, so it keeps its ordinary
+            // selection outcome: a hit selects, a blank click clears. It never
+            // becomes a target, even if Move is armed by the time it releases.
+            if (press.hit) worldActions[gestureId("world", "selectionTap")](press.hit);
+            else if (!press.shift) worldActions[gestureId("world", "clearTap")]();
+            return;
+          }
+          const activation = destinationActivationRef.current;
+          const releaseEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
+          const shiftAtRelease = releaseEvent?.shiftKey;
+          // A moveMode destination needs Shift down at press and at release. Up at
+          // release discards the click and ends the Move activation, even when the
+          // press was the first, Armed click and no keyup was delivered.
+          if (press.shift && (press.shiftReleased || shiftAtRelease === false)) {
+            closeMoveActivation(press);
+            commitMoveDismissal();
+            return;
+          }
+          // A confirmed outside-canvas release ends a managed Shift target without
+          // committing it; plain Move keeps its established one-shot behavior.
+          if (outside && press.shift) return;
+          if (latestSelectorsRef.current.selectedAction !== "Move" || !activation) return;
+          if (press.activation && press.activation !== activation) return;
+          const submitted = worldActions[gestureId("world", "destinationTap")](
+            { x: ev.global.x, y: ev.global.y }, press.shift, press.shift ? press.ctrl : false,
+          );
+          if (!submitted) return;
+          // Only a Shift-only Move handoff that actually reached the queue
+          // establishes the chain that the final Shift release dismisses. A plain
+          // one-shot closes the activation here so a second press cannot reuse it
+          // before the HUD clear commits.
+          if (press.shift && !press.ctrl) activation.chain = true;
+          else if (!press.shift && !press.ctrl) {
+            // A plain one-shot already asked the HUD to clear Move. Retire the
+            // activation now so a render before that clear commits cannot create a
+            // second activation from the stale selector.
+            destinationActivationRef.current = null;
+            moveDismissPendingRef.current = true;
+          }
+        };
+
         const onDoubleClick = (event: MouseEvent) => {
           if (event.button !== 0 || !selectionTapId) return;
           worldActions[gestureId("world", "doubleClick")](selectionTapId, event.shiftKey);
@@ -1604,6 +1827,15 @@ export default function GameStage() {
         // Stage click — selects, moves, or starts a camera/selection drag.
         app.stage.on('pointerdown', (ev: any) => {
           selectionTapId = null;
+          // A fresh press supersedes any unfinished managed click, along with
+          // whatever child hit it had. Never inherit a stale hit.
+          movePress = null;
+          cameraDrag = null;
+          if (selectionDrag) selectionBoxGraphics.clear();
+          selectionDrag = null;
+          minimapDrag = null;
+          const childHit = moveHit;
+          moveHit = null;
           try {
             const global = ev.global;
             // A minimap drag keeps the grabbed world point beneath the pointer.
@@ -1624,19 +1856,56 @@ export default function GameStage() {
                 MINIMAP_RADIUS_PX,
                 MINIMAP_DISTANCE_SCALE,
               );
+              // The minimap owns this gesture; a world-origin hit is drained above.
               if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
               minimapDrag = { worldX: center.x + offset.x, worldY: center.y + offset.y, moved: false };
               return;
             }
 
-            const sel = latestSelectorsRef.current;
+            // Reconcile Shift only on world input: the minimap owns its own
+            // gesture and does not dismiss Move. An explicit Shift-up on a world
+            // press is release evidence even when the keyup never arrived.
             const origEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
-            const shift = !!origEvent?.shiftKey;
+            const downShift = !!origEvent?.shiftKey;
+            const downShiftUp = origEvent?.shiftKey === false;
+            if (downShiftUp) releaseMoveShift();
+            const sel = latestSelectorsRef.current;
+            const shift = downShift;
             const ctrl = !!origEvent?.ctrlKey || !!origEvent?.metaKey;
+            // A destination needs a live activation at press. An exit clears it
+            // synchronously, so a press after Shift-up (or after an Escape this
+            // handler already saw) is ordinary even while React still says Move;
+            // it never becomes a replacement order.
+            const destination = sel.selectedAction === "Move" && Boolean(destinationActivationRef.current);
+            if (sel.selectedAction === "Move" || childHit) {
+              // A managed destination press owns its own coordinates. A legacy
+              // `entityPress` left over from a press whose release never arrived
+              // cannot belong to this click, so it must not win the finalizer and
+              // swallow the destination.
+              if (destination) entityPress = null;
+              movePress = {
+                activation: destination ? destinationActivationRef.current : null,
+                destination,
+                shift,
+                ctrl,
+                shiftReleased: downShiftUp,
+                cancelled: false,
+                discarded: false,
+                // A recovery press may use the child hit for ordinary selection;
+                // a destination press only needs coordinates.
+                hit: destination || !childHit ? null : childHit,
+              };
+            }
             if (shift) {
               selectionDrag = {
                 startX: global.x, startY: global.y, shift,
-                moveMode: (sel.selectedAction === 'Move' || sel.selectedAction === 'Convoy' || sel.selectedAction === 'Sentry'), ctrl,
+                moveMode: sel.selectedAction === "Convoy" || sel.selectedAction === "Sentry" ? sel.selectedAction : null,
+                ctrl,
+                activation: destinationActivationRef.current, cancelled: false,
+                // A Shift press that turns out to be a short tap sends only when
+                // Shift is still down at release. A keyup observed mid-press is
+                // the same evidence as a release that reports Shift up.
+                shiftReleased: false,
               };
               return;
             }
@@ -1644,6 +1913,8 @@ export default function GameStage() {
               startX: global.x, startY: global.y,
               cameraX: worldContainer.position.x, cameraY: worldContainer.position.y,
               moved: false,
+              moveMode: sel.selectedAction === "Sentry" || sel.selectedAction === "Convoy" ? sel.selectedAction : null,
+              activation: destinationActivationRef.current, cancelled: false,
             };
           } catch (e) {
             // best-effort; do not throw in render loop
@@ -1677,7 +1948,9 @@ export default function GameStage() {
           worldActions[gestureId("world", "boxPreview")](selectionDrag.startX, selectionDrag.startY, ev.global.x, ev.global.y);
         });
 
-        const onPointerUp = (ev: any) => {
+        // Registered for both pointerup and pointerupoutside; the phase is passed
+        // explicitly rather than read from the federated event's shape.
+        const onPointerUp = (ev: any, outside: boolean) => {
           if (minimapDrag) {
             moveCameraToMinimapPoint(ev.global, minimapDrag.moved ? minimapDrag : undefined);
             minimapDrag = null;
@@ -1686,22 +1959,38 @@ export default function GameStage() {
           const pan = cameraDrag;
           if (pan) {
             cameraDrag = null;
+            const managed = movePress;
+            movePress = null;
+            moveHit = null;
             if (pan.moved) {
+              // The pan owns this gesture; never let its press or hit reach a
+              // later blank tap. The legacy Colonize hit keeps its existing drain.
+              // A pan needs Shift up at press, which already reconciled the exit.
               if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
               return;
             }
             const press = entityPress;
             entityPress = null;
+            if (managed) {
+              finishMovePress(managed, ev, outside);
+              return;
+            }
+            if (pan.moveMode && (pan.cancelled || pan.activation !== destinationActivationRef.current
+              || latestSelectorsRef.current.selectedAction !== pan.moveMode)) return;
             if (press) {
               releasePressedEntity(press, !!ev.shiftKey, !!ev.ctrlKey);
               return;
             }
             const { selectedAction } = latestSelectorsRef.current;
-            if (selectedAction === "Move" || selectedAction === "Convoy" || selectedAction === "Sentry") {
+            if (pan.moveMode) {
               worldActions[gestureId("world", "destinationTap")]({ x: ev.global.x, y: ev.global.y }, false, false);
             } else if (selectedAction === "Repair" || selectedAction === "Colonize" || (selectedAction && typeof selectedAction === "object")) {
               worldActions[gestureId("world", "cancelTap")]();
             } else if (selectedAction !== "Escort" && selectedAction !== "Assign") {
+              // The press began with no HUD action, so it stays an ordinary
+              // select/pan/box gesture (driver decision 4). A blank tap is a
+              // clear, even when the HUD armed Move before the release; it never
+              // becomes a destination.
               worldActions[gestureId("world", "clearTap")]();
             }
             return;
@@ -1711,13 +2000,25 @@ export default function GameStage() {
           selectionDrag = null;
           const press = entityPress;
           entityPress = null;
+          const managed = movePress;
+          movePress = null;
+          moveHit = null;
           selectionBoxGraphics.clear();
+          // A real Shift box still selects, but a release that reports Shift up is
+          // release evidence for the Move chain that armed it.
+          if (drag.shift && ev.shiftKey === false) releaseMoveShift(managed);
 
           const endX = ev.global.x;
           const endY = ev.global.y;
           const width = Math.abs(endX - drag.startX);
           const height = Math.abs(endY - drag.startY);
           if (width < SELECTION_DRAG_THRESHOLD_PX && height < SELECTION_DRAG_THRESHOLD_PX) {
+            if (managed) {
+              finishMovePress(managed, ev, outside);
+              return;
+            }
+            if (drag.moveMode && (drag.cancelled || drag.activation !== destinationActivationRef.current
+              || latestSelectorsRef.current.selectedAction !== drag.moveMode)) return;
             if (press) {
               releasePressedEntity(press, !!ev.shiftKey, !!ev.ctrlKey);
               return;
@@ -1727,16 +2028,35 @@ export default function GameStage() {
               worldActions[gestureId("world", "cancelTap")]();
               return;
             }
+            // A Shift destination needs Shift at press and at release in every
+            // destination mode. When the release (or a keyup before it) reports
+            // Shift up, the click is discarded whole: no order, no cancel, and no
+            // fall-through to ordinary selection. The mode stays as the HUD has it.
+            if (drag.shift && (drag.shiftReleased || ev.shiftKey === false)) return;
             if (selectedAction === "Escort" || selectedAction === "Assign") return;
+            if (selectedAction === "Move") {
+              // Decision 4: this press began with no HUD action, so it stays a
+              // select gesture. A blank Shift tap selects nothing and clears
+              // nothing; it is never a destination for the Move armed since.
+              return;
+            }
             if (drag.moveMode) worldActions[gestureId("world", "destinationTap")]({ x: endX, y: endY }, drag.shift, drag.ctrl);
             if (!drag.shift) worldActions[gestureId("world", "clearTap")]();
             return;
           }
 
+          // Escape cancels the whole click: no destination and no selection change.
+          // Any other release leaves a real box a box; only a destination is dropped.
+          const dismissedDestination = (managed?.destination || drag.moveMode)
+            && latestSelectorsRef.current.selectedAction === null;
+          if (managed?.cancelled || drag.cancelled || dismissedDestination) {
+            commitMoveDismissal();
+            return;
+          }
           worldActions[gestureId("world", "boxRelease")](drag.startX, drag.startY, endX, endY, drag.shift);
         };
-        app.stage.on("pointerup", onPointerUp);
-        app.stage.on("pointerupoutside", onPointerUp);
+        app.stage.on("pointerup", (ev: any) => onPointerUp(ev, false));
+        app.stage.on("pointerupoutside", (ev: any) => onPointerUp(ev, true));
 
         const unregisterContentRenderer = contentManager.registerRenderer(async (content, isCurrent) => {
           const nextTextures = await loadGameEntityTextures(content);

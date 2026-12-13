@@ -319,9 +319,11 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
 
   const pointer = async (
     phase: PointerPhase,
-    { x, y, ...modifiers }: PixiPointer,
+    { x, y, ...suppliedModifiers }: PixiPointer,
     options: { child?: Entity; source?: "nativeEvent" | "originalEvent" | "federated" } = {},
   ) => {
+    // Real pointer events always report boolean modifier flags, at both ends.
+    const modifiers = { ...noModifiers, ...suppliedModifiers };
     const ev = { global: { x, y }, ...modifiers };
     // Pixi exposes both its federated modifier properties and an underlying event.
     const source = options.source ?? "nativeEvent";
@@ -361,7 +363,7 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
   };
 
   return {
-    game, queue, world, minimap, box, query, pointer, key, deliverKey, doubleClick, tick, raf, windowRegistrations,
+    game, queue, stage, world, minimap, box, query, pointer, key, deliverKey, doubleClick, tick, raf, windowRegistrations,
     browser, content, get root() { return root!; },
     get hud() { return hud; },
     setBuildProgress: async (id: string, progress: number) => {

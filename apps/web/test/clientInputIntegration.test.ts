@@ -18,7 +18,7 @@ const orders = (h: Client) => Object.entries(h.queue)
   .filter(([name]) => name.startsWith("handle"))
   .flatMap(([, command]) => vi.mocked(command).mock.calls);
 
-async function tap(h: Client, point = start) {
+async function tap(h: Client, point: Parameters<Client["pointer"]>[1] = start) {
   await h.pointer("pointerdown", point);
   await h.pointer("pointerup", point);
 }
@@ -165,6 +165,195 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(tapped.button).toEqual(tapped.key);
   });
 
+  it.each(["shortcut", "button"] as const)("ends a Move chain on Shift release after arming by %s", async (entry) => {
+    const h = await mountClient([unit(1)], ["1"]);
+    if (entry === "shortcut") expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    else await clickAction(h, "move");
+    expect(highlighted(h)).toEqual(["move"]);
+    expect(orders(h)).toEqual([]);
+
+    const modifiers = { shift: true, ctrl: false };
+    const first = [1, destination, modifiers];
+    const second = [1, { x: 1408, y: 832 }, modifiers];
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([first]);
+    expect(highlighted(h)).toEqual(["move"]);
+    await tap(h, { x: 222, y: 146, shiftKey: true });
+    expect(orders(h)).toEqual([first, second]);
+    expect(highlighted(h)).toEqual(["move"]);
+
+    await h.key("keyup", "Shift", "ShiftLeft");
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+    expect(orders(h)).toEqual([first, second]);
+    expect.soft(h.hud.selectors.selectedAction).toBeNull();
+    expect.soft(highlighted(h)).toEqual([]);
+
+    await tap(h, { x: 224, y: 147 });
+    expect(orders(h)).toEqual([first, second]);
+    expect(h.hud.selectors.selectedEntities).toEqual([]);
+  });
+
+  it.each(["shortcut", "button"] as const)("drops a Shift click whose release happens after Shift is let go, armed by %s", async (entry) => {
+    const h = await mountClient([unit(1)], ["1"]);
+    if (entry === "shortcut") expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    else await clickAction(h, "move");
+    const modifiers = { shift: true, ctrl: false };
+    const first = [1, destination, modifiers];
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([first]);
+
+    // Press the next destination, let go of Shift, then release the mouse.
+    await h.pointer("pointerdown", { x: 222, y: 146, shiftKey: true });
+    await h.key("keyup", "Shift", "ShiftLeft");
+    await h.pointer("pointerup", { x: 222, y: 146 });
+    expect(orders(h)).toEqual([first]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+
+    // A press that begins after the release is an ordinary selection click.
+    await tap(h, { x: 224, y: 147 });
+    expect(orders(h)).toEqual([first]);
+    expect(h.hud.selectors.selectedEntities).toEqual([]);
+  });
+
+  it("sends nothing when Escape dismisses Move between press and release", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await h.pointer("pointerdown", { ...start, shiftKey: true });
+    await h.key("keydown", "Escape", "Escape", { shiftKey: true });
+    await act(async () => {});
+    await h.pointer("pointerup", { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+  });
+
+  it("also drops the click when Escape arrives through the capture path", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await h.pointer("pointerdown", { ...start, shiftKey: true });
+    // The panel claims Escape in the capture phase before Stage's bubble handler.
+    expect(await h.deliverKey("Escape", { shiftKey: true })).toMatchObject({ claimed: true });
+    await act(async () => {});
+    await h.pointer("pointerup", { ...start, shiftKey: true });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+  });
+
+  it("does not send a destination when Move is armed after the press, Shift held or not", async () => {
+    for (const shiftKey of [true, false]) {
+      const h = await mountClient([unit(1)], ["1"]);
+      await h.pointer("pointerdown", { ...start, shiftKey });
+      expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
+      await h.pointer("pointerup", { ...start, shiftKey });
+      expect(orders(h)).toEqual([]);
+      // Decision 4: the press began with no HUD action, so it keeps its ordinary
+      // select/pan/box outcome. A plain blank tap clears; a Shift press is a box
+      // gesture whose empty short release selects nothing and clears nothing.
+      // Either way it is never a destination and never a replacement route, and
+      // arming Move during the press stands.
+      // Move stores the HUD kind "Move"; the seed text reads "move" (lowercase).
+      expect(h.hud.selectors.selectedAction).toBe("Move");
+      expect(h.hud.selectors.selectedEntities).toEqual(shiftKey ? ["1"] : []);
+    }
+  });
+
+  it("clears the Move highlight when an Armed first Shift click is discarded by its release", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    await clickAction(h, "move");
+    expect(highlighted(h)).toEqual(["move"]);
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    // No keyup: the pointerup's own Shift-up evidence discards the click and the
+    // visible Move state with it, or the next blank click would send a route.
+    await h.pointer("pointerdown", { ...start, shiftKey: true });
+    await h.pointer("pointerup", { ...start, shiftKey: false });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(highlighted(h)).toEqual([]);
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+    await tap(h, { x: 70, y: 560 });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedEntities).toEqual([]);
+  });
+
+  it("keeps a newly armed Sentry or Convoy after a chain whose Shift keyup was lost", async () => {
+    const h = await mountClient([unit(1), unit(2, 1344, 800, { entity_type_id: "hauler" })], ["1"]);
+    const startChain = async (ids: string[]) => {
+      vi.mocked(h.queue.handleMoveCommand).mockClear();
+      await h.select(...ids);
+      if (h.hud.selectors.selectedAction !== "Move") await clickAction(h, "move");
+      await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+      await tap(h, { ...start, shiftKey: true });
+      expect(orders(h)).toHaveLength(ids.length);
+      // Focus switches away and back; the Shift keyup is never delivered, so the
+      // committed chain is still the live Stage activation.
+      await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
+      await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
+      expect(h.hud.selectors.selectedAction).toBe("Move");
+    };
+    for (const [key, action, label, ids] of [
+      ["p", "Sentry", "sentry", ["1"]],
+      ["v", "Convoy", "convoy", ["1", "2"]],
+    ] as const) {
+      await startChain([...ids]);
+      // The HUD claims this key in capture; Stage's stale-key reconciliation must
+      // not write a Shift dismissal over the action the HUD just armed.
+      expect(await h.deliverKey(key)).toMatchObject({ claimed: true });
+      expect(h.hud.selectors.selectedAction).toBe(action);
+      expect(h.hud.selectors.selectedAction).not.toBeNull();
+      expect(highlighted(h)).toEqual([label]);
+      expect(h.hud.selectors.selectedEntities).toEqual([...ids]);
+      await act(async () => {});
+      expect(h.hud.selectors.selectedAction).toBe(action);
+      expect(orders(h)).toHaveLength(ids.length);
+      // Leave the mode through the HUD, still without a delivered keyup.
+      await act(async () => { h.hud.actions.setSelectedAction(null); });
+      await h.key("keyup", "Shift", "ShiftLeft");
+    }
+  });
+
+  it("still dismisses only Move on an unclaimed keydown after a chain whose Shift keyup was lost", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    await clickAction(h, "move");
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toHaveLength(1);
+    await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
+    await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
+    expect(h.hud.selectors.selectedAction).toBe("Move");
+    // No HUD action owns Q, so the keydown's Shift-up flag is plain release
+    // evidence: the chain closes and only Move is deselected.
+    expect(await h.deliverKey("q")).toMatchObject({ claimed: false });
+    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(highlighted(h)).toEqual([]);
+    expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
+    expect(orders(h)).toHaveLength(1);
+  });
+
+  it("keeps a Move armed from another mode after a chain whose Shift keyup was lost", async () => {
+    const h = await mountClient([unit(1)], ["1"]);
+    await clickAction(h, "move");
+    await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
+    await tap(h, { ...start, shiftKey: true });
+    expect(orders(h)).toHaveLength(1);
+    await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
+    await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
+    // Switch away through the HUD, then re-arm Move from Sentry by its shortcut.
+    expect(await h.deliverKey("p")).toMatchObject({ claimed: true });
+    expect(h.hud.selectors.selectedAction).toBe("Sentry");
+    expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
+    expect(h.hud.selectors.selectedAction).toBe("Move");
+    expect(highlighted(h)).toEqual(["move"]);
+    await act(async () => {});
+    expect(h.hud.selectors.selectedAction).toBe("Move");
+    expect(orders(h)).toHaveLength(1);
+  });
+
   it("switches Build to Upgrade before a slot and keeps unaffordable, Shift and disabled options", async () => {
     const worker = unit(1, 1280, 800, { health: 50 });
     const h = await mountClient([
@@ -271,6 +460,41 @@ describe("combined HUD capture and Stage bubble", () => {
       { x: (start.x - cameraX) * 64, y: (start.y - cameraY) * 32 },
       { shift: false, ctrl: false },
     ]]);
+    expect(h.hud.selectors.selectedAction).toBeNull();
+  });
+});
+
+describe("HUD capture cancels destination clicks", () => {
+  it.each((["Move", "Sentry", "Convoy"] as const).flatMap(mode =>
+    [false, true].map(shiftKey => ({ mode, shiftKey })),
+  ))("Escape cancels $mode without selection fall-through, Shift=$shiftKey", async ({ mode, shiftKey }) => {
+    const ids = mode === "Convoy" ? ["1", "2"] : ["1"];
+    const h = await mountClient([unit(1), unit(2, 1344, 800, { entity_type_id: "hauler" })], ids);
+    await clickAction(h, mode.toLowerCase());
+    expect(highlighted(h)).toEqual([mode.toLowerCase()]);
+    await h.pointer("pointerdown", { ...start, shiftKey });
+    expect(await h.deliverKey("Escape", { shiftKey })).toMatchObject({ claimed: true });
+    await h.pointer("pointerup", { ...start, shiftKey });
+    expect(orders(h)).toEqual([]);
+    expect(highlighted(h)).toEqual([]);
+    expect(h.hud.selectors.selectedEntities).toEqual(ids);
+  });
+});
+
+describe("HUD dismissal during a destination box", () => {
+  it.each(["Move", "Sentry", "Convoy"] as const)("Escape cancels a %s box even when capture stops propagation", async mode => {
+    const h = await mountClient([
+      unit(1, 0, 0),
+      unit(2, 1344, 800, { entity_type_id: "hauler" }),
+      unit(3, 1472, 864),
+    ], ["1", "2"]);
+    await clickAction(h, mode.toLowerCase());
+    await h.pointer("pointerdown", { x: 200, y: 130, shiftKey: true });
+    await h.pointer("pointermove", { x: 225, y: 150, shiftKey: true });
+    expect(await h.deliverKey("Escape", { shiftKey: true })).toMatchObject({ claimed: true });
+    await h.pointer("pointerup", { x: 230, y: 150, shiftKey: true });
+    expect(orders(h)).toEqual([]);
+    expect(h.hud.selectors.selectedEntities).toEqual(["1", "2"]);
     expect(h.hud.selectors.selectedAction).toBeNull();
   });
 });

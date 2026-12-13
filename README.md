@@ -2,7 +2,19 @@ A Multi-Player RTS game built with Next.js, Redis, TypeScript, and Rust.
 
 ![Screenshot of game stage](/docs/images/hero.png)
 
+## Agent development
+
+For delegated work, follow [AGENTS.md](AGENTS.md), the installed
+`tesselate-workflow` skill, and the [Tesselate workflow](docs/tesselate-workflow.md).
+The Driver/Human Liaison designs the squad; examples and templates are optional.
+Required independent reviews, approvals, and exact-commit validation are not.
+
 ## Getting Started
+
+These setup commands are for a deliberately configured development/integration
+environment, not agent task worktrees. They start services or initialize data;
+follow the workflow's service-isolation and approval rules before running them.
+Do not reset or replace a retained game as a setup or recovery shortcut.
 
 First, install dependencies, start Redis Stack, start the dev servers, and (optionally) seed some mock data:
 
@@ -158,7 +170,7 @@ Configuration is loaded from the root `.env` file. The `dev` and `fe:run` script
 | `GAME_TPS` | `20` | Authoritative simulation ticks per second. Weapon cooldowns in the bundled content are tuned for 20 TPS. |
 | `GAMESTATE_REDIS_URL` | `redis://127.0.0.1/` | Redis connection URL |
 | `RTS_ENGINE_LOG_LEVEL` | `INFO` | Tracing log level for the Rust engine |
-| `RESTORE_GAMESTATE_ON_RESTART` | `false` | When `true`, the engine restores world state from the latest Redis snapshot on startup and replays only post-snapshot intents. When `false` (default), all game Redis streams are flushed and a fresh world is generated — no replay of old intents. Set to `true` for crash recovery; leave `false` during development. |
+| `RESTORE_GAMESTATE_ON_RESTART` | `false` | When `true`, the engine restores world state from the latest Redis snapshot on startup and replays only post-snapshot intents. When `false` (default), all game Redis streams are flushed and a fresh world is generated — no replay of old intents. Set to `true` for crash recovery. Use `false` only when intentionally creating a fresh world, never to work around missing retained revision data. |
 | `MAX_CMDS_PER_TICK` | `192` at 20 TPS | Maximum intents ingested per engine tick (backpressure); default scales with `GAME_TPS` to retain 3,840 intents/second of theoretical capacity. |
 | `MAX_BATCH_MS` | `15` at 20 TPS | Maximum ms spent processing intents per tick (0 = unlimited); default scales with `GAME_TPS` to retain 300 ms/second of processing allowance. |
 | `RAIDER_AI_SPATIAL_INDEX_MODE` | `on` | `on`, `off`, or `alternate`. `alternate` uses deterministic 10-second on/off blocks and emits separate Axiom timing summaries for each mode. |

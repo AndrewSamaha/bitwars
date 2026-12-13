@@ -8,6 +8,7 @@ This directory contains specifications, designs, and decision records for the pr
 
 - Requirements
   - [Client input action mapping (v1 draft)](./requirements/configurable-keyboard-controls.md)
+  - [Destination chaining parity: Move, Sentry, and Convoy](./requirements/destination-chaining.md) - Agreed PR #87 follow-up; Resupply and Build excluded.
   - [Entity Intent System Requirements](./requirements/entity-intents.md)
   - [Entities and Abilities Requirements](./requirements/entities-and-abilities.md)
   - [Localized Resources](./requirements/localized_resources.md)
@@ -18,7 +19,9 @@ This directory contains specifications, designs, and decision records for the pr
 - Architecture Decision Records (ADRs)
   - See [docs/adr/](./adr/)
 - [Design idioms](./idioms/README.md)
-- [Delegated development with Tesselate](./tesselate-workflow.md)
+- [Delegated development with Tesselate](./tesselate-workflow.md) - Driver-authored
+  squads, opt-in supervision, recovery, and scoped validation; use the installed
+  `tesselate-workflow` skill for command formats.
 - Production
   - [Hosting Options and Cost Estimates](./production/hosting.md)
 - Glossary

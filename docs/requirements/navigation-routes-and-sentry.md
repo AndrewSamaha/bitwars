@@ -2,6 +2,17 @@
 
 Status: Move migration, shared formation movement, and Sentry implemented. Interactive gameplay validation remains outstanding.
 
+## Destination-entry follow-up
+
+[Destination chaining parity](destination-chaining.md) is the agreed follow-up
+for PR #87. Move, Sentry, and Convoy share the same Shift-held destination-entry
+and Shift-release exit lifecycle; exiting targeting never stops an accepted
+Sentry patrol or deselects its entities. The existing Sentry route append/edit
+semantics below remain, but its UI exit parity is not implemented yet. Convoy
+also needs server-owned finite-route support. Resupply and Build are excluded.
+The [interaction idiom](../idioms/chaining-move.md) describes the common click and
+cancellation rules; older completed milestones do not certify this follow-up.
+
 ## Goals and agreed behavior
 
 1. Move waypoint execution becomes authoritative on the server. Browser disconnects
