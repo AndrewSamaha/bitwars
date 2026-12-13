@@ -1,8 +1,23 @@
 # Convoy orders
 
-Select 2–256 owned mobile ships, choose **Convoy** or press **V**, then click a
-destination. Convoy replaces the members' current actions and clears their local
-waypoint queues. Modifier keys do not queue convoy orders.
+Status: Single-destination Convoy is implemented. Server-owned destination
+chaining and Shift-release targeting parity are agreed but not yet implemented;
+see [Destination chaining parity](destination-chaining.md), the follow-up for PR #87.
+
+Select 2–256 owned mobile ships, choose **Convoy** or press **V**. The agreed target
+is a plain click for one replacement destination, or Shift-clicks to enter an
+ordered finite route. Release Shift to deselect Convoy without deselecting ships
+or cancelling accepted destinations. Resupply and Build are not part of this rule.
+
+The implementation must reuse the existing shared navigation/formation layers,
+not copy Move/Sentry's backend route, movement, or recovery algorithms. The
+follow-up's DRY requirement is part of acceptance, not optional cleanup.
+
+Before the follow-up fix, every Convoy click still submits one replacement,
+clears the members' local waypoint queues, and exits targeting immediately;
+route appends are rejected by the current endpoint/engine. This is the baseline
+to replace, not the target contract. Highlight-only or browser-executed chaining
+is insufficient.
 
 The server validates every member before claiming any action slot. Numeric entity
 IDs determine a stable assignment to a centered grid aligned with the world axes.
@@ -16,8 +31,10 @@ positions are derived from the anchor and fixed offsets. Convoy movement bypasse
 ordinary velocity damping so spacing and shared speed remain exact. Ordinary
 Move keeps its existing behavior.
 
-The clicked destination is the final anchor position. Arrival finishes every
-member action and dissolves the order. A successful individual replacement
+For the implemented one-leg order, the clicked destination is the final anchor
+position. With the follow-up route support, intermediate arrivals advance the
+same finite order; only the final accepted endpoint finishes member actions and
+dissolves it. A successful individual replacement
 command detaches only its target ship. Destruction also removes a member. Existing
 offsets and anchor remain stable; the minimum speed is recalculated. A convoy with
 one remaining member continues to its destination; an empty convoy dissolves.
@@ -31,7 +48,12 @@ route, speed, velocity, formation, or order lifecycle; it never stops or pursues
 a target during these orders. Contact attacks remain suppressed. Sentry and
 Escort retain their existing combat interruption and pursuit behavior.
 
-## Protocol and storage
+## Protocol and storage baseline
+
+The representation below describes the existing single-destination implementation,
+not completed append support. The follow-up must extend root-bound edits,
+route/cursor persistence, and owner-only publication compatibly; ordinary
+`REPLACE_ACTIVE` creation requests remain valid.
 
 Protocol version 14 adds `IntentEnvelope.convoy`, containing `entity_ids` and
 `destination`. The JSON command endpoint accepts:
@@ -62,6 +84,6 @@ checkpoint are not recovered; this feature does not change the engine's existing
 checkpoint window. Browser disconnects do not stop an active convoy.
 
 Snapshot JSON exposes convoy summaries only to the owning player's stream. The
-game-query snapshot remains the administrative inspection surface. Group waypoint
-queues, persistent fleet membership, obstacle avoidance, and rotating formations
-are outside this initial implementation.
+game-query snapshot remains the administrative inspection surface. Server-owned
+Convoy waypoint chaining is now in scope for the agreed follow-up. Persistent
+fleet membership, obstacle avoidance, and rotating formations remain out of scope.

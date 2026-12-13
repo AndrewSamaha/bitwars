@@ -8,9 +8,12 @@ Use accepted idioms as defaults when designing or reviewing changes. Drafts are 
 - [DSGN-002 — Name the action before handling the input](input-actions-own-routing.md)
 - [DSGN-003 — One event, multiple cues](one-event-multiple-cues.md)
 
-## Proposed
+## Feature contracts
 
-- [Chaining Move destinations](chaining-move.md)
+- [Chaining Move, Sentry, and Convoy destinations](chaining-move.md) - Agreed
+  behavior for PR #87; Sentry/Convoy parity implementation and verification are
+  pending the [follow-up specification](../requirements/destination-chaining.md).
+  An agreed contract is not a claim that all modes already implement it.
 
 ## Scoring an audit
 

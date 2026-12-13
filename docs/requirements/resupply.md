@@ -30,6 +30,11 @@ build after current orders** to follow the move with construction. Ctrl-click a
 Move destination or resupply depot replaces the queued follow-up orders while
 preserving current work. Orders appear in the Orders & waypoints panel.
 
+The [Move/Sentry/Convoy destination-entry lifecycle](destination-chaining.md)
+does not apply to Resupply or Build. Their current target/picker dismissal and
+queueing behavior remain unchanged; holding Shift does not introduce a persistent
+Resupply target mode or Build placement session.
+
 The browser submits each follow-up only after the preceding order finishes.
 Replacing a command or canceling/rejecting it clears its follow-up plan. These
 local follow-up orders survive browser reload and resume on reconnect, but do
