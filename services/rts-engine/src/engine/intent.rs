@@ -57,6 +57,10 @@ pub struct IntentManager {
     pub(super) unpublished_convoys: std::collections::HashSet<Vec<u8>>,
     pub(super) published_convoys: HashMap<Vec<u8>, String>,
     pub(super) persisted_convoys: HashMap<Vec<u8>, pb::ConvoyOrderState>,
+    // Possible external presence survives lost replies and live-root retirement.
+    // These contain identities only, never a second authoritative route.
+    pub(super) convoy_persistence_roots: std::collections::HashSet<Vec<u8>>,
+    pub(super) convoy_publication_roots: HashMap<Vec<u8>, String>,
     pub(super) escorts: Vec<pb::EscortOrderState>,
     pub(super) published_escorts: HashMap<Vec<u8>, pb::EscortOrderState>,
     pub(super) persisted_escorts: HashMap<Vec<u8>, pb::EscortOrderState>,
@@ -88,6 +92,8 @@ impl IntentManager {
             unpublished_convoys: Default::default(),
             published_convoys: Default::default(),
             persisted_convoys: Default::default(),
+            convoy_persistence_roots: Default::default(),
+            convoy_publication_roots: Default::default(),
             escorts: Vec::new(),
             published_escorts: HashMap::new(),
             persisted_escorts: HashMap::new(),

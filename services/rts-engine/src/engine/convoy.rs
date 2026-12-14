@@ -61,7 +61,7 @@ pub(super) fn recover_convoy(
 
 impl IntentManager {
     pub(super) fn convoy_persistence_changes(
-        &self,
+        &mut self,
     ) -> (
         Vec<pb::ConvoyOrderState>,
         Vec<Vec<u8>>,
@@ -73,9 +73,15 @@ impl IntentManager {
             .filter(|order| self.dirty_convoys.contains(&order.client_cmd_id))
             .cloned()
             .collect();
+        // Register before attempting I/O: an error is not proof of rollback.
+        for order in &updates {
+            if !self.convoy_persistence_roots.contains(&order.client_cmd_id) {
+                self.convoy_persistence_roots.insert(order.client_cmd_id.clone());
+            }
+        }
         let removed: Vec<_> = self
-            .persisted_convoys
-            .keys()
+            .convoy_persistence_roots
+            .iter()
             .filter(|root| {
                 !self
                     .convoys
@@ -127,6 +133,7 @@ impl IntentManager {
                 .insert(order.client_cmd_id.clone(), order);
         }
         for root in removed {
+            self.convoy_persistence_roots.remove(&root);
             self.persisted_convoys.remove(&root);
             self.dirty_convoys.remove(&root);
         }
@@ -202,7 +209,9 @@ impl IntentManager {
         Ok(())
     }
 
-    pub fn append_convoy_changes(&self, delta: &mut pb::Delta) {
+    // Planning conservatively records possible delivery; only removal ACKs
+    // retire those identities, independently of persistence acknowledgements.
+    pub fn append_convoy_changes(&mut self, delta: &mut pb::Delta) {
         delta.convoy_order_updates = self
             .convoys
             .iter()
@@ -212,8 +221,14 @@ impl IntentManager {
             })
             .cloned()
             .collect();
+        for order in &delta.convoy_order_updates {
+            if !self.convoy_publication_roots.contains_key(&order.client_cmd_id) {
+                self.convoy_publication_roots
+                    .insert(order.client_cmd_id.clone(), order.player_id.clone());
+            }
+        }
         delta.convoy_order_removals = self
-            .published_convoys
+            .convoy_publication_roots
             .iter()
             .filter(|(root, _)| {
                 !self
@@ -237,6 +252,7 @@ impl IntentManager {
             self.unpublished_convoys.remove(&order.client_cmd_id);
         }
         for removal in &delta.convoy_order_removals {
+            self.convoy_publication_roots.remove(&removal.client_cmd_id);
             self.published_convoys.remove(&removal.client_cmd_id);
             self.unpublished_convoys.remove(&removal.client_cmd_id);
         }
@@ -517,6 +533,11 @@ impl Engine {
             self.transport_wait_since_tick_by_entity.remove(&id);
             members.push((id, member_metadata, target));
         }
+        // A snapshot/reconnect may expose the root even before its first delta.
+        self.intents.convoy_publication_roots.insert(
+            metadata.client_cmd_id.clone(),
+            metadata.player_id.clone(),
+        );
         self.intents.convoys.push(pb::ConvoyOrderState {
             intent_id: metadata.intent_id.clone(),
             client_cmd_id: metadata.client_cmd_id.clone(),
@@ -633,6 +654,10 @@ impl Engine {
                 self.intents
                     .unpublished_convoys
                     .insert(order.client_cmd_id.clone());
+                self.intents.convoy_publication_roots.insert(
+                    order.client_cmd_id.clone(),
+                    order.player_id.clone(),
+                );
                 self.intents.convoys.push(order);
             }
         }
@@ -1089,3 +1114,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "convoy_retirement_tests.rs"]
+mod retirement_tests;
