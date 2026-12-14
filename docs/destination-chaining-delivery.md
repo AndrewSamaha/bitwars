@@ -72,8 +72,27 @@ HEAD, enforces pnpm 10.15.1, installs frozen dependencies with lifecycle hooks
 ignored, regenerates/checks generated bindings including untracked drift,
 builds shared, prepares only static content, explicitly invokes selected Vitest
 files (no pretest/Redis suite), typechecks web, and runs engine library tests.
-Local supporting results and performance evidence will be recorded after the
-candidate is committed. Controller validation is separate and not claimed here.
+Local supporting gate passed on implementation SHA
+6e8a252f01182dc4f873f50f41b0b5eae5f98c50: frozen dependency install, generated
+TS/Rust consistency including untracked drift, shared build/static content,
+20 service-free web test files (347 tests), web typecheck, and engine library
+suite (338 passed, 8 explicitly ignored including the offline benchmark).
+Controller validation is separate and NOT claimed here. Final delivery adds only
+evidence/status documentation; it still requires two independent non-author
+reviews and controller validation of its exact SHA.
+
+Additional diagnostics were not hidden: the initial pre-fix lifecycle/queue and
+archived-baseline HTTP failures are described above; an early local full gate
+failed an existing Move focus assertion after an over-broad contenteditable guard
+was attempted. That guard was removed and the existing assertion was preserved.
+Early offline harness compile errors (snapshot tick type and unconstrained
+collection type) were corrected. Subsequent full gates passed. Direct focused
+web/engine reruns also pass; no failing tests are committed. The route-only
+Convoy stream regression was observed failing before fixing its condition.
+
+Material offline baseline/candidate timing, raw samples, byte/row costs and
+explicit limitations are in [the performance report](destination-chaining-performance.md).
+It is not a build substituted for performance evidence or a live full-tick claim.
 
 ## Scaling and Cost
 
@@ -103,8 +122,7 @@ w<=256 retained waypoints (including origin).
   slots O(m^2) using old slots; this is not per-anchor-tick work. Retained
   published owner IDs/dirty sets are derived bookkeeping, not route authority.
 - Event/checkpoint storage grows boundedly. Real Redis/network latency and live
-  scheduling are not measured by offline checks. See the separate performance
-  report; builds and unit passes are not performance evidence.
+  scheduling are not measured by offline checks. See the [performance report](destination-chaining-performance.md); builds and unit passes are not performance evidence.
 
 ## Deferred Human User Testing
 
