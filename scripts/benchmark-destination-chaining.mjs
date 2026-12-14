@@ -27,7 +27,7 @@ for(const [label,sha] of [["baseline",baseline],["candidate",candidate]]){
   writeFileSync(resolve(checkout,"services/rts-engine/src/engine/destination_chaining_bench.rs"),harness);
   const module=resolve(checkout,"services/rts-engine/src/engine/mod.rs");
   if(!readFileSync(module,"utf8").includes("mod destination_chaining_bench;"))writeFileSync(module,readFileSync(module,"utf8")+"\n#[cfg(test)]\n#[allow(unexpected_cfgs)]\nmod destination_chaining_bench;\n");
-  const env={...process.env,CARGO_TARGET_DIR:resolve(dir,"target"),RUSTFLAGS:label==="candidate"?"--cfg destination_chaining_candidate":"",CHAINING_BENCH_LABEL:label,CHAINING_BENCH_OUTPUT:resolve(dir,`${label}.csv`)};
+  const env={...process.env,CARGO_TARGET_DIR:process.env.CARGO_TARGET_DIR ?? resolve(dir,"target"),RUSTFLAGS:label==="candidate"?"--cfg destination_chaining_candidate":"",CHAINING_BENCH_LABEL:label,CHAINING_BENCH_OUTPUT:resolve(dir,`${label}.csv`)};
   const result=run("cargo",["test","--locked","--release","-p","rts-engine","--lib","offline_destination_cost","--","--ignored","--nocapture"],checkout,env);
   writeFileSync(resolve(dir,`${label}.log`),result.stdout+result.stderr);
   console.log(result.stdout);

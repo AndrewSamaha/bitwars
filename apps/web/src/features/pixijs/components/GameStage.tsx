@@ -83,7 +83,7 @@ const DEBUG_MOVE_INPUT = process.env.NEXT_PUBLIC_DEBUG_MOVE_INPUT === "1";
 
 function isFocusInEditable(): boolean {
   const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 }
 
 function sameOrderedIds(left: readonly string[], right: readonly string[]): boolean {

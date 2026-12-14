@@ -13,76 +13,182 @@ use anyhow::{bail, Result};
 use std::collections::HashSet;
 
 fn finite_route(route: &pb::NavigationRoute) -> bool {
-    route.valid() && route.traversal == pb::RouteTraversal::FinishAtEnd as i32 && route.direction == 1
+    route.valid()
+        && route.traversal == pb::RouteTraversal::FinishAtEnd as i32
+        && route.direction == 1
 }
 
 /// Missing routes are old one-leg checkpoints, not a reason to invent an origin.
 fn normalize_convoy(mut order: pb::ConvoyOrderState) -> Option<pb::ConvoyOrderState> {
-    if order.intent_id.len() != 16 || order.client_cmd_id.len() != 16
+    if order.intent_id.len() != 16
+        || order.client_cmd_id.len() != 16
         || (!order.last_client_cmd_id.is_empty() && order.last_client_cmd_id.len() != 16)
-        || order.slots.is_empty() || order.slots.len() > 256
-        || order.slots.iter().map(|slot| slot.entity_id).collect::<HashSet<_>>().len() != order.slots.len()
-        || order.slots.iter().any(|slot| !slot.offset.is_some_and(|p| p.x.is_finite() && p.y.is_finite()))
-        || !order.anchor.is_some_and(|p| p.x.is_finite() && p.y.is_finite()) { return None; }
+        || order.slots.is_empty()
+        || order.slots.len() > 256
+        || order
+            .slots
+            .iter()
+            .map(|slot| slot.entity_id)
+            .collect::<HashSet<_>>()
+            .len()
+            != order.slots.len()
+        || order.slots.iter().any(|slot| {
+            !slot
+                .offset
+                .is_some_and(|p| p.x.is_finite() && p.y.is_finite())
+        })
+        || !order
+            .anchor
+            .is_some_and(|p| p.x.is_finite() && p.y.is_finite())
+    {
+        return None;
+    }
     if order.route.is_none() {
-        let target = order.destination.filter(|p| p.x.is_finite() && p.y.is_finite())?;
+        let target = order
+            .destination
+            .filter(|p| p.x.is_finite() && p.y.is_finite())?;
         order.route = Some(pb::NavigationRoute::move_to(target));
     }
     let route = order.route.as_ref().filter(|route| finite_route(route))?;
     order.destination = route.destination();
-    if order.last_client_cmd_id.is_empty() { order.last_client_cmd_id = order.client_cmd_id.clone(); }
+    if order.last_client_cmd_id.is_empty() {
+        order.last_client_cmd_id = order.client_cmd_id.clone();
+    }
     Some(order)
 }
 
 impl IntentManager {
-    pub(super) fn convoy_persistence_changes(&self) -> (Vec<pb::ConvoyOrderState>, Vec<Vec<u8>>, Vec<(u64, IntentMetadata, pb::Vec2)>) {
-        let updates: Vec<_> = self.convoys.iter().filter(|order| self.dirty_convoys.contains(&order.client_cmd_id)).cloned().collect();
-        let removed: Vec<_> = self.persisted_convoys.keys().filter(|root| !self.convoys.iter().any(|order| &order.client_cmd_id == *root)).cloned().collect();
-        if updates.is_empty() && removed.is_empty() { return (updates, removed, Vec::new()); }
+    pub(super) fn convoy_persistence_changes(
+        &self,
+    ) -> (
+        Vec<pb::ConvoyOrderState>,
+        Vec<Vec<u8>>,
+        Vec<(u64, IntentMetadata, pb::Vec2)>,
+    ) {
+        let updates: Vec<_> = self
+            .convoys
+            .iter()
+            .filter(|order| self.dirty_convoys.contains(&order.client_cmd_id))
+            .cloned()
+            .collect();
+        let removed: Vec<_> = self
+            .persisted_convoys
+            .keys()
+            .filter(|root| {
+                !self
+                    .convoys
+                    .iter()
+                    .any(|order| &order.client_cmd_id == *root)
+            })
+            .cloned()
+            .collect();
+        if updates.is_empty() && removed.is_empty() {
+            return (updates, removed, Vec::new());
+        }
         let mut members = Vec::new();
         for order in &updates {
             let previous = self.persisted_convoys.get(&order.client_cmd_id);
-            let target = order.route.as_ref().and_then(|route| route.destination()).unwrap();
+            let target = order
+                .route
+                .as_ref()
+                .and_then(|route| route.destination())
+                .unwrap();
             for slot in &order.slots {
-                let unchanged = previous.is_some_and(|old| old.destination == Some(target) && old.slots.contains(slot));
-                if unchanged { continue; }
-                if let Some(active) = self.current_action.get(&slot.entity_id).filter(|active| active.metadata.client_cmd_id == order.client_cmd_id) {
-                    members.push((slot.entity_id, active.metadata.clone(), super::formation::translated(target, slot.offset.unwrap())));
+                let unchanged = previous
+                    .is_some_and(|old| old.destination == Some(target) && old.slots.contains(slot));
+                if unchanged {
+                    continue;
+                }
+                if let Some(active) = self
+                    .current_action
+                    .get(&slot.entity_id)
+                    .filter(|active| active.metadata.client_cmd_id == order.client_cmd_id)
+                {
+                    members.push((
+                        slot.entity_id,
+                        active.metadata.clone(),
+                        super::formation::translated(target, slot.offset.unwrap()),
+                    ));
                 }
             }
         }
         (updates, removed, members)
     }
-    pub(super) fn acknowledge_convoy_persistence(&mut self, updates: Vec<pb::ConvoyOrderState>, removed: Vec<Vec<u8>>) {
+    pub(super) fn acknowledge_convoy_persistence(
+        &mut self,
+        updates: Vec<pb::ConvoyOrderState>,
+        removed: Vec<Vec<u8>>,
+    ) {
         for order in updates {
             self.dirty_convoys.remove(&order.client_cmd_id);
-            self.persisted_convoys.insert(order.client_cmd_id.clone(), order);
+            self.persisted_convoys
+                .insert(order.client_cmd_id.clone(), order);
         }
-        for root in removed { self.persisted_convoys.remove(&root); self.dirty_convoys.remove(&root); }
+        for root in removed {
+            self.persisted_convoys.remove(&root);
+            self.dirty_convoys.remove(&root);
+        }
     }
 
-    pub(super) fn edit_convoy_route(&mut self, state: &GameState, command: &pb::ConvoyIntent, metadata: &IntentMetadata) -> Result<(), pb::LifecycleReason> {
-        if metadata.policy != pb::IntentPolicy::Append { return Err(pb::LifecycleReason::EntityBusy); }
-        let order = self.convoys.iter_mut().find(|order| order.client_cmd_id == command.order_client_cmd_id)
+    pub(super) fn edit_convoy_route(
+        &mut self,
+        state: &GameState,
+        command: &pb::ConvoyIntent,
+        metadata: &IntentMetadata,
+    ) -> Result<(), pb::LifecycleReason> {
+        if metadata.policy != pb::IntentPolicy::Append {
+            return Err(pb::LifecycleReason::EntityBusy);
+        }
+        let order = self
+            .convoys
+            .iter_mut()
+            .find(|order| order.client_cmd_id == command.order_client_cmd_id)
             .ok_or(pb::LifecycleReason::InvalidTarget)?;
-        if order.player_id != metadata.player_id { return Err(pb::LifecycleReason::NotOwned); }
+        if order.player_id != metadata.player_id {
+            return Err(pb::LifecycleReason::NotOwned);
+        }
         let mut ids = command.entity_ids.clone();
         ids.sort_unstable();
         let mut members: Vec<_> = order.slots.iter().map(|slot| slot.entity_id).collect();
         members.sort_unstable();
-        if ids.is_empty() || ids.len() > 256 || ids.windows(2).any(|pair| pair[0] == pair[1]) || ids != members {
+        if ids.is_empty()
+            || ids.len() > 256
+            || ids.windows(2).any(|pair| pair[0] == pair[1])
+            || ids != members
+        {
             return Err(pb::LifecycleReason::InvalidTarget);
         }
-        if ids.iter().any(|id| !self.current_action.get(id).is_some_and(|active| active.metadata.intent_id == order.intent_id
-            && active.metadata.client_cmd_id == order.client_cmd_id && active.metadata.player_id == order.player_id)
-            || !state.entities.iter().any(|entity| entity.id == *id && entity.owner_player_id == metadata.player_id
-                && entity.health > 0.0 && entity.pos.is_some_and(|p| p.x.is_finite() && p.y.is_finite())
-                && self.entity_types.get(&entity.entity_type_id).is_some_and(|def| def.speed.is_finite() && def.speed > 0.0))) {
+        if ids.iter().any(|id| {
+            !self.current_action.get(id).is_some_and(|active| {
+                active.metadata.intent_id == order.intent_id
+                    && active.metadata.client_cmd_id == order.client_cmd_id
+                    && active.metadata.player_id == order.player_id
+            }) || !state.entities.iter().any(|entity| {
+                entity.id == *id
+                    && entity.owner_player_id == metadata.player_id
+                    && entity.health > 0.0
+                    && entity
+                        .pos
+                        .is_some_and(|p| p.x.is_finite() && p.y.is_finite())
+                    && self
+                        .entity_types
+                        .get(&entity.entity_type_id)
+                        .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
+            })
+        }) {
             return Err(pb::LifecycleReason::InvalidTarget);
         }
-        let target = command.destination.ok_or(pb::LifecycleReason::InvalidTarget)?;
-        let route = order.route.as_mut().filter(|route| finite_route(route)).ok_or(pb::LifecycleReason::InvalidTarget)?;
-        route.edit(&[], target, false).map_err(|_| pb::LifecycleReason::InvalidTarget)?;
+        let target = command
+            .destination
+            .ok_or(pb::LifecycleReason::InvalidTarget)?;
+        let route = order
+            .route
+            .as_mut()
+            .filter(|route| finite_route(route))
+            .ok_or(pb::LifecycleReason::InvalidTarget)?;
+        route
+            .edit(&[], target, false)
+            .map_err(|_| pb::LifecycleReason::InvalidTarget)?;
         order.last_client_cmd_id = metadata.client_cmd_id.clone();
         self.dirty_convoys.insert(order.client_cmd_id.clone());
         self.unpublished_convoys.insert(order.client_cmd_id.clone());
@@ -90,18 +196,43 @@ impl IntentManager {
     }
 
     pub fn append_convoy_changes(&self, delta: &mut pb::Delta) {
-        delta.convoy_order_updates = self.convoys.iter().filter(|order| self.unpublished_convoys.contains(&order.client_cmd_id)
-            || !self.published_convoys.contains_key(&order.client_cmd_id)).cloned().collect();
-        delta.convoy_order_removals = self.published_convoys.iter().filter(|(root, _)| !self.convoys.iter().any(|order| &order.client_cmd_id == *root))
-            .map(|(root, owner)| pb::ConvoyOrderRemoval { client_cmd_id: root.clone(), player_id: owner.clone() }).collect();
-        delta.convoy_order_removals.sort_by(|a,b| a.client_cmd_id.cmp(&b.client_cmd_id));
+        delta.convoy_order_updates = self
+            .convoys
+            .iter()
+            .filter(|order| {
+                self.unpublished_convoys.contains(&order.client_cmd_id)
+                    || !self.published_convoys.contains_key(&order.client_cmd_id)
+            })
+            .cloned()
+            .collect();
+        delta.convoy_order_removals = self
+            .published_convoys
+            .iter()
+            .filter(|(root, _)| {
+                !self
+                    .convoys
+                    .iter()
+                    .any(|order| &order.client_cmd_id == *root)
+            })
+            .map(|(root, owner)| pb::ConvoyOrderRemoval {
+                client_cmd_id: root.clone(),
+                player_id: owner.clone(),
+            })
+            .collect();
+        delta
+            .convoy_order_removals
+            .sort_by(|a, b| a.client_cmd_id.cmp(&b.client_cmd_id));
     }
     pub fn acknowledge_convoy_changes(&mut self, delta: &pb::Delta) {
         for order in &delta.convoy_order_updates {
-            self.published_convoys.insert(order.client_cmd_id.clone(), order.player_id.clone());
+            self.published_convoys
+                .insert(order.client_cmd_id.clone(), order.player_id.clone());
             self.unpublished_convoys.remove(&order.client_cmd_id);
         }
-        for removal in &delta.convoy_order_removals { self.published_convoys.remove(&removal.client_cmd_id); self.unpublished_convoys.remove(&removal.client_cmd_id); }
+        for removal in &delta.convoy_order_removals {
+            self.published_convoys.remove(&removal.client_cmd_id);
+            self.unpublished_convoys.remove(&removal.client_cmd_id);
+        }
     }
 
     pub fn detach_convoy_member(&mut self, entity_id: u64) {
@@ -144,7 +275,9 @@ impl IntentManager {
     /// Integrate directly after ordinary physics so damping cannot distort the
     /// shared displacement. Assembly reaches exact slots without stop-radius error.
     pub fn tick_convoys(&mut self, state: &mut GameState, dt: f32) -> Vec<(u64, IntentMetadata)> {
-        if !dt.is_finite() || dt <= 0.0 { return Vec::new(); }
+        if !dt.is_finite() || dt <= 0.0 {
+            return Vec::new();
+        }
         self.prune_convoys();
         let mut finished = Vec::new();
         let types = &self.entity_types;
@@ -160,7 +293,9 @@ impl IntentManager {
             let before = order.slots.len();
             order.slots.retain(|slot| {
                 state.entities.iter().any(|entity| {
-                    entity.id == slot.entity_id && entity.owner_player_id == order.player_id && entity.health > 0.0
+                    entity.id == slot.entity_id
+                        && entity.owner_player_id == order.player_id
+                        && entity.health > 0.0
                 })
             });
             if before != order.slots.len() {
@@ -170,7 +305,9 @@ impl IntentManager {
             let (Some(anchor), Some(route)) = (&mut order.anchor, &mut order.route) else {
                 continue;
             };
-            let Some(destination) = route.destination() else { continue; };
+            let Some(destination) = route.destination() else {
+                continue;
+            };
             let command = if order.traveling {
                 FormationCommand::TravelTo(destination)
             } else {
@@ -187,11 +324,15 @@ impl IntentManager {
                     order.traveling = true;
                     self.dirty_convoys.insert(order.client_cmd_id.clone());
                     self.unpublished_convoys.insert(order.client_cmd_id.clone());
-                },
+                }
                 FormationProgress::Arrived => {
                     if route.advance() {
                         order.destination = route.destination();
-                        super::formation::sync_member_targets(&mut self.current_action, &order.slots, order.destination.unwrap());
+                        super::formation::sync_member_targets(
+                            &mut self.current_action,
+                            &order.slots,
+                            order.destination.unwrap(),
+                        );
                         self.dirty_convoys.insert(order.client_cmd_id.clone());
                         self.unpublished_convoys.insert(order.client_cmd_id.clone());
                     } else {
@@ -219,9 +360,14 @@ impl Engine {
     /// Dirty roots only. Anchor-only motion needs neither route serialization nor I/O.
     pub(super) async fn persist_convoy_changes(&mut self) -> Result<()> {
         let (updates, removed, members) = self.intents.convoy_persistence_changes();
-        if updates.is_empty() && removed.is_empty() { return Ok(()); }
-        self.redis.persist_convoy_changes(&updates, &removed, &members).await?;
-        self.intents.acknowledge_convoy_persistence(updates, removed);
+        if updates.is_empty() && removed.is_empty() {
+            return Ok(());
+        }
+        self.redis
+            .persist_convoy_changes(&updates, &removed, &members)
+            .await?;
+        self.intents
+            .acknowledge_convoy_persistence(updates, removed);
         Ok(())
     }
 
@@ -231,13 +377,27 @@ impl Engine {
         metadata: IntentMetadata,
     ) -> Result<()> {
         if metadata.policy == pb::IntentPolicy::Append || !command.order_client_cmd_id.is_empty() {
-            if let Err(reason) = self.intents.edit_convoy_route(&self.state, &command, &metadata) {
-                self.emit_route_edit_event(&metadata, pb::LifecycleState::Rejected, reason).await?;
+            if let Err(reason) = self
+                .intents
+                .edit_convoy_route(&self.state, &command, &metadata)
+            {
+                self.emit_route_edit_event(&metadata, pb::LifecycleState::Rejected, reason)
+                    .await?;
                 bail!("invalid Convoy edit: {reason:?}");
             }
             self.persist_convoy_changes().await?;
-            self.emit_route_edit_event(&metadata, pb::LifecycleState::Accepted, pb::LifecycleReason::None).await?;
-            self.emit_route_edit_event(&metadata, pb::LifecycleState::Finished, pb::LifecycleReason::None).await?;
+            self.emit_route_edit_event(
+                &metadata,
+                pb::LifecycleState::Accepted,
+                pb::LifecycleReason::None,
+            )
+            .await?;
+            self.emit_route_edit_event(
+                &metadata,
+                pb::LifecycleState::Finished,
+                pb::LifecycleReason::None,
+            )
+            .await?;
             return Ok(());
         }
         // Validate the entire order before preempting any member.
@@ -357,7 +517,14 @@ impl Engine {
             intent_id: metadata.intent_id.clone(),
             client_cmd_id: metadata.client_cmd_id.clone(),
             last_client_cmd_id: metadata.client_cmd_id.clone(),
-            route: Some(pb::NavigationRoute::from_origin(anchor, destination, pb::RouteTraversal::FinishAtEnd).unwrap()),
+            route: Some(
+                pb::NavigationRoute::from_origin(
+                    anchor,
+                    destination,
+                    pb::RouteTraversal::FinishAtEnd,
+                )
+                .unwrap(),
+            ),
             player_id: metadata.player_id.clone(),
             started_tick: metadata.server_tick,
             anchor: Some(anchor),
@@ -367,11 +534,16 @@ impl Engine {
         });
         // Commit all in-memory membership before I/O, and expose the new member
         // tracking rows in one Redis transaction for reconnect readers.
-        self.intents.dirty_convoys.insert(metadata.client_cmd_id.clone());
-        self.intents.unpublished_convoys.insert(metadata.client_cmd_id.clone());
+        self.intents
+            .dirty_convoys
+            .insert(metadata.client_cmd_id.clone());
+        self.intents
+            .unpublished_convoys
+            .insert(metadata.client_cmd_id.clone());
         self.persist_convoy_changes().await?;
         for (_, old_metadata, detail) in canceled {
-            self.emit_activation_interruption(&old_metadata, detail.as_ref()).await?;
+            self.emit_activation_interruption(&old_metadata, detail.as_ref())
+                .await?;
         }
         for (_, member_metadata, _) in members {
             self.emit_lifecycle_event(
@@ -414,7 +586,9 @@ impl Engine {
     ) -> Result<()> {
         self.redis.clear_convoy_orders().await?;
         for saved in orders {
-            let Some(mut order) = normalize_convoy(saved) else { continue; };
+            let Some(mut order) = normalize_convoy(saved) else {
+                continue;
+            };
             let finite = |point: &Option<pb::Vec2>| {
                 point.is_some_and(|p| p.x.is_finite() && p.y.is_finite())
             };
@@ -428,9 +602,17 @@ impl Engine {
             order.slots.retain(|slot| {
                 finite(&slot.offset)
                     && self.state.entities.iter().any(|entity| {
-                        entity.id == slot.entity_id && entity.owner_player_id == order.player_id && entity.health > 0.0
-                            && entity.pos.is_some_and(|p| p.x.is_finite() && p.y.is_finite())
-                            && self.intents.entity_types.get(&entity.entity_type_id).is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
+                        entity.id == slot.entity_id
+                            && entity.owner_player_id == order.player_id
+                            && entity.health > 0.0
+                            && entity
+                                .pos
+                                .is_some_and(|p| p.x.is_finite() && p.y.is_finite())
+                            && self
+                                .intents
+                                .entity_types
+                                .get(&entity.entity_type_id)
+                                .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
                     })
             });
             let mut members = Vec::new();
@@ -470,8 +652,12 @@ impl Engine {
                 members.push((slot.entity_id, metadata, target));
             }
             if !order.slots.is_empty() {
-                self.intents.dirty_convoys.insert(order.client_cmd_id.clone());
-                self.intents.unpublished_convoys.insert(order.client_cmd_id.clone());
+                self.intents
+                    .dirty_convoys
+                    .insert(order.client_cmd_id.clone());
+                self.intents
+                    .unpublished_convoys
+                    .insert(order.client_cmd_id.clone());
                 self.intents.convoys.push(order);
             }
         }
@@ -496,7 +682,9 @@ mod tests {
             types.insert(name.to_string(), def);
         }
         let mut manager = IntentManager::new(types, 5.0, 1.0);
-        let mut state = GameState { discovered_entities: Default::default(), generation: Default::default(),
+        let mut state = GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
             tick: 0,
             entities: Vec::new(),
             technologies: HashMap::new(),
@@ -673,26 +861,62 @@ mod tests {
         assert_eq!(state.entities[0].pos.unwrap().x, 19.0);
         assert_eq!(state.entities[1].pos.unwrap().x, 21.0);
         assert_eq!(state.entities[0].vel.unwrap().x, 0.0);
-    }    fn edit(manager: &mut IntentManager, state: &GameState, ids: Vec<u64>, root: Vec<u8>, target: f32) -> Result<(), pb::LifecycleReason> {
+    }
+    fn edit(
+        manager: &mut IntentManager,
+        state: &GameState,
+        ids: Vec<u64>,
+        root: Vec<u8>,
+        target: f32,
+    ) -> Result<(), pb::LifecycleReason> {
         let mut metadata = manager.current_action[&2].metadata.clone();
-        metadata.client_cmd_id = vec![9;16]; metadata.policy = pb::IntentPolicy::Append;
-        manager.edit_convoy_route(state, &pb::ConvoyIntent { entity_ids: ids, order_client_cmd_id: root,
-            destination: Some(pb::Vec2 {x:target,y:0.0}) }, &metadata)
+        metadata.client_cmd_id = vec![9; 16];
+        metadata.policy = pb::IntentPolicy::Append;
+        manager.edit_convoy_route(
+            state,
+            &pb::ConvoyIntent {
+                entity_ids: ids,
+                order_client_cmd_id: root,
+                destination: Some(pb::Vec2 { x: target, y: 0.0 }),
+            },
+            &metadata,
+        )
     }
 
     #[test]
-    fn convoy_append_preserves_identity_phase_positions_and_slots_then_finishes_only_at_final_leg() {
+    fn convoy_append_preserves_identity_phase_positions_and_slots_then_finishes_only_at_final_leg()
+    {
         for traveling in [false, true] {
             let (mut manager, mut state) = fixture();
             manager.convoys[0].traveling = traveling;
-            let old = manager.convoys[0].clone(); let positions = state.entities.clone();
-            assert_eq!(edit(&mut manager, &state, vec![2,1], vec![2;16], 30.0), Ok(()));
-            let mut expected = old.clone(); expected.route.as_mut().unwrap().edit(&[], pb::Vec2 {x:30.0,y:0.0}, false).unwrap();
-            expected.last_client_cmd_id = vec![9;16];
-            assert_eq!(manager.convoys[0], expected); assert_eq!(state.entities, positions);
-            if !traveling { assert!(manager.tick_convoys(&mut state, 1.0).is_empty()); }
+            let old = manager.convoys[0].clone();
+            let positions = state.entities.clone();
+            assert_eq!(
+                edit(&mut manager, &state, vec![2, 1], vec![2; 16], 30.0),
+                Ok(())
+            );
+            let mut expected = old.clone();
+            expected
+                .route
+                .as_mut()
+                .unwrap()
+                .edit(&[], pb::Vec2 { x: 30.0, y: 0.0 }, false)
+                .unwrap();
+            expected.last_client_cmd_id = vec![9; 16];
+            assert_eq!(manager.convoys[0], expected);
+            assert_eq!(state.entities, positions);
+            if !traveling {
+                assert!(manager.tick_convoys(&mut state, 1.0).is_empty());
+            }
             assert!(manager.tick_convoys(&mut state, 50.0).is_empty());
-            assert_eq!(manager.convoys[0].route.as_ref().unwrap().next_waypoint_index, 1);
+            assert_eq!(
+                manager.convoys[0]
+                    .route
+                    .as_ref()
+                    .unwrap()
+                    .next_waypoint_index,
+                1
+            );
             assert_eq!(manager.convoys[0].client_cmd_id, old.client_cmd_id);
             assert_eq!(manager.active_intents().len(), 2);
             assert_eq!(manager.tick_convoys(&mut state, 50.0).len(), 2);
@@ -702,92 +926,155 @@ mod tests {
 
     #[test]
     fn convoy_edits_reject_stale_members_roots_full_routes_and_invalid_targets_atomically() {
-        for (ids, root, target) in [(vec![1],vec![2;16],30.0), (vec![1,1],vec![2;16],30.0),
-            (vec![1,2],vec![8;16],30.0), (vec![1,2],vec![2;16],f32::NAN)] {
-            let (mut manager, state) = fixture(); let before = manager.convoys.clone();
-            assert!(edit(&mut manager,&state,ids,root,target).is_err()); assert_eq!(manager.convoys,before);
+        for (ids, root, target) in [
+            (vec![1], vec![2; 16], 30.0),
+            (vec![1, 1], vec![2; 16], 30.0),
+            (vec![1, 2], vec![8; 16], 30.0),
+            (vec![1, 2], vec![2; 16], f32::NAN),
+        ] {
+            let (mut manager, state) = fixture();
+            let before = manager.convoys.clone();
+            assert!(edit(&mut manager, &state, ids, root, target).is_err());
+            assert_eq!(manager.convoys, before);
         }
         let (mut manager, mut state) = fixture();
-        manager.convoys[0].route.as_mut().unwrap().waypoints.resize(256, pb::Vec2 {x:20.0,y:0.0});
+        manager.convoys[0]
+            .route
+            .as_mut()
+            .unwrap()
+            .waypoints
+            .resize(256, pb::Vec2 { x: 20.0, y: 0.0 });
         let before = manager.convoys.clone();
-        assert!(edit(&mut manager,&state,vec![1,2],vec![2;16],30.0).is_err()); assert_eq!(manager.convoys,before);
+        assert!(edit(&mut manager, &state, vec![1, 2], vec![2; 16], 30.0).is_err());
+        assert_eq!(manager.convoys, before);
         state.entities[0].health = 0.0;
-        assert!(edit(&mut manager,&state,vec![1,2],vec![2;16],30.0).is_err()); assert_eq!(manager.convoys,before);
+        assert!(edit(&mut manager, &state, vec![1, 2], vec![2; 16], 30.0).is_err());
+        assert_eq!(manager.convoys, before);
     }
 
     #[test]
     fn convoy_one_survivor_keeps_slots_and_can_append_but_foreign_owner_and_clear_policy_cannot() {
         let (mut manager, mut state) = fixture();
         let slot = manager.convoys[0].slots[1].clone();
-        manager.finish(1); state.entities.retain(|entity| entity.id != 1); manager.prune_convoys();
-        assert_eq!(edit(&mut manager,&state,vec![2],vec![2;16],30.0), Ok(()));
+        manager.finish(1);
+        state.entities.retain(|entity| entity.id != 1);
+        manager.prune_convoys();
+        assert_eq!(
+            edit(&mut manager, &state, vec![2], vec![2; 16], 30.0),
+            Ok(())
+        );
         assert_eq!(manager.convoys[0].slots, vec![slot]);
         let before = manager.convoys.clone();
-        let mut metadata = manager.current_action[&2].metadata.clone(); metadata.player_id = "other".into(); metadata.policy = pb::IntentPolicy::Append;
-        let command = pb::ConvoyIntent {entity_ids:vec![2],order_client_cmd_id:vec![2;16],destination:Some(pb::Vec2{x:40.0,y:0.0})};
-        assert_eq!(manager.edit_convoy_route(&state,&command,&metadata),Err(pb::LifecycleReason::NotOwned));
-        metadata.player_id = "me".into(); metadata.policy = pb::IntentPolicy::ClearThenAppend;
-        assert_eq!(manager.edit_convoy_route(&state,&command,&metadata),Err(pb::LifecycleReason::EntityBusy));
-        assert_eq!(manager.convoys,before);
+        let mut metadata = manager.current_action[&2].metadata.clone();
+        metadata.player_id = "other".into();
+        metadata.policy = pb::IntentPolicy::Append;
+        let command = pb::ConvoyIntent {
+            entity_ids: vec![2],
+            order_client_cmd_id: vec![2; 16],
+            destination: Some(pb::Vec2 { x: 40.0, y: 0.0 }),
+        };
+        assert_eq!(
+            manager.edit_convoy_route(&state, &command, &metadata),
+            Err(pb::LifecycleReason::NotOwned)
+        );
+        metadata.player_id = "me".into();
+        metadata.policy = pb::IntentPolicy::ClearThenAppend;
+        assert_eq!(
+            manager.edit_convoy_route(&state, &command, &metadata),
+            Err(pb::LifecycleReason::EntityBusy)
+        );
+        assert_eq!(manager.convoys, before);
     }
 
     #[test]
     fn convoy_duplicate_endpoints_advance_only_once_per_tick() {
         let (mut manager, mut state) = fixture();
-        edit(&mut manager,&state,vec![1,2],vec![2;16],20.0).unwrap();
-        edit(&mut manager,&state,vec![1,2],vec![2;16],20.0).unwrap();
+        edit(&mut manager, &state, vec![1, 2], vec![2; 16], 20.0).unwrap();
+        edit(&mut manager, &state, vec![1, 2], vec![2; 16], 20.0).unwrap();
         manager.convoys[0].traveling = true;
-        assert!(manager.tick_convoys(&mut state,50.0).is_empty());
-        assert_eq!(manager.convoys[0].route.as_ref().unwrap().next_waypoint_index,1);
-        assert!(manager.tick_convoys(&mut state,50.0).is_empty());
-        assert_eq!(manager.convoys[0].route.as_ref().unwrap().next_waypoint_index,2);
-        assert_eq!(manager.tick_convoys(&mut state,50.0).len(),2);
+        assert!(manager.tick_convoys(&mut state, 50.0).is_empty());
+        assert_eq!(
+            manager.convoys[0]
+                .route
+                .as_ref()
+                .unwrap()
+                .next_waypoint_index,
+            1
+        );
+        assert!(manager.tick_convoys(&mut state, 50.0).is_empty());
+        assert_eq!(
+            manager.convoys[0]
+                .route
+                .as_ref()
+                .unwrap()
+                .next_waypoint_index,
+            2
+        );
+        assert_eq!(manager.tick_convoys(&mut state, 50.0).len(), 2);
     }
 
     #[test]
     fn convoy_legacy_restore_and_malformed_present_route_are_distinct() {
         use prost::Message;
-        let (manager, _) = fixture(); let mut old = manager.convoys[0].clone(); old.route = None;
+        let (manager, _) = fixture();
+        let mut old = manager.convoys[0].clone();
+        old.route = None;
         let restored = normalize_convoy(old).unwrap();
-        assert_eq!(restored.route.as_ref().unwrap().waypoints.len(),1);
-        assert_eq!(restored.last_client_cmd_id,restored.client_cmd_id);
-        let mut chained = restored.clone(); chained.route.as_mut().unwrap().edit(&[],pb::Vec2{x:30.0,y:0.0},false).unwrap();
-        chained.route.as_mut().unwrap().advance(); chained.destination = chained.route.as_ref().unwrap().destination();
+        assert_eq!(restored.route.as_ref().unwrap().waypoints.len(), 1);
+        assert_eq!(restored.last_client_cmd_id, restored.client_cmd_id);
+        let mut chained = restored.clone();
+        chained
+            .route
+            .as_mut()
+            .unwrap()
+            .edit(&[], pb::Vec2 { x: 30.0, y: 0.0 }, false)
+            .unwrap();
+        chained.route.as_mut().unwrap().advance();
+        chained.destination = chained.route.as_ref().unwrap().destination();
         let decoded = pb::ConvoyOrderState::decode(chained.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(normalize_convoy(decoded),Some(chained.clone()));
+        assert_eq!(normalize_convoy(decoded), Some(chained.clone()));
         chained.route.as_mut().unwrap().direction = -1;
         assert!(normalize_convoy(chained).is_none());
-        let mut duplicate = restored; duplicate.slots.push(duplicate.slots[0].clone());
+        let mut duplicate = restored;
+        duplicate.slots.push(duplicate.slots[0].clone());
         assert!(normalize_convoy(duplicate).is_none());
     }
 
     #[test]
-    fn convoy_publication_and_persistence_retry_without_anchor_only_route_copies_or_member_rewrites() {
+    fn convoy_publication_and_persistence_retry_without_anchor_only_route_copies_or_member_rewrites(
+    ) {
         let (mut manager, mut state) = fixture();
-        manager.dirty_convoys.insert(vec![2;16]);
+        manager.dirty_convoys.insert(vec![2; 16]);
         let (updates, removed, members) = manager.convoy_persistence_changes();
-        assert_eq!(members.len(),2);
-        assert_eq!(manager.convoy_persistence_changes().0,updates); // failed write retains work
-        manager.acknowledge_convoy_persistence(updates,removed);
-        let mut first = pb::Delta::default(); manager.append_convoy_changes(&mut first);
+        assert_eq!(members.len(), 2);
+        assert_eq!(manager.convoy_persistence_changes().0, updates); // failed write retains work
+        manager.acknowledge_convoy_persistence(updates, removed);
+        let mut first = pb::Delta::default();
+        manager.append_convoy_changes(&mut first);
         assert!(super::super::should_publish_delta(&first));
-        assert_eq!(first.convoy_order_updates.len(),1);
+        assert_eq!(first.convoy_order_updates.len(), 1);
         manager.acknowledge_convoy_changes(&first);
         manager.convoys[0].traveling = true;
-        manager.tick_convoys(&mut state,1.0); // anchor movement only
-        let mut delta = pb::Delta::default(); manager.append_convoy_changes(&mut delta);
+        manager.tick_convoys(&mut state, 1.0); // anchor movement only
+        let mut delta = pb::Delta::default();
+        manager.append_convoy_changes(&mut delta);
         assert!(delta.convoy_order_updates.is_empty());
-        edit(&mut manager,&state,vec![1,2],vec![2;16],30.0).unwrap();
+        edit(&mut manager, &state, vec![1, 2], vec![2; 16], 30.0).unwrap();
         let (updates, removed, members) = manager.convoy_persistence_changes();
-        assert_eq!(updates.len(),1); assert!(members.is_empty()); // append doesn't change targets
-        manager.acknowledge_convoy_persistence(updates,removed);
-        manager.finish(1); manager.prune_convoys();
-        let (_,_,members) = manager.convoy_persistence_changes(); assert!(members.is_empty());
-        manager.finish(2); manager.prune_convoys();
-        let mut removal = pb::Delta::default(); manager.append_convoy_changes(&mut removal);
-        assert_eq!(removal.convoy_order_removals[0].client_cmd_id, vec![2;16]);
-        let (_,removed,members) = manager.convoy_persistence_changes();
-        assert_eq!(removed,vec![vec![2;16]]); assert!(members.is_empty());
+        assert_eq!(updates.len(), 1);
+        assert!(members.is_empty()); // append doesn't change targets
+        manager.acknowledge_convoy_persistence(updates, removed);
+        manager.finish(1);
+        manager.prune_convoys();
+        let (_, _, members) = manager.convoy_persistence_changes();
+        assert!(members.is_empty());
+        manager.finish(2);
+        manager.prune_convoys();
+        let mut removal = pb::Delta::default();
+        manager.append_convoy_changes(&mut removal);
+        assert_eq!(removal.convoy_order_removals[0].client_cmd_id, vec![2; 16]);
+        let (_, removed, members) = manager.convoy_persistence_changes();
+        assert_eq!(removed, vec![vec![2; 16]]);
+        assert!(members.is_empty());
     }
-
 }

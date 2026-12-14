@@ -197,7 +197,8 @@ impl FormationMover<'_> {
 /// Tracking targets change only at route transitions, not while the anchor moves.
 pub(super) fn sync_member_targets(
     actions: &mut std::collections::HashMap<u64, super::intent::ActiveIntent>,
-    slots: &[pb::ConvoySlot], destination: pb::Vec2,
+    slots: &[pb::ConvoySlot],
+    destination: pb::Vec2,
 ) {
     for slot in slots {
         if let (Some(active), Some(offset)) = (actions.get_mut(&slot.entity_id), slot.offset) {
