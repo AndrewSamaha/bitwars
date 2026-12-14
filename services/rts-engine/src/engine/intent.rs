@@ -6,6 +6,18 @@ use crate::content::EntityTypeDef;
 use crate::engine::state::GameState;
 use crate::pb;
 
+/// Pure envelope gate, shared by ingress and service-free command regressions.
+/// Legacy seq=0 skips ordering only; duplicate command IDs still cannot mutate twice.
+pub(super) fn envelope_identity_rejection(client_seq: u64, last_seq: Option<u64>, duplicate: bool) -> Option<pb::LifecycleReason> {
+    if client_seq > 0 && last_seq.is_some_and(|last| client_seq <= last) {
+        Some(pb::LifecycleReason::OutOfOrder)
+    } else if duplicate {
+        Some(pb::LifecycleReason::Duplicate)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone)]
 pub struct IntentMetadata {
     /// Entity associated with lifecycle events (zero only for shared-command roots).

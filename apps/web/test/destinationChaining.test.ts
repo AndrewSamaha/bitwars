@@ -111,3 +111,21 @@ it.each(modes)("%s pins real ordered selection changes, not equal rebuilt arrays
   expect(count(h)).toBe(0); expect(h.hud.selectors.selectedAction).toBe(mode);
   await tap(h); expect(count(h)).toBe(mode === "Move" ? 2 : 1);
 });
+
+it.each(modes)("%s recovers a missed keyup from explicit world motion, not a hover render", async mode => {
+  const h = await setup(mode); await tap(h); const before=count(h);
+  await h.refresh(); expect(h.hud.selectors.selectedAction).toBe(mode);
+  await h.pointer("pointermove",{x:250,y:145,shiftKey:false});
+  expect(h.hud.selectors.selectedAction).toBeNull(); expect(count(h)).toBe(before);
+  expect(h.hud.selectors.selectedEntities).toEqual(["1","2"]);
+});
+it.each(modes)("%s keeps a real box owned by selection after a delivered Shift release", async mode => {
+  const h = await mountStage(unit(1,0,0),unit(2,1472,864));
+  await h.select("1"); await h.setMode(mode);
+  await h.pointer("pointerdown",{x:200,y:130,shiftKey:true});
+  await h.pointer("pointermove",{x:225,y:150,shiftKey:true});
+  await h.key("keyup","Shift","ShiftLeft",{shiftKey:false});
+  await h.pointer("pointerup",{x:230,y:150,shiftKey:false});
+  expect(count(h)).toBe(0); expect(h.hud.selectors.selectedEntities).toEqual(["1","2"]);
+  expect(h.hud.selectors.selectedAction).toBeNull();
+});

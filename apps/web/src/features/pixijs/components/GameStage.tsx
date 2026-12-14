@@ -1912,6 +1912,14 @@ export default function GameStage() {
             minimapPoint.x - MINIMAP_RADIUS_PX,
             minimapPoint.y - MINIMAP_RADIUS_PX,
           ) <= MINIMAP_RADIUS_PX ? null : { x: ev.global.x, y: ev.global.y };
+          const pointer = ev.nativeEvent ?? ev.originalEvent ?? ev;
+          if (measurePointer && !minimapDrag && pointer.shiftKey === false
+            && bootReadyRef.current && gameConnection.check()) {
+            if (destinationPress?.shift) destinationPress.shiftReleased = true;
+            // A first Shift drag may still classify as an ordinary real box.
+            // Pin release evidence now; its short-click finalizer decides exit.
+            if (!selectionDrag || destinationActivationRef.current?.chain) releaseDestinationShift();
+          }
           if (minimapDrag) {
             minimapDrag.moved = true;
             moveCameraToMinimapPoint(ev.global, minimapDrag);
@@ -2024,7 +2032,7 @@ export default function GameStage() {
 
           // Escape cancels the whole click: no destination and no selection change.
           // Any other release leaves a real box a box; only a destination is dropped.
-          const dismissedDestination = managed?.destination
+          const dismissedDestination = managed?.destination && !managed.discarded
             && latestSelectorsRef.current.selectedAction === null;
           if (managed?.cancelled || drag.cancelled || dismissedDestination) {
             commitDestinationDismissal();

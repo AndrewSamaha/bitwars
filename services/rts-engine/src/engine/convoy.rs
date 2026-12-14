@@ -1052,4 +1052,40 @@ mod tests {
         assert_eq!(removed, vec![vec![2; 16]]);
         assert!(members.is_empty());
     }
+    #[test]
+    fn envelope_ordering_and_both_dedup_paths_never_apply_a_convoy_edit_twice() {
+        let (mut manager, state) = fixture();
+        let mut last_seq = Some(1);
+        let mut command_ids = HashSet::new();
+        let mut dispatch = |seq, command_id| {
+            if let Some(reason) =
+                super::super::intent::envelope_identity_rejection(seq, last_seq, false)
+            {
+                return Err(reason);
+            }
+            if let Some(reason) = super::super::intent::envelope_identity_rejection(
+                seq,
+                last_seq,
+                command_ids.contains(&command_id),
+            ) {
+                return Err(reason);
+            }
+            // Mock persistence boundaries in the same order as handle_envelope.
+            if seq > 0 {
+                last_seq = Some(seq);
+            }
+            command_ids.insert(command_id);
+            edit(&mut manager, &state, vec![1, 2], vec![2; 16], 30.0)
+        };
+        assert_eq!(dispatch(2, 9), Ok(()));
+        assert_eq!(dispatch(2, 9), Err(pb::LifecycleReason::OutOfOrder));
+        assert_eq!(dispatch(3, 9), Err(pb::LifecycleReason::Duplicate));
+        assert_eq!(dispatch(1, 10), Err(pb::LifecycleReason::OutOfOrder));
+        assert_eq!(dispatch(0, 9), Err(pb::LifecycleReason::Duplicate));
+        assert_eq!(dispatch(4, 10), Ok(()));
+        assert_eq!(
+            manager.convoys[0].route.as_ref().unwrap().waypoints.len(),
+            3
+        );
+    }
 }

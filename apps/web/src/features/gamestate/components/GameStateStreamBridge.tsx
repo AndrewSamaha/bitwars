@@ -263,7 +263,7 @@ export default function GameStateStreamBridge() {
       intentQueue.applySentryOrders(payload.sentry_orders ?? [], [], true);
       intentQueue.applyConvoyOrders(payload.convoys ?? [], [], true);
       intentQueue.applyEscortOrders(payload.escort_orders ?? [], [], true);
-      syncMoveOverlays([...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
+      syncMoveOverlays([...(payload.convoys ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
       // Remove old streamed entities (and destroy any attached sprites)
       for (const [id, ent] of byId) {
         try {
@@ -337,9 +337,14 @@ export default function GameStateStreamBridge() {
       }
       if (payload.sentry_order_updates?.length || payload.sentry_order_removals?.length) {
         intentQueue.applySentryOrders(payload.sentry_order_updates ?? [], payload.sentry_order_removals ?? []);
-        intentQueue.applyConvoyOrders(payload.convoy_order_updates ?? [], payload.convoy_order_removals ?? []);
         syncMoveOverlays([...activeIntentByEntityRef.current.keys(),
           ...(payload.sentry_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
+        dispatchGameStateUpdated();
+      }
+      if (payload.convoy_order_updates?.length || payload.convoy_order_removals?.length) {
+        intentQueue.applyConvoyOrders(payload.convoy_order_updates ?? [], payload.convoy_order_removals ?? []);
+        syncMoveOverlays([...activeIntentByEntityRef.current.keys(),
+          ...(payload.convoy_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
         dispatchGameStateUpdated();
       }
       if (payload.move_order_updates?.length || payload.move_order_removals?.length) {

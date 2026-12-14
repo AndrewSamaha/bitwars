@@ -110,3 +110,20 @@ it("retires only acknowledged previews and reconciles authoritative one-survivor
   queue.handleConvoyCommand([2],{x:50,y:60},{shift:true,ctrl:true}); await queue.whenSubmitted();
   expect(send.mock.calls[2]![0]).toMatchObject({policy:"APPEND",orderClientCmdId:root!.clientCmdId,entityIds:[2]});
 });
+
+it("serializes rapid pending edits and never falls back to replacement after ambiguous transport failure", async () => {
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({last_processed_client_seq:0,active_intents:[],convoys:[]}))));
+  const queue = new IntentQueueManager("test:convoy-transport");
+  let release!: () => void;
+  const first = new Promise<void>(resolve=>{release=resolve;});
+  let sends=0;
+  const send=vi.fn(async (_params:SendIntentParams)=>{ if(++sends===1){await first;throw new Error("ambiguous acceptance");} });
+  queue.setSendCallback(send);
+  queue.handleConvoyCommand([1,2],{x:10,y:20},{shift:true,ctrl:false});
+  queue.handleConvoyCommand([1,2],{x:30,y:40},{shift:true,ctrl:false});
+  await Promise.resolve(); expect(send).toHaveBeenCalledTimes(1);
+  const root=send.mock.calls[0]![0].clientCmdId;
+  release(); await queue.whenSubmitted();
+  expect(send.mock.calls.map(([command])=>command.policy)).toEqual(["REPLACE_ACTIVE","APPEND"]);
+  expect(send.mock.calls[1]![0]).toMatchObject({orderClientCmdId:root});
+});

@@ -6732,21 +6732,11 @@ impl Engine {
             bail!("invalid Convoy policy");
         }
 
-        // Per-player client_seq validation (skip for legacy intents with seq=0)
-        if client_seq > 0 {
-            if let Some(last_seq) = self.player_last_seq.get(&player_id).copied() {
-                if client_seq <= last_seq {
-                    self.emit_lifecycle_event(
-                        &metadata,
-                        pb::LifecycleState::Rejected,
-                        pb::LifecycleReason::OutOfOrder,
-                        accept_tick,
-                    )
-                    .await?;
-                    warn!(player_id = %player_id, client_seq, last_seq, "dropping out-of-order intent");
-                    return Err(anyhow!("out of order"));
-                }
-            }
+        // Check sequence before command lookup, retaining the legacy seq=0 policy.
+        if let Some(reason) = intent::envelope_identity_rejection(client_seq, self.player_last_seq.get(&player_id).copied(), false) {
+            self.emit_lifecycle_event(&metadata, pb::LifecycleState::Rejected, reason, accept_tick).await?;
+            warn!(player_id = %player_id, client_seq, "dropping out-of-order intent");
+            return Err(anyhow!("out of order"));
         }
 
         if let Some(existing_intent_id) = self
@@ -6757,7 +6747,7 @@ impl Engine {
             self.emit_lifecycle_event(
                 &metadata,
                 pb::LifecycleState::Rejected,
-                pb::LifecycleReason::Duplicate,
+                intent::envelope_identity_rejection(client_seq, self.player_last_seq.get(&player_id).copied(), true).unwrap(),
                 accept_tick,
             )
             .await?;

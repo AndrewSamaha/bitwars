@@ -69,3 +69,14 @@ it("forwards shooter and target IDs from the actual stream listener without nume
     origin: { x: 1, y: 2 }, target: { x: 3, y: 4 },
   });
 });
+
+it("hydrates Convoy-only route deltas without needing a Sentry or entity update", async () => {
+  const { intentQueue } = await import("../src/features/intent-queue/intentQueueManager");
+  vi.mocked(intentQueue.applyConvoyOrders).mockClear();
+  const order = {intent_id:"intent",client_cmd_id:"root",last_client_cmd_id:"edit",player_id:"me",started_tick:1,phase:"traveling",anchor:{x:10,y:20},
+    route:{waypoints:[{x:0,y:0},{x:10,y:20},{x:30,y:40}],next_waypoint_index:2},slots:[]};
+  Stream.current.emit("delta",{type:"delta",tick:2,updates:[],convoy_order_updates:[order]});
+  expect(intentQueue.applyConvoyOrders).toHaveBeenCalledWith([order],[]);
+  Stream.current.emit("delta",{type:"delta",tick:3,updates:[],convoy_order_removals:[{client_cmd_id:"root",player_id:"me"}]});
+  expect(intentQueue.applyConvoyOrders).toHaveBeenLastCalledWith([],[{client_cmd_id:"root",player_id:"me"}]);
+});
