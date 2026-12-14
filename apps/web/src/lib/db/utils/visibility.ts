@@ -48,6 +48,8 @@ type SnapshotPayload = {
 type DeltaPayload = {
   escort_order_updates?: Array<{ player_id: string }>;
   escort_order_removals?: Array<{ player_id: string }>;
+  convoy_order_updates?: Array<{ player_id: string }>;
+  convoy_order_removals?: Array<{ player_id: string }>;
   sentry_order_updates?: Array<{ player_id: string }>;
   sentry_order_removals?: Array<{ player_id: string }>;
   move_order_updates?: Array<{ player_id: string }>;
@@ -167,11 +169,13 @@ export class VisibilityFilter {
     const combat_effect_state_updates = delta.combat_effect_state_updates?.filter((state) => nowVisible.has(idOf(state.entity_id)));
     const escort_order_updates = delta.escort_order_updates?.filter((order) => order.player_id === this.playerId);
     const escort_order_removals = delta.escort_order_removals?.filter((order) => order.player_id === this.playerId);
+    const convoy_order_updates = delta.convoy_order_updates?.filter(order => order.player_id === this.playerId);
+    const convoy_order_removals = delta.convoy_order_removals?.filter(order => order.player_id === this.playerId);
     const sentry_order_updates = delta.sentry_order_updates?.filter((order) => order.player_id === this.playerId);
     const sentry_order_removals = delta.sentry_order_removals?.filter((order) => order.player_id === this.playerId);
     const move_order_updates = delta.move_order_updates?.filter((order) => order.player_id === this.playerId);
     const move_order_removals = delta.move_order_removals?.filter((order) => order.player_id === this.playerId);
-    if (updates.length === 0 && removed.length === 0 && hidden.length === 0 && !delta.remembered_entity_updates?.length && !delta.forgotten_entity_ids?.length && !collector_state_updates?.length && !combat_effect_state_updates?.length && !move_order_updates?.length && !move_order_removals?.length && !sentry_order_updates?.length && !sentry_order_removals?.length && !escort_order_updates?.length && !escort_order_removals?.length) return undefined;
+    if (updates.length === 0 && removed.length === 0 && hidden.length === 0 && !delta.remembered_entity_updates?.length && !delta.forgotten_entity_ids?.length && !collector_state_updates?.length && !combat_effect_state_updates?.length && !move_order_updates?.length && !move_order_removals?.length && !convoy_order_updates?.length && !convoy_order_removals?.length && !sentry_order_updates?.length && !sentry_order_removals?.length && !escort_order_updates?.length && !escort_order_removals?.length) return undefined;
     const removedIds = delta.non_destructive_removed_entity_ids?.length ? new Set(removed.map(idOf)) : undefined;
     return {
       ...delta,
@@ -183,6 +187,8 @@ export class VisibilityFilter {
       combat_effect_state_updates,
       escort_order_updates,
       escort_order_removals,
+      convoy_order_updates,
+      convoy_order_removals,
       sentry_order_updates,
       sentry_order_removals,
       move_order_updates,

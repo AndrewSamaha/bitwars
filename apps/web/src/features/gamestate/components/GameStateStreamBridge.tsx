@@ -5,7 +5,7 @@ import { gameConnection } from "../connection";
 import React, { useEffect, useRef, useState } from "react";
 import { useLogger } from "@/lib/axiom/client";
 import { game, RADIATION_DAMAGE_VISUAL_LINGER_MS, type Entity } from "../world";
-import { intentQueue, type EscortOrderPayload, type EscortOrderRemovalPayload, type MoveOrderPayload, type MoveOrderRemovalPayload, type SentryOrderPayload, type SentryOrderRemovalPayload } from "@/features/intent-queue/intentQueueManager";
+import { intentQueue, type ConvoyOrderPayload, type ConvoyOrderRemovalPayload, type EscortOrderPayload, type EscortOrderRemovalPayload, type MoveOrderPayload, type MoveOrderRemovalPayload, type SentryOrderPayload, type SentryOrderRemovalPayload } from "@/features/intent-queue/intentQueueManager";
 import { contentManager } from "@/features/content/contentManager";
 import { KINETIC_PROJECTILE_ENTITY_TYPE } from "@bitwars/content";
 import { syncContentChangedEvent } from "@/features/content/contentEvents";
@@ -47,6 +47,7 @@ function collectorStateFromStream({ entity_id: _entityId, ...state }: StreamColl
 
 type SnapshotPayload = {
   escort_orders?: EscortOrderPayload[];
+  convoys?: ConvoyOrderPayload[];
   sentry_orders?: SentryOrderPayload[];
   move_orders?: MoveOrderPayload[];
   type: "snapshot";
@@ -71,6 +72,8 @@ type SnapshotPayload = {
 type DeltaPayload = {
   escort_order_updates?: EscortOrderPayload[];
   escort_order_removals?: EscortOrderRemovalPayload[];
+  convoy_order_updates?: ConvoyOrderPayload[];
+  convoy_order_removals?: ConvoyOrderRemovalPayload[];
   sentry_order_updates?: SentryOrderPayload[];
   sentry_order_removals?: SentryOrderRemovalPayload[];
   move_order_updates?: MoveOrderPayload[];
@@ -213,14 +216,14 @@ export default function GameStateStreamBridge() {
       }
     };
 
-    const syncMoveOverlays = (ids: Array<string | number>) => {
+    const syncRouteOverlays = (ids: Array<string | number>) => {
       for (const id of ids) {
         const key = String(id);
         const active = intentQueue.getEntityState(Number(id)).active;
-        if (active?.kind === "escort" || active?.kind === "move" || active?.kind === "sentry") {
+        if (active?.kind === "escort" || active?.kind === "move" || active?.kind === "sentry" || active?.kind === "convoy") {
           activeIntentByEntityRef.current.set(key, { intent_kind: active.kind, intent_id: active.intentId,
             started_tick: Number(active.serverTick ?? 0), move_target: active.target });
-        } else if (!active && ["escort", "move", "sentry"].includes(activeIntentByEntityRef.current.get(key)?.intent_kind ?? "")) {
+        } else if (!active && ["escort", "move", "sentry", "convoy"].includes(activeIntentByEntityRef.current.get(key)?.intent_kind ?? "")) {
           activeIntentByEntityRef.current.delete(key);
         }
       }
@@ -258,8 +261,9 @@ export default function GameStateStreamBridge() {
       game.paused = !!payload.paused;
       intentQueue.applyMoveOrders(payload.move_orders ?? [], [], true);
       intentQueue.applySentryOrders(payload.sentry_orders ?? [], [], true);
+      intentQueue.applyConvoyOrders(payload.convoys ?? [], [], true);
       intentQueue.applyEscortOrders(payload.escort_orders ?? [], [], true);
-      syncMoveOverlays([...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
+      syncRouteOverlays([...(payload.convoys ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
       // Remove old streamed entities (and destroy any attached sprites)
       for (const [id, ent] of byId) {
         try {
@@ -327,19 +331,25 @@ export default function GameStateStreamBridge() {
       for (const id of payload.removed_entity_ids ?? []) minimapMemory.forget(id);
       if (payload.escort_order_updates?.length || payload.escort_order_removals?.length) {
         intentQueue.applyEscortOrders(payload.escort_order_updates ?? [], payload.escort_order_removals ?? []);
-        syncMoveOverlays([...activeIntentByEntityRef.current.keys(),
+        syncRouteOverlays([...activeIntentByEntityRef.current.keys(),
           ...(payload.escort_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
         dispatchGameStateUpdated();
       }
       if (payload.sentry_order_updates?.length || payload.sentry_order_removals?.length) {
         intentQueue.applySentryOrders(payload.sentry_order_updates ?? [], payload.sentry_order_removals ?? []);
-        syncMoveOverlays([...activeIntentByEntityRef.current.keys(),
+        syncRouteOverlays([...activeIntentByEntityRef.current.keys(),
           ...(payload.sentry_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
+        dispatchGameStateUpdated();
+      }
+      if (payload.convoy_order_updates?.length || payload.convoy_order_removals?.length) {
+        intentQueue.applyConvoyOrders(payload.convoy_order_updates ?? [], payload.convoy_order_removals ?? []);
+        syncRouteOverlays([...activeIntentByEntityRef.current.keys(),
+          ...(payload.convoy_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
         dispatchGameStateUpdated();
       }
       if (payload.move_order_updates?.length || payload.move_order_removals?.length) {
         intentQueue.applyMoveOrders(payload.move_order_updates ?? [], payload.move_order_removals ?? []);
-        syncMoveOverlays([...(payload.move_order_updates ?? []).map((order) => order.entity_id),
+        syncRouteOverlays([...(payload.move_order_updates ?? []).map((order) => order.entity_id),
           ...(payload.move_order_removals ?? []).map((order) => order.entity_id)]);
       }
       let existingEntities = 0;

@@ -90,3 +90,22 @@ message EscortOrderRemoval {
   bytes client_cmd_id = 1;
   string player_id = 2;
 }
+
+// Checkpointed with entity positions, never reconstructed from client selection.
+message ConvoyOrderState {
+  bytes intent_id = 1;
+  bytes client_cmd_id = 2;
+  string player_id = 3;
+  uint64 started_tick = 4;
+  Vec2 anchor = 5;
+  Vec2 destination = 6;
+  repeated ConvoySlot slots = 7;
+  bool traveling = 8;
+  NavigationRoute route = 9;
+  bytes last_client_cmd_id = 10;
+}
+
+message ConvoyOrderRemoval {
+  bytes client_cmd_id = 1;
+  string player_id = 2;
+}

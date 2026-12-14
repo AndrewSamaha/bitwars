@@ -71,6 +71,46 @@ pub(super) fn formation_layout(
     })
 }
 
+/// Structural membership validation shared by checkpoint adapters. Orders retain
+/// their own root identity, route, phase and malformed-offset policies.
+pub(super) fn valid_slot_membership(slots: &[pb::ConvoySlot]) -> bool {
+    !slots.is_empty()
+        && slots.len() <= 256
+        && slots
+            .iter()
+            .map(|slot| slot.entity_id)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            == slots.len()
+}
+
+pub(super) fn live_mobile_member(
+    entity: &pb::Entity,
+    owner: &str,
+    types: &std::collections::HashMap<String, crate::content::EntityTypeDef>,
+) -> bool {
+    entity.owner_player_id == owner
+        && entity.health > 0.0
+        && entity.pos.is_some_and(finite)
+        && types
+            .get(&entity.entity_type_id)
+            .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
+}
+
+pub(super) fn retain_live_slots(
+    slots: &mut Vec<pb::ConvoySlot>,
+    entities: &[pb::Entity],
+    owner: &str,
+    types: &std::collections::HashMap<String, crate::content::EntityTypeDef>,
+) {
+    slots.retain(|slot| {
+        slot.offset.is_some_and(finite)
+            && entities.iter().any(|entity| {
+                entity.id == slot.entity_id && live_mobile_member(entity, owner, types)
+            })
+    });
+}
+
 /// Fixed world-axis grid centered on occupied slots, independent of selection order.
 pub(super) fn formation_slots(mut ids: Vec<u64>, spacing: f32) -> Vec<pb::ConvoySlot> {
     if ids.is_empty() {
@@ -194,10 +234,27 @@ impl FormationMover<'_> {
     }
 }
 
+/// Tracking targets change only at route transitions, not while the anchor moves.
+pub(super) fn sync_member_targets(
+    actions: &mut std::collections::HashMap<u64, super::intent::ActiveIntent>,
+    slots: &[pb::ConvoySlot],
+    destination: pb::Vec2,
+) {
+    for slot in slots {
+        if let (Some(active), Some(offset)) = (actions.get_mut(&slot.entity_id), slot.offset) {
+            if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut() {
+                if let Some(motion) = &mut mov.target {
+                    motion.target = Some(translated(destination, offset));
+                }
+            }
+        }
+    }
+}
+
 fn finite(point: pb::Vec2) -> bool {
     point.x.is_finite() && point.y.is_finite()
 }
-fn translated(anchor: pb::Vec2, offset: pb::Vec2) -> pb::Vec2 {
+pub(super) fn translated(anchor: pb::Vec2, offset: pb::Vec2) -> pb::Vec2 {
     pb::Vec2 {
         x: anchor.x + offset.x,
         y: anchor.y + offset.y,
@@ -440,4 +497,21 @@ mod tests {
         assert!(formation_layout(&entities, &[], |_| 50.0).is_none());
         assert!(formation_layout(&entities, &[1, 1], |_| 50.0).is_none());
     }
+    #[test]
+    fn checkpoint_membership_filters_without_relayout_or_resurrection() {
+        let mut entities = members();
+        for entity in &mut entities { entity.owner_player_id = "me".into(); entity.entity_type_id = "mobile".into(); }
+        let def: crate::content::EntityTypeDef = serde_json::from_value(serde_json::json!({
+            "fog_memory":"forget_when_hidden","speed":2.0,"stop_radius":1.0,"mass":1.0,"health":10.0,"max_capacity":{}
+        })).unwrap();
+        let types = std::collections::HashMap::from([("mobile".into(),def)]);
+        let mut slots = formation_slots(vec![1,2],2.0); let survivor=slots[1].clone();
+        assert!(valid_slot_membership(&slots));
+        let mut duplicate=slots.clone();duplicate.push(slots[0].clone());assert!(!valid_slot_membership(&duplicate));
+        entities[0].health=0.0;
+        retain_live_slots(&mut slots,&entities,"me",&types);
+        assert_eq!(slots,vec![survivor]);
+        retain_live_slots(&mut slots,&entities,"enemy",&types);assert!(slots.is_empty());
+    }
+
 }

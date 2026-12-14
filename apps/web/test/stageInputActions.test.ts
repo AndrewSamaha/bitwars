@@ -878,8 +878,8 @@ describe("destination taps and mode timing", () => {
     await h.pointer("pointermove", { x: 400, y: 300, shiftKey: true });
     await h.pointer("pointerup", { ...start, shiftKey: true });
     expect(h.box.clear).toHaveBeenCalledTimes(2);
-    expect(orders(h)).toEqual([[[1, 2], destination]]);
-    expect(h.hud.selectors.selectedAction).toBeNull();
+    expect(orders(h)).toEqual([[[1, 2], destination, { shift: true, ctrl: true }]]);
+    expect(h.hud.selectors.selectedAction).toBe("Convoy");
   });
 
   it("does not project or submit a destination if the selection vanished", async () => {
@@ -1158,7 +1158,7 @@ describe("destination modes: Shift must be held at press and release", () => {
     expect(gestureId).not.toHaveBeenCalledWith("world", "destinationTap");
     expect(gestureId).not.toHaveBeenCalledWith("world", "cancelTap");
     expect(gestureId).not.toHaveBeenCalledWith("world", "clearTap");
-    expect(h.hud.selectors.selectedAction).toBe(mode);
+    expect(h.hud.selectors.selectedAction).toBeNull();
     expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
   });
 
@@ -1170,7 +1170,7 @@ describe("destination modes: Shift must be held at press and release", () => {
     await h.key("keyup", "Shift", "ShiftLeft");
     await h.pointer("pointerup", { ...start, shiftKey: true });
     expect(orders(h)).toEqual([]);
-    expect(h.hud.selectors.selectedAction).toBe(mode);
+    expect(h.hud.selectors.selectedAction).toBeNull();
   });
 });
 
@@ -1329,6 +1329,6 @@ describe("Shift release never becomes a modifier-pinned destination", () => {
     expect(orders(h)).toEqual([]);
     expect(gestureId).not.toHaveBeenCalledWith("world", "destinationTap");
     expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
-    expect(h.hud.selectors.selectedAction).toBe(mode === "Move" ? null : mode);
+    expect(h.hud.selectors.selectedAction).toBeNull();
   });
 });

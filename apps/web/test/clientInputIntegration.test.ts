@@ -498,3 +498,19 @@ describe("HUD dismissal during a destination box", () => {
     expect(h.hud.selectors.selectedAction).toBeNull();
   });
 });
+
+describe("destination follow-up capture/bubble ownership", () => {
+  it.each((["Sentry", "Convoy"] as const).flatMap(mode => ["shortcut", "button"].map(entry => ({mode,entry}))))(
+    "$mode chain exits targeting only after $entry activation", async ({mode,entry}) => {
+      const h = await mountClient([unit(1),unit(2)], ["1","2"]);
+      const key = mode === "Sentry" ? "p" : "v";
+      if (entry === "shortcut") expect(await h.deliverKey(key, {code:`Key${key.toUpperCase()}`})).toMatchObject({claimed:true});
+      else await clickAction(h, mode.toLowerCase());
+      expect(h.hud.selectors.selectedAction).toBe(mode); expect(orders(h)).toEqual([]);
+      await tap(h,{...start,shiftKey:true}); await tap(h,{x:222,y:146,shiftKey:true});
+      expect(orders(h)).toHaveLength(2); expect(highlighted(h)).toEqual([mode.toLowerCase()]);
+      await h.key("keyup","Shift","ShiftLeft",{shiftKey:false});
+      expect(highlighted(h)).toEqual([]); expect(h.hud.selectors.selectedEntities).toEqual(["1","2"]);
+      await tap(h); expect(orders(h)).toHaveLength(2);
+    });
+});

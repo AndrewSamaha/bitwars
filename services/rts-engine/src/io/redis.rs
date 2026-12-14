@@ -14,6 +14,44 @@ use crate::pb::{
     LifecycleEvent, PlayerResourceLedger, PlayerTechnologyState, ResourceEntry, Snapshot,
 };
 
+fn route_summary(route: &pb::NavigationRoute) -> serde_json::Value {
+    serde_json::json!({"waypoints": route.waypoints.iter().map(|p| serde_json::json!({"x": p.x, "y": p.y})).collect::<Vec<_>>(),
+        "next_waypoint_index": route.next_waypoint_index, "direction": route.direction, "traversal": route.traversal})
+}
+fn slot_summary(slots: &[pb::ConvoySlot]) -> Vec<serde_json::Value> {
+    slots.iter().map(|slot| serde_json::json!({"entity_id": slot.entity_id,
+        "offset": slot.offset.map(|p| serde_json::json!({"x": p.x, "y": p.y}))})).collect()
+}
+fn convoy_summary(order: &pb::ConvoyOrderState) -> serde_json::Value {
+    serde_json::json!({"intent_id": format_uuid(&order.intent_id), "client_cmd_id": format_uuid(&order.client_cmd_id),
+        "last_client_cmd_id": format_uuid(&order.last_client_cmd_id), "player_id": order.player_id,
+        "started_tick": order.started_tick, "anchor": order.anchor.map(|p| serde_json::json!({"x": p.x, "y": p.y})),
+        "phase": if order.traveling { "traveling" } else { "assembling" }, "traveling": order.traveling,
+        "destination": order.destination.map(|p| serde_json::json!({"x": p.x, "y": p.y})),
+        "slots": slot_summary(&order.slots), "route": order.route.as_ref().map(route_summary)})
+}
+
+fn append_formation_members(pipe: &mut redis::Pipeline, key: &str, members: &[(u64, IntentMetadata, pb::Vec2)], kind: &str) -> anyhow::Result<()> {
+    for (id, metadata, target) in members {
+        let entry = EntityActiveIntent { entity_id: *id, intent_id: format_uuid(&metadata.intent_id),
+            client_cmd_id: format_uuid(&metadata.client_cmd_id), player_id: metadata.player_id.clone(), started_tick: metadata.server_tick,
+            intent_kind: kind.into(), move_target: Some(IntentPoint { x: target.x, y: target.y }), ..Default::default() };
+        pipe.cmd("HSET").arg(key).arg(id).arg(serde_json::to_string(&entry)?).ignore();
+    }
+    Ok(())
+}
+
+pub(crate) fn convoy_changes_pipeline(root_key: &str, active_key: &str, updates: &[pb::ConvoyOrderState], removed: &[Vec<u8>], members: &[(u64, IntentMetadata, pb::Vec2)]) -> anyhow::Result<redis::Pipeline> {
+        let mut pipe = redis::pipe(); pipe.atomic();
+        for root in removed { pipe.cmd("HDEL").arg(root_key).arg(format_uuid(root)).ignore(); }
+        for order in updates {
+            pipe.cmd("HSET").arg(root_key).arg(format_uuid(&order.client_cmd_id)).arg(convoy_summary(order).to_string()).ignore();
+        }
+        append_formation_members(&mut pipe, active_key, members, "convoy")?;
+        pipe.cmd("PERSIST").arg(active_key).ignore();
+    Ok(pipe)
+}
+
 fn sentry_summary(order: &pb::SentryOrderState) -> serde_json::Value {
     let point = |point: &pb::Vec2| serde_json::json!({"x": point.x, "y": point.y});
     serde_json::json!({
@@ -21,9 +59,8 @@ fn sentry_summary(order: &pb::SentryOrderState) -> serde_json::Value {
         "last_client_cmd_id": format_uuid(&order.last_client_cmd_id), "player_id": order.player_id,
         "started_tick": order.started_tick, "anchor": order.anchor.as_ref().map(point),
         "phase": pb::SentryPhase::try_from(order.phase).map(|phase| phase.as_str_name().to_lowercase()).unwrap_or_default(),
-        "slots": order.slots.iter().map(|slot| serde_json::json!({"entity_id": slot.entity_id, "offset": slot.offset.as_ref().map(point)})).collect::<Vec<_>>(),
-        "route": order.route.as_ref().map(|route| serde_json::json!({"waypoints": route.waypoints.iter().map(point).collect::<Vec<_>>(),
-            "next_waypoint_index": route.next_waypoint_index, "direction": route.direction, "traversal": route.traversal})),
+        "slots": slot_summary(&order.slots),
+        "route": order.route.as_ref().map(route_summary),
     })
 }
 
@@ -749,7 +786,7 @@ impl RedisClient {
         // Keep the events stream: existing SSE readers need the world-reset marker.
         let keys = vec![self.intents_stream(), self.gameplay_events_stream(), self.snapshots_stream(),
             self.build_progress_snapshot_key(),
-            self.player_seq_key(), self.sentry_orders_key(), self.escort_orders_key(), self.active_intents_key(), self.pending_joins_key(),
+            self.player_seq_key(), self.convoy_orders_key(), self.sentry_orders_key(), self.escort_orders_key(), self.active_intents_key(), self.pending_joins_key(),
             self.pending_raider_spawns_key(), self.join_requested_key(), self.legacy_collector_state_key()];
         let _: () = redis::cmd("DEL").arg(keys).query_async(&mut self.conn).await?;
         let dedupe: Vec<String> = redis::cmd("KEYS").arg(format!("rts:match:{}:dedupe:*", self.game_id)).query_async(&mut self.conn).await?;
@@ -851,7 +888,7 @@ impl RedisClient {
             self.snapshot_meta_key(),
             self.player_seq_key(),
             self.active_intents_key(),
-            self.sentry_orders_key(), self.escort_orders_key(),
+            self.convoy_orders_key(), self.sentry_orders_key(), self.escort_orders_key(),
             self.pending_joins_key(),
             self.pending_raider_spawns_key(),
             self.join_requested_key(),
@@ -1086,6 +1123,17 @@ impl RedisClient {
         Ok(())
     }
 
+    fn convoy_orders_key(&self) -> String { format!("rts:match:{}:convoys", self.game_id) }
+    pub async fn clear_convoy_orders(&mut self) -> anyhow::Result<()> {
+        let _: () = self.conn.del(self.convoy_orders_key()).await?;
+        Ok(())
+    }
+    pub async fn persist_convoy_changes(&mut self, updates: &[pb::ConvoyOrderState], removed: &[Vec<u8>], members: &[(u64, IntentMetadata, pb::Vec2)]) -> anyhow::Result<()> {
+        let pipe = convoy_changes_pipeline(&self.convoy_orders_key(), &self.active_intents_key(), updates, removed, members)?;
+        let _: () = pipe.query_async(&mut self.conn).await?;
+        Ok(())
+    }
+
     fn sentry_orders_key(&self) -> String { format!("rts:match:{}:sentries", self.game_id) }
 
     pub async fn clear_sentry_orders(&mut self) -> anyhow::Result<()> {
@@ -1120,15 +1168,7 @@ impl RedisClient {
         let key = self.active_intents_key();
         let mut pipe = redis::pipe();
         pipe.atomic();
-        for (id, metadata, target) in members {
-            let entry = EntityActiveIntent {
-                entity_id: *id, intent_id: format_uuid(&metadata.intent_id),
-                client_cmd_id: format_uuid(&metadata.client_cmd_id), player_id: metadata.player_id.clone(),
-                started_tick: metadata.server_tick, intent_kind: kind.into(),
-                move_target: Some(IntentPoint { x: target.x, y: target.y }), ..Default::default()
-            };
-            pipe.cmd("HSET").arg(&key).arg(id).arg(serde_json::to_string(&entry)?).ignore();
-        }
+        append_formation_members(&mut pipe, &key, members, kind)?;
         if let Some(order) = sentry {
             pipe.cmd("HSET").arg(self.sentry_orders_key()).arg(format_uuid(&order.client_cmd_id)).arg(sentry_summary(order).to_string()).ignore();
         }
@@ -1665,5 +1705,29 @@ mod inventory_restore_tests {
         assert!(restore_snapshot(Snapshot { collector_states: vec![CollectorState {
             carry_amount: 1.0, ..Default::default()
         }], ..Default::default() }).is_err());
+    }
+}
+
+#[cfg(test)]
+mod convoy_transaction_tests {
+    use super::*;
+    #[test]
+    fn convoy_root_and_members_are_atomic_and_pure_append_writes_no_member_rows() {
+        let order = pb::ConvoyOrderState { client_cmd_id:vec![2;16],intent_id:vec![1;16],player_id:"me".into(),
+            route:Some(pb::NavigationRoute::move_to(pb::Vec2{x:10.0,y:0.0})), ..Default::default() };
+        let metadata = IntentMetadata {entity_id:1,intent_id:vec![1;16],client_cmd_id:vec![2;16],player_id:"me".into(),
+            protocol_version:24,server_tick:3,policy:pb::IntentPolicy::ReplaceActive};
+        let members = vec![(1,metadata,pb::Vec2{x:10.0,y:0.0})];
+        let packed = convoy_changes_pipeline("roots", "members", &[order.clone()], &[], &members).unwrap().get_packed_pipeline();
+        let wire = String::from_utf8(packed).unwrap();
+        assert!(wire.contains("MULTI")); assert!(wire.contains("EXEC"));
+        assert_eq!(wire.matches("HSET").count(),2);
+        assert!(wire.contains("move_target")); assert!(wire.contains("next_waypoint_index"));
+        let packed = convoy_changes_pipeline("roots", "members", &[order], &[], &[]).unwrap().get_packed_pipeline();
+        let wire = String::from_utf8(packed).unwrap();
+        assert_eq!(wire.matches("HSET").count(),1); assert!(!wire.contains("move_target"));
+        let packed = convoy_changes_pipeline("roots", "members", &[], &[vec![2;16]], &[]).unwrap().get_packed_pipeline();
+        let wire = String::from_utf8(packed).unwrap();
+        assert!(wire.contains("HDEL")); assert!(!wire.contains("HSET"));
     }
 }

@@ -2583,6 +2583,8 @@ fn should_publish_delta(delta: &pb::Delta) -> bool {
         || !delta.combat_effect_state_updates.is_empty()
         || !delta.move_order_updates.is_empty()
         || !delta.move_order_removals.is_empty()
+        || !delta.convoy_order_updates.is_empty()
+        || !delta.convoy_order_removals.is_empty()
         || !delta.sentry_order_updates.is_empty()
         || !delta.sentry_order_removals.is_empty()
         || !delta.escort_order_updates.is_empty()
@@ -3087,9 +3089,15 @@ impl Engine {
                 for order in &mut snapshot_convoys {
                     order.slots.retain(|slot| tracking.active_intents.iter().any(|entry|
                         entry.entity_id == slot.entity_id && entry.intent_kind == "convoy"
-                            && entry.intent_id == format_uuid(&order.intent_id)));
+                            && entry.intent_id == format_uuid(&order.intent_id)
+                            && entry.client_cmd_id == format_uuid(&order.client_cmd_id)
+                            && entry.player_id == order.player_id));
                 }
-                snapshot_convoys.retain(|order| !order.slots.is_empty());
+                // Validate before computing restored_ids so malformed routes and
+                // invalid members lose stale tracking rather than ghost-reconnect.
+                snapshot_convoys = if let Some(content) = content.as_ref() {
+                    snapshot_convoys.into_iter().filter_map(|order| convoy::recover_convoy(order, &state.entities, &content.entity_types)).collect()
+                } else { Vec::new() };
                 snapshot_moves.retain(|order| tracking.active_intents.iter().any(|entry|
                     entry.entity_id == order.entity_id && entry.intent_kind == "move"
                         && entry.intent_id == format_uuid(&order.intent_id)));
@@ -6094,6 +6102,9 @@ impl Engine {
         let consumed = self.complete_colonizes().await;
         self.cancel_invalid_escorts().await?;
         self.persist_escort_changes().await?;
+        if let Err(error) = self.persist_convoy_changes().await {
+            tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
+        }
         if let Err(error) = self.persist_sentry_changes().await {
             warn!(?error, "failed to persist Sentry state");
         }
@@ -6119,6 +6130,7 @@ impl Engine {
         apply_kinetic_sweep(&mut delta, kinetic_sweep);
         self.intents.append_move_order_changes(&mut delta);
         self.intents.append_sentry_changes(&mut delta);
+        self.intents.append_convoy_changes(&mut delta);
         self.intents.append_escort_changes(&mut delta);
         self.state.discovered_entities.append_changes(&mut delta);
         if should_publish_delta(&delta) {
@@ -6126,6 +6138,7 @@ impl Engine {
                 self.last_delta_id = Some(id);
                 self.intents.acknowledge_move_order_changes(&delta);
                 self.intents.acknowledge_sentry_changes(&delta);
+                self.intents.acknowledge_convoy_changes(&delta);
                 self.intents.acknowledge_escort_changes(&delta);
                 self.state.discovered_entities.acknowledge_changes();
             }
@@ -6411,6 +6424,9 @@ impl Engine {
             );
             self.cancel_invalid_escorts().await?;
             self.persist_escort_changes().await?;
+            if let Err(error) = self.persist_convoy_changes().await {
+                tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
+            }
             if let Err(error) = self.persist_sentry_changes().await {
                 warn!(?error, "failed to persist Sentry state");
             }
@@ -6443,6 +6459,7 @@ impl Engine {
             apply_kinetic_sweep(&mut delta, kinetic_sweep);
             self.intents.append_move_order_changes(&mut delta);
             self.intents.append_sentry_changes(&mut delta);
+            self.intents.append_convoy_changes(&mut delta);
             self.intents.append_escort_changes(&mut delta);
             self.state.discovered_entities.append_changes(&mut delta);
             if should_publish_delta(&delta) {
@@ -6451,6 +6468,7 @@ impl Engine {
                         self.last_delta_id = Some(id);
                         self.intents.acknowledge_move_order_changes(&delta);
                         self.intents.acknowledge_sentry_changes(&delta);
+                        self.intents.acknowledge_convoy_changes(&delta);
                         self.intents.acknowledge_escort_changes(&delta);
                         self.state.discovered_entities.acknowledge_changes();
                     },
@@ -6706,21 +6724,19 @@ impl Engine {
             return Err(anyhow!("protocol mismatch"));
         }
 
-        // Per-player client_seq validation (skip for legacy intents with seq=0)
-        if client_seq > 0 {
-            if let Some(last_seq) = self.player_last_seq.get(&player_id).copied() {
-                if client_seq <= last_seq {
-                    self.emit_lifecycle_event(
-                        &metadata,
-                        pb::LifecycleState::Rejected,
-                        pb::LifecycleReason::OutOfOrder,
-                        accept_tick,
-                    )
-                    .await?;
-                    warn!(player_id = %player_id, client_seq, last_seq, "dropping out-of-order intent");
-                    return Err(anyhow!("out of order"));
-                }
-            }
+        // Unlike legacy defaulting for other commands, Convoy never interprets
+        // an unknown policy as a destructive replacement.
+        if matches!(&envelope.payload, Some(intent_envelope::Payload::Convoy(_)))
+            && pb::IntentPolicy::try_from(envelope.policy).is_err() {
+            self.emit_route_edit_event(&metadata, pb::LifecycleState::Rejected, pb::LifecycleReason::InvalidTarget).await?;
+            bail!("invalid Convoy policy");
+        }
+
+        // Check sequence before command lookup, retaining the legacy seq=0 policy.
+        if let Some(reason) = intent::envelope_identity_rejection(client_seq, self.player_last_seq.get(&player_id).copied(), false) {
+            self.emit_lifecycle_event(&metadata, pb::LifecycleState::Rejected, reason, accept_tick).await?;
+            warn!(player_id = %player_id, client_seq, "dropping out-of-order intent");
+            return Err(anyhow!("out of order"));
         }
 
         if let Some(existing_intent_id) = self
@@ -6731,7 +6747,7 @@ impl Engine {
             self.emit_lifecycle_event(
                 &metadata,
                 pb::LifecycleState::Rejected,
-                pb::LifecycleReason::Duplicate,
+                intent::envelope_identity_rejection(client_seq, self.player_last_seq.get(&player_id).copied(), true).unwrap(),
                 accept_tick,
             )
             .await?;
@@ -8015,3 +8031,7 @@ mod delivery_tests {
         assert_eq!(resource_amount(&recipient, "energy"), 0.0);
     }
 }
+
+#[cfg(test)]
+#[allow(unexpected_cfgs)]
+mod destination_chaining_bench;

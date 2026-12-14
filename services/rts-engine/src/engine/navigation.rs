@@ -52,6 +52,14 @@ impl pb::NavigationRoute {
         })
     }
 
+    /// Retain the authoritative creation origin; it counts toward the route cap.
+    pub fn from_origin(origin: pb::Vec2, target: pb::Vec2, traversal: pb::RouteTraversal) -> Result<Self, RouteEditError> {
+        let mut route = Self::move_via(&[origin], target)?;
+        route.next_waypoint_index = 1;
+        route.traversal = traversal as i32;
+        Ok(route)
+    }
+
     pub fn destination(&self) -> Option<pb::Vec2> {
         self.waypoints
             .get(self.next_waypoint_index as usize)
@@ -100,20 +108,34 @@ impl pb::NavigationRoute {
         }
     }
 
-    /// Preserve the active destination when clearing future waypoints. All
-    /// validation happens before mutation, so rejected edits leave routes intact.
-    pub fn edit(&mut self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<(), RouteEditError> {
+    /// Non-mutating shared preflight lets group adapters reject full routes
+    /// before expensive member lookups. The editor uses the identical check.
+    pub fn check_edit(&self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<usize, RouteEditError> {
         validate_move_destinations(via, Some(target))?;
         if !self.valid() {
             return Err(RouteEditError::InvalidTarget);
         }
-        let retained = if clear_future {
+        let patrol_clear = clear_future && self.traversal == pb::RouteTraversal::PingPong as i32;
+        let retained = if patrol_clear {
+            if self.next_waypoint_index == 0 { 1 } else { 2 }
+        } else if clear_future {
             self.next_waypoint_index as usize + 1
         } else {
             self.waypoints.len()
         };
         if via.len() + 1 > MAX_ROUTE_WAYPOINTS - retained {
             return Err(RouteEditError::Limit);
+        }
+        Ok(retained)
+    }
+
+    /// Preserve the active destination; reject all invalid edits before mutation.
+    pub fn edit(&mut self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<(), RouteEditError> {
+        let retained = self.check_edit(via, target, clear_future)?;
+        let patrol_clear = clear_future && self.traversal == pb::RouteTraversal::PingPong as i32;
+        if patrol_clear && self.next_waypoint_index != 0 {
+            self.waypoints[1] = self.destination().unwrap();
+            self.next_waypoint_index = 1;
         }
         self.waypoints.truncate(retained);
         self.waypoints.extend_from_slice(via);
@@ -711,5 +733,30 @@ mod tests {
         assert_eq!(manager.edit_move_route(1, point(4.0), &[],
             pb::IntentPolicy::ClearThenAppend), Some(Ok(())));
         assert_eq!(manager.move_routes[&1].waypoints, vec![point(10.0), point(4.0)]);
+    }    #[test]
+    fn shared_clear_policies_preserve_the_active_leg_and_patrol_direction() {
+        for (traversal, cursor, direction, expected, expected_cursor) in [
+            (pb::RouteTraversal::FinishAtEnd, 2, 1, vec![point(0.0),point(1.0),point(2.0),point(9.0)], 2),
+            (pb::RouteTraversal::PingPong, 2, -1, vec![point(0.0),point(2.0),point(9.0)], 1),
+            (pb::RouteTraversal::PingPong, 0, -1, vec![point(0.0),point(9.0)], 0),
+        ] {
+            let mut route = pb::NavigationRoute {waypoints:vec![point(0.0),point(1.0),point(2.0),point(3.0)],
+                next_waypoint_index:cursor,direction,traversal:traversal as i32};
+            let destination = route.destination();
+            route.edit(&[],point(9.0),true).unwrap();
+            assert_eq!(route.waypoints,expected);assert_eq!(route.next_waypoint_index,expected_cursor);
+            assert_eq!(route.direction,direction);assert_eq!(route.destination(),destination);
+        }
     }
+    #[test]
+    fn retained_authoritative_origin_counts_toward_the_same_limit_for_both_traversals() {
+        for traversal in [pb::RouteTraversal::FinishAtEnd,pb::RouteTraversal::PingPong] {
+            let mut route=pb::NavigationRoute::from_origin(point(0.0),point(1.0),traversal).unwrap();
+            for _ in 2..MAX_ROUTE_WAYPOINTS { route.edit(&[],point(2.0),false).unwrap(); }
+            let full=route.clone();
+            assert_eq!(route.edit(&[],point(3.0),false),Err(RouteEditError::Limit));
+            assert_eq!(route,full);
+        }
+    }
+
 }

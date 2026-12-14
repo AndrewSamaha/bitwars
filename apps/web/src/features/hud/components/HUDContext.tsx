@@ -35,6 +35,7 @@ export type HUDPanels = {
 };
 
 export type HUDState = {
+  actionRevision: number;
   selectedEntities: EntityId[];     // ordered array if you care about last-selected
   selectedSet: Set<EntityId>;       // fast membership checks
   selectedAction:
@@ -61,6 +62,7 @@ export type HUDState = {
 // Initial State
 //
 const defaultState: HUDState = {
+  actionRevision: 0,
   selectedEntities: [],
   selectedSet: new Set(),
   selectedAction: null,
@@ -132,7 +134,7 @@ function reducer(state: HUDState, action: Action): HUDState {
       return { ...state, selectedEntities: [], selectedSet: new Set() };
 
     case "ACTION_SET":
-      return { ...state, selectedAction: action.value };
+      return { ...state, selectedAction: action.value, actionRevision: state.actionRevision + 1 };
 
     case "PANEL_SET":
       return { ...state, panels: { ...state.panels, [action.key]: action.value } };
@@ -225,6 +227,7 @@ type HUDContextValue = {
     hasSelection: boolean;
     selectionCount: number;
     isSelected: (id: EntityId) => boolean;
+    actionRevision: number;
     selectedAction: HUDState["selectedAction"];
     selectedEntities: EntityId[];
     firstSelectedId: EntityId | null;
@@ -330,6 +333,7 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       hasSelection: state.selectedEntities.length > 0,
       selectionCount: state.selectedEntities.length,
       isSelected: (id: EntityId) => state.selectedSet.has(id),
+      actionRevision: state.actionRevision,
       selectedAction: state.selectedAction,
       selectedEntities: state.selectedEntities,
       firstSelectedId: state.selectedEntities.length > 0 ? state.selectedEntities[0]! : null,
@@ -347,6 +351,7 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       state.selectedEntities.length,
       state.selectedSet,
       state.selectedAction,
+      state.actionRevision,
       state.selectedEntities,
       state.panels,
       state.isTerminalOpen,
