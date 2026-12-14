@@ -1,8 +1,8 @@
 # Destination chaining parity: Move, Sentry, and Convoy
 
-Status: Implementation candidate; independent review and exact-SHA validation pending.
+Status: Round 2 review corrections implemented; independent re-review and exact-SHA validation pending.
 Component evidence and remaining verification: [delivery notes](../destination-chaining-delivery.md).
-Date: 2026-12-13
+Date: 2026-12-14
 Delivery: NEW unpublished follow-up PR from a separate feature branch based on
 merged `main@2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5`. PR #87 is merged;
 its historical changes remain in the base. No push, publication, PR creation,

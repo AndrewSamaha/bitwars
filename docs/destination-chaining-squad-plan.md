@@ -1,7 +1,7 @@
 # Destination chaining: proposed Tesselate squad
 
-Status: Authorized four-role follow-up implementation; independent reviews and
-exact-SHA controller validation remain pending. See [delivery notes](destination-chaining-delivery.md).
+Status: Round 2 review corrections implemented within the authorized four-role
+follow-up; independent re-reviews and exact-SHA controller validation remain pending. See [delivery notes](destination-chaining-delivery.md).
 Specification: [Destination chaining parity](requirements/destination-chaining.md).
 Workflow: [Delegated development with Tesselate](tesselate-workflow.md).
 Delivery: NEW unpublished follow-up PR from a separate feature branch, based on

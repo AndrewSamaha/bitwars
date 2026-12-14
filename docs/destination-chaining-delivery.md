@@ -77,9 +77,10 @@ Local supporting gate passed on implementation SHA
 TS/Rust consistency including untracked drift, shared build/static content,
 20 service-free web test files (347 tests), web typecheck, and engine library
 suite (338 passed, 8 explicitly ignored including the offline benchmark).
-Controller validation is separate and NOT claimed here. Final delivery adds only
-evidence/status documentation; it still requires two independent non-author
-reviews and controller validation of its exact SHA.
+Controller validation is separate and NOT claimed here. That initial delivery
+stage added only evidence/status documentation. The round 2 code corrections
+below supersede it and require fresh independent non-author reviews and
+controller validation of the exact delivered SHA.
 
 Additional diagnostics were not hidden: the initial pre-fix lifecycle/queue and
 archived-baseline HTTP failures are described above; an early local full gate
@@ -93,6 +94,71 @@ Convoy stream regression was observed failing before fixing its condition.
 Material offline baseline/candidate timing, raw samples, byte/row costs and
 explicit limitations are in [the performance report](destination-chaining-performance.md).
 It is not a build substituted for performance evidence or a live full-tick claim.
+
+## Round 2 Review Corrections (2026-12-14)
+
+Correction action `c37bbb8ad1ac912460f47f6a2362e15a0014724af36f353abb0dee9b7a203223`
+addresses both supplied implementation findings. The corrected implementation
+commits are `df00fd3` (overlays/retirement) and `7986bfb` (locked Zod alignment).
+These are worker-local corrections, not passing independent review or controller
+acceptance. Both non-author reviews and controller validation must run on the
+final delivered SHA; no new review pass is claimed here.
+
+- **Overlay finding:** the existing shared bridge synchronizer now includes
+  Convoy for snapshot hydration, intermediate route-only deltas and root removal.
+  It continues reading the real queue's root-matched reconciliation state, so an
+  old removal cannot clear a newer replacement's overlay. Three stateful bridge
+  regressions use real member slots/offsets and the actual queue, checking entity
+  identity, root intent identity, current targets and matching-root retirement.
+- **Retirement finding:** persistence planning retains attempted root identities
+  before I/O; publication planning retains root/owner identities before delivery.
+  Creation/restoration also conservatively retain publication identity because
+  snapshots/reconnect may expose a root before its first delta. These small
+  derived maps survive root completion/replacement and lost responses, and are
+  cleared only by the corresponding successful removal acknowledgement. They
+  hold no second route authority. Successful root snapshots still serve the
+  existing member-target diff; persistence and publication ACKs stay separate.
+- Four service-free response-loss tests execute the actual packed Redis
+  transaction in memory and the real delta planner: persistence or publication
+  commits but loses its first reply, then completion or replacement retires the
+  root before retry. Removal replies can also be lost. Both removal channels
+  remain retryable independently, and detached members' newer rows and
+  replacement roots remain untouched. No live Redis is used.
+- The self-contained immutable regression is
+  `.tesselate-regressions/convoy-overlay-retirement.mjs` (SHA-256
+  `f0ea9cbefff365cf852c074419a2a70627fa152886fd24945a97c4c5b2f3594f`).
+  It embeds its tests and uses only pre-correction production seams. Running
+  `node .tesselate-regressions/convoy-overlay-retirement.mjs` on an archive of
+  reviewed source `0780e3842770d885683c4ee103dbaa5c231594a1` exits 1 with
+  three overlay failures and four missing-removal failures; the corrected code
+  passes those tests. The archive is not another worker's worktree. Scratch
+  engine sources and a temporary web test are removed afterward; tracked source
+  is not patched by this regression.
+- **Frozen-install typecheck diagnosis:** app Zod 4.1.5 and the form resolver's
+  hoisted Zod 4.6.6 have incompatible literal `_zod.version.minor` types (1 vs 6).
+  Aligning the app to already-locked 4.6.6 removes the duplicate version. Only
+  that direct dependency and its generated lock resolution change; there is no
+  override, hoisting-policy change, type assertion, typecheck exclusion or schema
+  fixture change. A form-resolver regression retains valid/invalid login behavior.
+  The original frozen install succeeded but web typecheck failed with TS2769;
+  after alignment frozen install and unchanged web typechecking succeed. The
+  earlier checkout's supporting pass did not reproduce from the clean frozen
+  setup until this correction. An additional explicit service-free run of
+  `balance.test.ts`, `balanceAxis.test.ts`, `contentReloadStatus.test.ts` and
+  `spawnConfig.test.ts` passes all 37 existing schema-consumer tests.
+
+The full gate keeps the same pinned entry command and all earlier required
+files/assertions. It adds the overlay/resolver component tests; the engine
+library suite picks up the four retirement cases. A local full run after the
+corrections passed frozen dependency setup, schema drift checks, shared build,
+static preload generation, 22 selected web files (351 tests), web typecheck,
+and 342 engine library tests with 8 explicitly ignored. A final committed-SHA
+rerun is reported with the worker handoff, not substituted for controller
+validation. Early fixture compilation/RESP-reader errors and a test-only error
+assertion type error were corrected before delivery; no failing tests are left
+committed. The pinned toolchain has no rustfmt component; formatting the new
+Rust test used the installed stable rustfmt instead. No app/server/engine/Redis
+service, secret provisioning, native browser or live game was used.
 
 ## Scaling and Cost
 
@@ -115,12 +181,21 @@ w<=256 retained waypoints (including origin).
   mover. Destination lookup O(1). At arrival shared advance validates O(w), at
   most once/order/tick, then O(m) target synchronization. No route clone/scan for
   anchor-only movement. Sentry no longer rewrites member targets every tick.
-- Publication checks root bookkeeping O(g), with O(g^2) missing-root detection
-  against published/persisted maps (bounded by active roots, existing vector
-  representation). Semantic changes serialize O(w+m); periodic checkpoints
-  contain accepted routes. The persistence diff on a changed root checks stable
-  slots O(m^2) using old slots; this is not per-anchor-tick work. Retained
-  published owner IDs/dirty sets are derived bookkeeping, not route authority.
+- Publication/persistence checks root bookkeeping O(g+u), with O((g+u)*g)
+  missing-root detection against the existing live-order vector; u is retired
+  attempted roots awaiting that channel's removal ACK. Healthy u=0 preserves
+  the prior O(g^2) scan. The correction adds O(1) expected hash probes per changed
+  root, plus one identity allocation per first persistence attempt and root/owner
+  allocation per first possible publication, not per anchor tick. Additional
+  memory is O(g+u) identities/owners, never routes/slots. During an outage u can
+  grow with retired attempts; it cannot safely be evicted before ACK, and retries
+  add O(u) idempotent root deletions/removals, never detached-member writes.
+  Semantic changes still serialize O(w+m); periodic checkpoints contain accepted
+  routes. The persistence diff on a changed root checks stable slots O(m^2) using
+  old slots; this is not per-anchor-tick work. These are derived bookkeeping,
+  not route authority. Fresh same-workload performance evidence supplements the
+  original comparison in the linked report; response-loss outage tails and real
+  Redis/network latency remain unmeasured.
 - Event/checkpoint storage grows boundedly. Real Redis/network latency and live
   scheduling are not measured by offline checks. See the [performance report](destination-chaining-performance.md); builds and unit passes are not performance evidence.
 

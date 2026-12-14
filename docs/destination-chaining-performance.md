@@ -125,3 +125,65 @@ is material and visible in these totals; it is not present on steady anchor-only
 ticks. Each accepted append is persisted/acknowledged separately inside the
 measured command loop, matching activate_convoy; burst writes are NOT coalesced.
 There is no added route I/O merely because the anchor moves.
+
+
+## Round 2 Retirement Correction Supplement
+
+The original evidence above is retained. This fresh same-host comparison uses
+baseline `2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5` and corrected implementation
+`7986bfb30f522fe93e29bb6021afb565588b1bab`, reproduced with:
+
+```
+node scripts/benchmark-destination-chaining.mjs 7986bfb30f522fe93e29bb6021afb565588b1bab
+```
+
+The unchanged harness SHA-256 is
+`30ebeae80ef6117d8963e21812f8c8716155480c034f086443d1d9470beebab4`.
+The final handoff adds documentation/evidence only after this implementation
+SHA. Raw CSV, exact host/toolchain/configuration, baseline preflight and
+per-repeat/pooled summaries are retained in
+`docs/evidence/destination-chaining/round-2/`. Both release-mode offline runs
+exit 0. The workload, 1,152 entities, 256-member groups/near-limit routes,
+three repeats, 50 warmup/600 sampled ticks per repeat, 50 ms budget, timers,
+serialization and excluded I/O are identical to the original report. No services
+or live game were used. Dependency/build work is outside the timed samples.
+
+| Workload / Phase | SHA | Samples | p95 ms | p99 ms | Missed 50 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| one-leg / all | baseline | 1800 | 1.378 | 1.478 | 0 |
+| one-leg / steady | baseline | 1737 | 1.357 | 1.387 | 0 |
+| one-leg / transition | baseline | 18 | 1.551 | 1.551 | 0 |
+| one-leg / snapshot | baseline | 45 | 1.524 | 1.531 | 0 |
+| mixed-near-limit / all | baseline | 1800 | 1.429 | 1.956 | 0 |
+| mixed-near-limit / steady | baseline | 1728 | 1.386 | 1.429 | 0 |
+| mixed-near-limit / transition | baseline | 18 | 1.576 | 1.576 | 0 |
+| mixed-near-limit / snapshot | baseline | 36 | 1.714 | 1.717 | 0 |
+| mixed-near-limit / edit | baseline | 18 | 8.412 | 8.412 | 0 |
+| one-leg / all | candidate | 1800 | 1.395 | 1.534 | 0 |
+| one-leg / steady | candidate | 1737 | 1.370 | 1.402 | 0 |
+| one-leg / transition | candidate | 18 | 1.567 | 1.567 | 0 |
+| one-leg / snapshot | candidate | 45 | 1.571 | 1.579 | 0 |
+| mixed-near-limit / all | candidate | 1800 | 5.082 | 5.570 | 0 |
+| mixed-near-limit / steady | candidate | 276 | 1.460 | 1.518 | 0 |
+| mixed-near-limit / transition | candidate | 1470 | 5.037 | 5.191 | 0 |
+| mixed-near-limit / snapshot | candidate | 36 | 5.570 | 5.602 | 0 |
+| mixed-near-limit / edit | candidate | 18 | 17.305 | 17.305 | 0 |
+
+All pooled and per-repeat missed-budget counts/rates are zero in this offline
+composition. Convoy transaction bytes/rows and delta/snapshot bytes exactly
+match the original evidence: one-leg candidate 478,551 transaction bytes / 798
+rows; mixed candidate 697,585,860 bytes / 777,900 rows. Accepted/rejected measured
+mixed edits remain candidate 873/2,583 versus baseline 0/3,456. The root-identity
+bookkeeping correction therefore adds no healthy-case serialization or I/O,
+and no route copying/scanning on anchor-only ticks. Mixed-route timing still
+includes the material additional accepted work, not equal-output movement cost.
+
+The correction adds identities only: O(g+u) extra memory for g live roots and u
+retired roots awaiting an independent channel's removal ACK. Each changed root
+adds expected O(1) hash probes; the existing missing-root vector scan is
+O((g+u)*g), reducing to the earlier O(g^2) on healthy acknowledged traffic. The
+retained pending identities cannot be discarded merely because a live root
+completed or a response was lost. Response-loss outage/churn tails with growing
+u are NOT measured by this healthy-transport timing trace. Component injection
+covers correctness under those failures; it is not latency evidence. Real Redis,
+network, live scheduling and broader whole-engine tails remain unverified.
