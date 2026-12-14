@@ -22,6 +22,8 @@ This directory contains specifications, designs, and decision records for the pr
 - [Delegated development with Tesselate](./tesselate-workflow.md) - Driver-authored
   squads, opt-in supervision, recovery, and scoped validation; use the installed
   `tesselate-workflow` skill for command formats.
+- [Tesselate handoff retry retrospective](./retrospectives/tesselate-handoff-retry-2026-12-14.md) - Implementation, parallel review, validation evidence, and the blocked correction dispatch.
+- [Tesselate correction evidence retrospective](./retrospectives/tesselate-correction-evidence-2026-12-14.md) - Approved recovery, passing re-reviews, and the multi-finding regression evidence mismatch that stopped delivery.
 - Production
   - [Hosting Options and Cost Estimates](./production/hosting.md)
 - Glossary
