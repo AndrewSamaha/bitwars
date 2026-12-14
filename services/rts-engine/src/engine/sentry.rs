@@ -16,25 +16,7 @@ pub(super) fn edit_sentry_route(
     destination: pb::Vec2,
     clear: bool,
 ) -> bool {
-    if !route.valid() || !destination.x.is_finite() || !destination.y.is_finite() {
-        return false;
-    }
-    if !clear {
-        if route.waypoints.len() >= MAX_ROUTE_WAYPOINTS {
-            return false;
-        }
-        route.waypoints.push(destination);
-    } else {
-        let origin = route.waypoints[0];
-        let current = route.destination().unwrap();
-        if route.next_waypoint_index == 0 {
-            route.waypoints = vec![origin, destination];
-        } else {
-            route.waypoints = vec![origin, current, destination];
-            route.next_waypoint_index = 1;
-        }
-    }
-    true
+    route.edit(&[], destination, clear).is_ok()
 }
 
 fn new_sentry_order(
@@ -48,12 +30,7 @@ fn new_sentry_order(
         client_cmd_id: metadata.client_cmd_id.clone(),
         player_id: metadata.player_id.clone(),
         started_tick: metadata.server_tick,
-        route: Some(pb::NavigationRoute {
-            waypoints: vec![layout.anchor, destination],
-            next_waypoint_index: 1,
-            direction: 1,
-            traversal: pb::RouteTraversal::PingPong as i32,
-        }),
+        route: Some(pb::NavigationRoute::from_origin(layout.anchor, destination, pb::RouteTraversal::PingPong).unwrap()),
         anchor: Some(layout.anchor),
         phase: if single {
             pb::SentryPhase::Patrolling
@@ -211,19 +188,9 @@ impl IntentManager {
                 }
                 _ => {}
             }
-            if let Some(target) = route.destination() {
-                for slot in &order.slots {
-                    if let Some(active) = self.current_action.get_mut(&slot.entity_id) {
-                        if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut()
-                        {
-                            if let (Some(motion), Some(offset)) = (&mut mov.target, slot.offset) {
-                                motion.target = Some(pb::Vec2 {
-                                    x: target.x + offset.x,
-                                    y: target.y + offset.y,
-                                });
-                            }
-                        }
-                    }
+            if matches!(progress, FormationProgress::Arrived) {
+                if let Some(target) = route.destination() {
+                    super::formation::sync_member_targets(&mut self.current_action, &order.slots, target);
                 }
             }
         }

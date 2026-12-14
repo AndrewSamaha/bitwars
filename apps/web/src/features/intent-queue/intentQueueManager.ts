@@ -60,6 +60,9 @@ export type SentryOrderPayload = {
   slots: Array<{ entity_id: number | string; offset: { x: number; y: number } | null }>;
   route: MoveRouteSummary | null;
 };
+export type ConvoyOrderPayload = SentryOrderPayload & { destination?: { x: number; y: number } | null; traveling?: boolean };
+export type ConvoyOrderRemovalPayload = { client_cmd_id: string; player_id: string };
+
 export type SentryOrderRemovalPayload = { client_cmd_id: string; player_id: string };
 
 export type EscortOrderPayload = {
@@ -79,6 +82,7 @@ export type ActiveIntentInfo = {
   target?: { x: number; y: number };
   route?: MoveRouteSummary;
   sentry?: SentryOrderPayload;
+  convoy?: ConvoyOrderPayload;
   escort?: EscortOrderPayload;
   escortTargetId?: number;
   colonizePlanetEntityId?: number;
@@ -126,6 +130,7 @@ export type SendIntentParams =
       orderClientCmdId?: string; clientCmdId: string; clientSeq: number; policy: IntentPolicyName }
   | {
       kind: "Convoy";
+      orderClientCmdId?: string;
       entityIds: number[];
       target: { x: number; y: number };
       clientCmdId: string;
@@ -201,6 +206,7 @@ type StateChangeListener = () => void;
 
 export type ReconnectHandshake = {
   sentry_orders?: SentryOrderPayload[];
+  convoys?: ConvoyOrderPayload[];
   escort_orders?: EscortOrderPayload[];
   run_id?: string;
   server_tick: number;
@@ -246,6 +252,8 @@ const LIFECYCLE_STATE_REJECTED   = 7;
 
 export class IntentQueueManager {
   private escortOrders = new Map<string, EscortOrderPayload>();
+  private convoyOrders = new Map<string, ConvoyOrderPayload>();
+  private convoySelections = new Map<string, string>();
   private sentryOrders = new Map<string, SentryOrderPayload>();
   private sentrySelections = new Map<string, string>();
   private clientSeq = 0;
@@ -278,6 +286,8 @@ export class IntentQueueManager {
     this.moveRouter?.reset();
     this.clientSeq = 0;
     this.entities.clear();
+    this.convoyOrders.clear();
+    this.convoySelections.clear();
     this.sentryOrders.clear();
     this.escortOrders.clear();
     this.sentrySelections.clear();
@@ -311,21 +321,9 @@ export class IntentQueueManager {
 
   // ── Public API ─────────────────────────────────────────────────────────
 
-  /** Replace all member plans with one authoritative group order. */
-  handleConvoyCommand(entityIds: number[], target: { x: number; y: number }) {
-    const clientCmdId = uuidv7();
-    this.clientSeq++;
-    for (const entityId of entityIds) {
-      const state = this.getOrCreate(entityId);
-      state.pendingMoves = [];
-      state.queuedOrders = []; state.queuedAfter = undefined;
-      state.active = { clientCmdId, entityId, kind: "convoy", target };
-    }
-    this.cmdToKind.set(clientCmdId, "convoy");
-    this.persist();
-    this.notify();
-    void this.submit({ kind: "Convoy", entityIds, target, clientCmdId,
-      clientSeq: this.clientSeq, policy: "REPLACE_ACTIVE" });
+  /** Convoy supports finite append only, never Ctrl/Meta clear-then-append. */
+  handleConvoyCommand(entityIds: number[], target: { x: number; y: number }, modifiers = { shift: false, ctrl: false }) {
+    this.handleFormationDestination("Convoy", entityIds, target, modifiers);
   }
 
   handleEscortCommand(entityIds: number[], targetEntityId: number) {
@@ -377,57 +375,73 @@ export class IntentQueueManager {
 
   /** Keep group identity bound to its full selected membership when editing. */
   handleSentryCommand(entityIds: number[], target: { x: number; y: number }, modifiers: { shift: boolean; ctrl: boolean }) {
+    this.handleFormationDestination("Sentry", entityIds, target, modifiers);
+  }
+
+  private handleFormationDestination(command: "Sentry" | "Convoy", entityIds: number[], target: { x: number; y: number }, modifiers: { shift: boolean; ctrl: boolean }) {
+    const kind = command === "Sentry" ? "sentry" : "convoy";
+    const selections = command === "Sentry" ? this.sentrySelections : this.convoySelections;
     const ids = [...entityIds].sort((a, b) => a - b);
     if (ids.length === 0) return;
     const selection = ids.join(",");
     const current = this.getOrCreate(ids[0]!).active;
-    const root = current?.kind === "sentry" && this.sentrySelections.get(current.clientCmdId) === selection
+    const root = current?.kind === kind && selections.get(current.clientCmdId) === selection
       && ids.every((id) => this.getOrCreate(id).active?.clientCmdId === current.clientCmdId)
       ? current.clientCmdId : undefined;
-    const policy: IntentPolicyName = root && (modifiers.shift || modifiers.ctrl)
-      ? modifiers.ctrl ? "CLEAR_THEN_APPEND" : "APPEND" : "REPLACE_ACTIVE";
+    const policy: IntentPolicyName = root && (modifiers.shift || (command === "Sentry" && modifiers.ctrl))
+      ? command === "Sentry" && modifiers.ctrl ? "CLEAR_THEN_APPEND" : "APPEND" : "REPLACE_ACTIVE";
     const clientCmdId = uuidv7();
     for (const id of ids) {
       const state = this.getOrCreate(id);
       if (policy === "REPLACE_ACTIVE") {
         state.pendingMoves = [];
         state.queuedOrders = []; state.queuedAfter = undefined;
-        state.active = { clientCmdId, entityId: id, kind: "sentry", target };
+        state.active = { clientCmdId, entityId: id, kind, target };
       }
       state.pendingMoves.push({ entityId: id, clientCmdId, target, policy, createdAt: Date.now() });
     }
-    if (policy === "REPLACE_ACTIVE") this.sentrySelections.set(clientCmdId, selection);
-    this.cmdToKind.set(clientCmdId, "sentry");
+    if (policy === "REPLACE_ACTIVE") selections.set(clientCmdId, selection);
+    this.cmdToKind.set(clientCmdId, kind);
     this.clientSeq++;
-    void this.submit({ kind: "Sentry", entityIds: ids, target, clientCmdId, clientSeq: this.clientSeq,
+    void this.submit({ kind: command, entityIds: command === "Convoy" ? entityIds : ids, target, clientCmdId, clientSeq: this.clientSeq,
       orderClientCmdId: policy === "REPLACE_ACTIVE" ? undefined : root, policy });
     this.persist(); this.notify();
   }
 
   applySentryOrders(orders: SentryOrderPayload[], removals: SentryOrderRemovalPayload[] = [], replace = false) {
+    this.applyFormationRoutes("sentry", orders, removals, replace);
+  }
+
+  applyConvoyOrders(orders: ConvoyOrderPayload[], removals: ConvoyOrderRemovalPayload[] = [], replace = false) {
+    this.applyFormationRoutes("convoy", orders, removals, replace);
+  }
+
+  private applyFormationRoutes(kind: "sentry" | "convoy", orders: SentryOrderPayload[], removals: SentryOrderRemovalPayload[], replace: boolean) {
+    const ordersByRoot = kind === "sentry" ? this.sentryOrders : this.convoyOrders;
+    const selections = kind === "sentry" ? this.sentrySelections : this.convoySelections;
     this.stateRevision++;
     const removed = new Set(removals.map((order) => order.client_cmd_id));
     if (replace) {
       const present = new Set(orders.map((order) => order.client_cmd_id));
-      for (const root of this.sentryOrders.keys()) if (!present.has(root)) removed.add(root);
+      for (const root of ordersByRoot.keys()) if (!present.has(root)) removed.add(root);
       for (const state of this.entities.values()) {
-        if (state.active?.kind === "sentry" && !present.has(state.active.clientCmdId)
+        if (state.active?.kind === kind && !present.has(state.active.clientCmdId)
           && !this.pendingCommands.has(state.active.clientCmdId)) removed.add(state.active.clientCmdId);
       }
     }
     for (const root of removed) {
-      this.sentryOrders.delete(root); this.sentrySelections.delete(root);
-      for (const state of this.entities.values()) if (state.active?.kind === "sentry" && state.active.clientCmdId === root) {
+      ordersByRoot.delete(root); selections.delete(root);
+      for (const state of this.entities.values()) if (state.active?.kind === kind && state.active.clientCmdId === root) {
         state.active = null; state.pendingMoves = state.pendingMoves.filter((item) => !item.finished && item.clientCmdId !== root);
       }
     }
     for (const order of orders) {
       if (!order.route) continue;
-      this.sentryOrders.set(order.client_cmd_id, order);
+      ordersByRoot.set(order.client_cmd_id, order);
       const ids = order.slots.map((slot) => Number(slot.entity_id)).sort((a,b) => a-b);
-      this.sentrySelections.set(order.client_cmd_id, ids.join(","));
+      selections.set(order.client_cmd_id, ids.join(","));
       for (const [id, state] of this.entities) {
-        if (state.active?.kind === "sentry" && state.active.clientCmdId === order.client_cmd_id && !ids.includes(Number(id))) {
+        if (state.active?.kind === kind && state.active.clientCmdId === order.client_cmd_id && !ids.includes(Number(id))) {
           state.active = null; state.pendingMoves = [];
         }
       }
@@ -436,12 +450,12 @@ export class IntentQueueManager {
         const state = this.getOrCreate(Number(slot.entity_id));
         if (state.active && state.active.clientCmdId !== order.client_cmd_id
           && (this.pendingCommands.has(state.active.clientCmdId) || state.pendingMoves.some((item) => item.clientCmdId === state.active?.clientCmdId))) continue;
-        state.active = { kind: "sentry", entityId: Number(slot.entity_id), clientCmdId: order.client_cmd_id,
-          intentId: order.intent_id, serverTick: String(order.started_tick), sentry: order, route: order.route,
+        state.active = { kind, entityId: Number(slot.entity_id), clientCmdId: order.client_cmd_id,
+          intentId: order.intent_id, serverTick: String(order.started_tick), ...(kind === "sentry" ? { sentry: order } : { convoy: order }), route: order.route,
           target: target ? { x: target.x + (slot.offset?.x ?? 0), y: target.y + (slot.offset?.y ?? 0) } : undefined };
         this.retirePendingMoves(state, order.last_client_cmd_id || order.client_cmd_id);
       }
-      this.cmdToKind.set(order.client_cmd_id, "sentry");
+      this.cmdToKind.set(order.client_cmd_id, kind);
     }
     this.persist(); this.notify();
   }
@@ -748,6 +762,7 @@ export class IntentQueueManager {
       if (!state.active && state.queuedOrders?.length) this.startNextOrder(Number(id));
     }
     this.applySentryOrders(handshake.sentry_orders ?? [], [], true);
+    if (handshake.convoys) this.applyConvoyOrders(handshake.convoys, [], true);
     this.applyEscortOrders(handshake.escort_orders ?? [], [], true);
     this.persist(); this.notify();
     return handshake;
@@ -934,7 +949,7 @@ export class IntentQueueManager {
   getWaypoints(entityId: number): Array<{ x: number; y: number; active: boolean; pending: boolean }> {
     const state = this.entities.get(String(entityId));
     if (!state) return [];
-    if (state.active?.kind === "sentry" && state.active.route) {
+    if ((state.active?.kind === "sentry" || state.active?.kind === "convoy") && state.active.route) {
       const route = state.active.route;
       let points = route.waypoints.map((point, index) => ({ ...point, active: index === route.next_waypoint_index, pending: false }));
       for (const item of state.pendingMoves) {

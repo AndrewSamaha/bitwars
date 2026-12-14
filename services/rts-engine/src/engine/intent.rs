@@ -41,6 +41,10 @@ pub struct ActivationOutcome {
 pub struct IntentManager {
     pub(super) current_action: HashMap<u64, ActiveIntent>,
     pub convoys: Vec<pb::ConvoyOrderState>,
+    pub(super) dirty_convoys: std::collections::HashSet<Vec<u8>>,
+    pub(super) unpublished_convoys: std::collections::HashSet<Vec<u8>>,
+    pub(super) published_convoys: HashMap<Vec<u8>, String>,
+    pub(super) persisted_convoys: HashMap<Vec<u8>, pb::ConvoyOrderState>,
     pub(super) escorts: Vec<pb::EscortOrderState>,
     pub(super) published_escorts: HashMap<Vec<u8>, pb::EscortOrderState>,
     pub(super) persisted_escorts: HashMap<Vec<u8>, pb::EscortOrderState>,
@@ -68,6 +72,10 @@ impl IntentManager {
         Self {
             current_action: HashMap::new(),
             convoys: Vec::new(),
+            dirty_convoys: Default::default(),
+            unpublished_convoys: Default::default(),
+            published_convoys: Default::default(),
+            persisted_convoys: Default::default(),
             escorts: Vec::new(),
             published_escorts: HashMap::new(),
             persisted_escorts: HashMap::new(),

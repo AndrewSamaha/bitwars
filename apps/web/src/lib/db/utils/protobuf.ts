@@ -1,6 +1,6 @@
 import { type Delta } from "@bitwars/shared/gen/delta_pb";
 import { type Entity } from "@bitwars/shared/gen/entity_pb";
-import type { EscortOrderState, SentryOrderState, MoveOrderState } from "@bitwars/shared/gen/navigation_pb";
+import type { ConvoyOrderState, NavigationRoute, EscortOrderState, SentryOrderState, MoveOrderState } from "@bitwars/shared/gen/navigation_pb";
 import { type Snapshot } from "@bitwars/shared/gen/snapshot_pb";
 import type { StreamEntity } from "./visibility";
 import type { EntityObservation } from "@bitwars/shared/gen/player_knowledge_pb";
@@ -16,15 +16,26 @@ const mapUuid = (bytes: Uint8Array) => {
   return bytes.length === 16 ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` : hex;
 };
 
+const mapRoute = (route: NavigationRoute | undefined) => route ? {
+  waypoints: route.waypoints.map(p => ({ x: p.x, y: p.y })),
+  next_waypoint_index: route.nextWaypointIndex, direction: route.direction, traversal: route.traversal,
+} : null;
+const mapSlots = (slots: SentryOrderState["slots"]) => slots.map(slot => ({ entity_id: biToNumOrStr(slot.entityId),
+  offset: slot.offset ? { x: slot.offset.x, y: slot.offset.y } : null }));
+export const mapConvoyOrderToJson = (order: ConvoyOrderState) => ({
+  intent_id: mapUuid(order.intentId), client_cmd_id: mapUuid(order.clientCmdId),
+  last_client_cmd_id: mapUuid(order.lastClientCmdId), player_id: order.playerId,
+  started_tick: biToNumOrStr(order.startedTick), phase: order.traveling ? "traveling" : "assembling",
+  traveling: order.traveling, anchor: order.anchor ? { x: order.anchor.x, y: order.anchor.y } : null,
+  destination: order.destination ? { x: order.destination.x, y: order.destination.y } : null,
+  route: mapRoute(order.route), slots: mapSlots(order.slots),
+});
+
 export const mapMoveOrderToJson = (order: MoveOrderState) => ({
   entity_id: biToNumOrStr(order.entityId), player_id: order.playerId,
   intent_id: mapUuid(order.intentId), client_cmd_id: mapUuid(order.clientCmdId),
   last_client_cmd_id: mapUuid(order.lastClientCmdId), started_tick: biToNumOrStr(order.startedTick),
-  route: order.route ? {
-    waypoints: order.route.waypoints.map((point) => ({ x: point.x, y: point.y })),
-    next_waypoint_index: order.route.nextWaypointIndex,
-    direction: order.route.direction, traversal: order.route.traversal,
-  } : null,
+  route: mapRoute(order.route),
 });
 
 export const mapEscortOrderToJson = (order: EscortOrderState) => ({
@@ -39,9 +50,7 @@ export const mapSentryOrderToJson = (order: SentryOrderState) => ({
   last_client_cmd_id: mapUuid(order.lastClientCmdId), player_id: order.playerId,
   started_tick: biToNumOrStr(order.startedTick), anchor: order.anchor ? { x: order.anchor.x, y: order.anchor.y } : null,
   phase: ["unknown", "assembling", "patrolling", "engaged", "regrouping"][order.phase] ?? "unknown",
-  slots: order.slots.map((slot) => ({ entity_id: biToNumOrStr(slot.entityId), offset: slot.offset ? { x: slot.offset.x, y: slot.offset.y } : null })),
-  route: order.route ? { waypoints: order.route.waypoints.map((point) => ({ x: point.x, y: point.y })),
-    next_waypoint_index: order.route.nextWaypointIndex, direction: order.route.direction, traversal: order.route.traversal } : null,
+  slots: mapSlots(order.slots), route: mapRoute(order.route),
 });
 
 const mapObservationToJson = (observation: EntityObservation) => {
@@ -73,6 +82,8 @@ export const mapDeltaToJson = (d: Delta, playerId?: string) => ({
   ...mapKnowledgeUpdateToJson(d, playerId),
   escort_order_updates: (d.escortOrderUpdates ?? []).map(mapEscortOrderToJson),
   escort_order_removals: (d.escortOrderRemovals ?? []).map((order) => ({ player_id: order.playerId, client_cmd_id: mapUuid(order.clientCmdId) })),
+  convoy_order_updates: (d.convoyOrderUpdates ?? []).map(mapConvoyOrderToJson),
+  convoy_order_removals: (d.convoyOrderRemovals ?? []).map(order => ({ player_id: order.playerId, client_cmd_id: mapUuid(order.clientCmdId) })),
   sentry_order_updates: (d.sentryOrderUpdates ?? []).map(mapSentryOrderToJson),
   sentry_order_removals: (d.sentryOrderRemovals ?? []).map((order) => ({ player_id: order.playerId, client_cmd_id: mapUuid(order.clientCmdId) })),
   move_order_updates: (d.moveOrderUpdates ?? []).map(mapMoveOrderToJson),
@@ -151,15 +162,7 @@ export const mapSnapshotToJson = (s: Snapshot, playerId?: string) => {
     escort_orders: (s.escortOrders ?? []).map(mapEscortOrderToJson),
     sentry_orders: (s.sentryOrders ?? []).map(mapSentryOrderToJson),
     move_orders: (s.moveOrders ?? []).map(mapMoveOrderToJson),
-    convoys: (s.convoys ?? []).map((order) => ({
-      intent_id: Array.from(order.intentId, (byte) => byte.toString(16).padStart(2, "0")).join(""),
-      player_id: order.playerId,
-      phase: order.traveling ? "traveling" : "assembling",
-      anchor: order.anchor ? { x: order.anchor.x, y: order.anchor.y } : null,
-      destination: order.destination ? { x: order.destination.x, y: order.destination.y } : null,
-      slots: order.slots.map((slot) => ({ entity_id: biToNumOrStr(slot.entityId),
-        offset: slot.offset ? { x: slot.offset.x, y: slot.offset.y } : null })),
-    })),
+    convoys: (s.convoys ?? []).map(mapConvoyOrderToJson),
     collector_states: (s.collectorStates ?? []).map((state) => ({
       entity_id: biToNumOrStr(state.entityId),
       activity: state.activity,

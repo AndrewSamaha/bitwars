@@ -62,3 +62,51 @@ it("only exposes convoy snapshot summaries to their owner", () => {
     convoys: [{ player_id: "me" }, { player_id: "enemy" }] });
   expect(result.convoys).toEqual([{ player_id: "me" }]);
 });
+
+it("chains rapid pending destinations against one root instead of replacing", async () => {
+  const queue = new IntentQueueManager("test:convoy-chain");
+  const send = vi.fn(async (_params: SendIntentParams) => {});
+  queue.setSendCallback(send);
+  queue.handleConvoyCommand([2, 1], { x: 10, y: 20 }, { shift: true, ctrl: false });
+  queue.handleConvoyCommand([1, 2], { x: 30, y: 40 }, { shift: true, ctrl: true });
+  await queue.whenSubmitted();
+  const [first, second] = send.mock.calls.map(([command]) => command);
+  expect(first!.policy).toBe("REPLACE_ACTIVE");
+  expect(second).toMatchObject({ kind: "Convoy", policy: "APPEND", orderClientCmdId: first!.clientCmdId });
+  expect(second!.clientCmdId).not.toBe(first!.clientCmdId);
+  expect(second!.clientSeq).toBe(first!.clientSeq + 1);
+  expect(queue.getEntityState(1).active?.clientCmdId).toBe(first!.clientCmdId);
+});
+
+it("keeps confirmed Convoy routes on edit rejection and protects a newer replacement against stale removals", async () => {
+  const queue = new IntentQueueManager("test:convoy-reconcile");
+  const send = vi.fn(async (_params: SendIntentParams) => {}); queue.setSendCallback(send);
+  const order = {intent_id:"intent",client_cmd_id:"root",last_client_cmd_id:"root",player_id:"me",started_tick:1,phase:"traveling",anchor:{x:0,y:0},
+    slots:[1,2].map(entity_id=>({entity_id,offset:{x:0,y:0}})),route:{waypoints:[{x:0,y:0},{x:10,y:20}],next_waypoint_index:1,direction:1}};
+  queue.applyConvoyOrders([order]);
+  queue.handleConvoyCommand([1,2],{x:30,y:40},{shift:true,ctrl:false}); await queue.whenSubmitted();
+  const edit = send.mock.calls[0]![0];
+  expect(edit).toMatchObject({policy:"APPEND",orderClientCmdId:"root"});
+  queue.onLifecycleEvent({routeEdit:true,clientCmdId:edit.clientCmdId,intentId:"edit",playerId:"me",serverTick:"2",state:7,reason:5});
+  expect(queue.getEntityState(1).active?.route).toEqual(order.route);
+  expect(queue.getEntityState(1).pendingMoves).toEqual([]);
+  queue.handleConvoyCommand([1,2],{x:50,y:60});
+  const newer = queue.getEntityState(1).active!.clientCmdId;
+  queue.applyConvoyOrders([order],[{client_cmd_id:"root",player_id:"me"}]);
+  expect(queue.getEntityState(1).active!.clientCmdId).toBe(newer);
+});
+
+it("retires only acknowledged previews and reconciles authoritative one-survivor membership", async () => {
+  const queue = new IntentQueueManager("test:convoy-watermark");
+  const send = vi.fn(async (_params: SendIntentParams) => {}); queue.setSendCallback(send);
+  queue.handleConvoyCommand([1,2],{x:10,y:20},{shift:true,ctrl:false});
+  queue.handleConvoyCommand([1,2],{x:30,y:40},{shift:true,ctrl:false}); await queue.whenSubmitted();
+  const [root,edit] = send.mock.calls.map(([p])=>p);
+  const order = {intent_id:"intent",client_cmd_id:root!.clientCmdId,last_client_cmd_id:root!.clientCmdId,player_id:"me",started_tick:1,phase:"traveling",anchor:{x:0,y:0},
+    slots:[1,2].map(entity_id=>({entity_id,offset:{x:0,y:0}})),route:{waypoints:[{x:0,y:0},{x:10,y:20}],next_waypoint_index:1,direction:1}};
+  queue.applyConvoyOrders([order]); expect(queue.getEntityState(2).pendingMoves.map(p=>p.clientCmdId)).toEqual([edit!.clientCmdId]);
+  queue.applyConvoyOrders([{...order,last_client_cmd_id:edit!.clientCmdId,slots:[order.slots[1]!]}]);
+  expect(queue.getEntityState(1).active).toBeNull(); expect(queue.getEntityState(2).pendingMoves).toEqual([]);
+  queue.handleConvoyCommand([2],{x:50,y:60},{shift:true,ctrl:true}); await queue.whenSubmitted();
+  expect(send.mock.calls[2]![0]).toMatchObject({policy:"APPEND",orderClientCmdId:root!.clientCmdId,entityIds:[2]});
+});

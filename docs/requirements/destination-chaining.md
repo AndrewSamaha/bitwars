@@ -1,9 +1,12 @@
 # Destination chaining parity: Move, Sentry, and Convoy
 
-Status: Agreed follow-up specification; implementation and verification pending.
+Status: Implementation candidate; independent review and exact-SHA validation pending.
+Component evidence and remaining verification: [delivery notes](../destination-chaining-delivery.md).
 Date: 2026-12-13
-Delivery: additional specification/test/fix commits on `fix/chaining-move`, in
-[PR #87](https://github.com/AndrewSamaha/bitwars/pull/87), not a replacement PR.
+Delivery: NEW unpublished follow-up PR from a separate feature branch based on
+merged `main@2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5`. PR #87 is merged;
+its historical changes remain in the base. No push, publication, PR creation,
+or merge is authorized.
 
 ## Goal and scope
 
@@ -25,7 +28,7 @@ Transport, Collect, Colonize, or other actions.
 
 ## Current baseline, not completed follow-up behavior
 
-- The current branch implements Move's chain-exit and click-cancellation rules.
+- The merged baseline implements Move's chain-exit and click-cancellation rules.
   The person has observed Move deselecting on Shift release in a rendered game.
 - Sentry already supports server-owned route appends, but its targeting mode
   currently remains selected on Shift release.
@@ -222,24 +225,25 @@ activation. Test the actual owners and intent payloads, not only a shared helper
 Add regressions that expose today's Sentry exit failure and Convoy replacement-only
 behavior before the fix. Cover queue/HTTP/protocol/engine persistence and lifecycle
 paths for Convoy, not just mocked Stage calls. Keep Move's current regression
-coverage and negative Resupply/Build checks. Rendered browser/Pixi verification
-must exercise real keyboard and pointer delivery plus the visible mode/selection
-and route; synthetic adapters alone cannot establish it. Coordinate any live
-gameplay through the integration environment and the game-query guide, not task
-worktrees or shared-game resets.
+coverage and negative Resupply/Build checks. Native rendered browser/Pixi,
+real keyboard/pointer delivery, live gameplay and cross-surface/end-to-end
+acceptance are explicitly deferred to later human user testing. They remain
+unverified and are not this run's implementation gates. Any later authorized
+live verification belongs in the integration environment, not task worktrees;
+never mutate/reset a shared game to obtain evidence.
 
 ## Delivery and verification evidence
 
-Keep this documentation change, regressions, and implementation as reviewable
-additional commits in PR #87. Do not replace or reset its existing work/history.
-Use the installed Tesselate workflow for delegated implementation and review;
-the Driver authors the graph and preserves required independent review and
-exact-commit validation. Do not impose a fixed squad or silently bypass a blocked
-run, approval, or exhausted budget.
+Deliver reviewable conventional commits on a separate feature branch for a NEW
+follow-up PR, preserving the merged history. Use the four-role Tesselate plan;
+the Driver does not implement or run worker checks. Two independent non-author
+reviews and controller validation of the exact delivered SHA using
+`node scripts/validate-destination-chaining.mjs` remain required. Any later code
+change needs applicable gates again. Material offline tick-cost evidence is not
+waived. Worker-local checks are supporting evidence, not acceptance.
 
-Before claiming completion, record the exact candidate, independent review,
-service-free web checks/typecheck, affected engine/protocol tests, schema/generated
-binding checks, rendered cases, and applicable tick-performance evidence. Mark
-unperformed checks unverified; the current engine-library-only local default is
-not sufficient for this cross-surface change. Update implementation-status notes
-only when the corresponding evidence exists.
+Record component/schema/typecheck/engine results, baseline/candidate performance
+scope and limitations, independent verdicts and controller validation honestly.
+End state is implementation ready for human user testing, NOT fully verified
+gameplay. The deferred rendered/native/live/cross-surface checklist lives in the
+[delivery notes](../destination-chaining-delivery.md).

@@ -147,12 +147,14 @@ export async function POST(req: NextRequest) {
     const policyStr = (body?.policy ?? "REPLACE_ACTIVE").toString().toUpperCase();
     const policy = POLICY_MAP[policyStr] ?? IntentPolicy.REPLACE_ACTIVE;
 
-    if (t === "Convoy" && (!Array.isArray(body.entity_ids) || body.entity_ids.length < 2
+    if (t === "Convoy" && (!Array.isArray(body.entity_ids) || body.entity_ids.length < (policy === IntentPolicy.APPEND ? 1 : 2)
       || body.entity_ids.length > 256 || new Set(body.entity_ids).size !== body.entity_ids.length
       || body.entity_ids.some((id: unknown) => !Number.isSafeInteger(id) || Number(id) <= 0)
       || !Number.isFinite(target.x) || !Number.isFinite(target.y)
-      || policy !== IntentPolicy.REPLACE_ACTIVE)) {
-      return NextResponse.json({ error: "Convoy requires 2–256 unique entity IDs, a finite target, and REPLACE_ACTIVE" }, { status: 400 });
+      || !["REPLACE_ACTIVE", "APPEND"].includes(policyStr)
+      || (policy === IntentPolicy.APPEND && (!validateUuid(body.order_client_cmd_id ?? "") || uuidVersion(body.order_client_cmd_id) !== 7))
+      || (policy === IntentPolicy.REPLACE_ACTIVE && body.order_client_cmd_id != null))) {
+      return NextResponse.json({ error: "Convoy requires unique member IDs, a finite target, and REPLACE_ACTIVE or root-bound APPEND" }, { status: 400 });
     }
     if (t === "Sentry" && (!Array.isArray(body.entity_ids) || body.entity_ids.length < 1 || body.entity_ids.length > 256
       || new Set(body.entity_ids).size !== body.entity_ids.length
@@ -212,6 +214,7 @@ export async function POST(req: NextRequest) {
         clientCmdId: clientCmdBytes, playerId, clientSeq: BigInt(clientSeqVal),
         protocolVersion: ENGINE_PROTOCOL_MAJOR, policy,
         payload: { case: "convoy", value: create(ConvoyIntentSchema, {
+          orderClientCmdId: body.order_client_cmd_id ? Uint8Array.from(parseUuid(body.order_client_cmd_id)) : new Uint8Array(),
           entityIds: body.entity_ids.map((id: number) => BigInt(id)),
           destination: create(Vec2Schema, { x: target.x, y: target.y }),
         }) },

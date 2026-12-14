@@ -34,7 +34,7 @@ vi.mock("@/features/collection-routing/collectionRouting", () => ({ collectionRo
 vi.mock("@/features/collection-routing/moveRouting", () => ({ moveRouting: { start: () => () => {} } }));
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: { resetStream: vi.fn() } }));
 vi.mock("@/features/intent-queue/intentQueueManager", () => ({ intentQueue: {
-  applyMoveOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
+  applyMoveOrders: vi.fn(), applyConvoyOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
   getEntityState: () => ({}), onLifecycleEvent: vi.fn(),
   getKindForClientCmd: vi.fn(() => session.effectivePlayerId === "me" ? "colonize" : null),
   getEntityIdForClientCmd: vi.fn(() => session.effectivePlayerId === "me" ? 1 : null),

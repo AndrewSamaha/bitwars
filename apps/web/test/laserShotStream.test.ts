@@ -22,7 +22,7 @@ vi.mock("@/features/content/contentEvents", () => ({ syncContentChangedEvent: vi
 vi.mock("@/features/collection-routing/collectionRouting", () => ({ collectionRouting: { start: () => () => {} } }));
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: { resetStream: vi.fn() } }));
 vi.mock("@/features/intent-queue/intentQueueManager", () => ({ intentQueue: {
-  applyMoveOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
+  applyMoveOrders: vi.fn(), applyConvoyOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
   getEntityState: () => ({}),
 } }));
 

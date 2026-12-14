@@ -194,10 +194,26 @@ impl FormationMover<'_> {
     }
 }
 
+/// Tracking targets change only at route transitions, not while the anchor moves.
+pub(super) fn sync_member_targets(
+    actions: &mut std::collections::HashMap<u64, super::intent::ActiveIntent>,
+    slots: &[pb::ConvoySlot], destination: pb::Vec2,
+) {
+    for slot in slots {
+        if let (Some(active), Some(offset)) = (actions.get_mut(&slot.entity_id), slot.offset) {
+            if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut() {
+                if let Some(motion) = &mut mov.target {
+                    motion.target = Some(translated(destination, offset));
+                }
+            }
+        }
+    }
+}
+
 fn finite(point: pb::Vec2) -> bool {
     point.x.is_finite() && point.y.is_finite()
 }
-fn translated(anchor: pb::Vec2, offset: pb::Vec2) -> pb::Vec2 {
+pub(super) fn translated(anchor: pb::Vec2, offset: pb::Vec2) -> pb::Vec2 {
     pb::Vec2 {
         x: anchor.x + offset.x,
         y: anchor.y + offset.y,

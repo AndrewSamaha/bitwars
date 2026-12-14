@@ -292,6 +292,37 @@ pub struct EscortOrderRemoval {
     #[prost(string, tag = "2")]
     pub player_id: ::prost::alloc::string::String,
 }
+/// Checkpointed with entity positions, never reconstructed from client selection.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ConvoyOrderState {
+    #[prost(bytes = "vec", tag = "1")]
+    pub intent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub client_cmd_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "3")]
+    pub player_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "4")]
+    pub started_tick: u64,
+    #[prost(message, optional, tag = "5")]
+    pub anchor: ::core::option::Option<Vec2>,
+    #[prost(message, optional, tag = "6")]
+    pub destination: ::core::option::Option<Vec2>,
+    #[prost(message, repeated, tag = "7")]
+    pub slots: ::prost::alloc::vec::Vec<ConvoySlot>,
+    #[prost(bool, tag = "8")]
+    pub traveling: bool,
+    #[prost(message, optional, tag = "9")]
+    pub route: ::core::option::Option<NavigationRoute>,
+    #[prost(bytes = "vec", tag = "10")]
+    pub last_client_cmd_id: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ConvoyOrderRemoval {
+    #[prost(bytes = "vec", tag = "1")]
+    pub client_cmd_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub player_id: ::prost::alloc::string::String,
+}
 /// Route traversal is independent of movement, formation, and combat ownership.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -390,6 +421,10 @@ pub struct PlayerKnowledgeUpdate {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Delta {
+    #[prost(message, repeated, tag = "15")]
+    pub convoy_order_updates: ::prost::alloc::vec::Vec<ConvoyOrderState>,
+    #[prost(message, repeated, tag = "16")]
+    pub convoy_order_removals: ::prost::alloc::vec::Vec<ConvoyOrderRemoval>,
     #[prost(message, repeated, tag = "12")]
     pub player_knowledge_updates: ::prost::alloc::vec::Vec<PlayerKnowledgeUpdate>,
     #[prost(uint64, tag = "1")]
@@ -986,26 +1021,8 @@ pub struct ConvoyIntent {
     pub entity_ids: ::prost::alloc::vec::Vec<u64>,
     #[prost(message, optional, tag = "2")]
     pub destination: ::core::option::Option<Vec2>,
-}
-/// Checkpointed with entity positions, never reconstructed from client selection.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ConvoyOrderState {
-    #[prost(bytes = "vec", tag = "1")]
-    pub intent_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub client_cmd_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "3")]
-    pub player_id: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "4")]
-    pub started_tick: u64,
-    #[prost(message, optional, tag = "5")]
-    pub anchor: ::core::option::Option<Vec2>,
-    #[prost(message, optional, tag = "6")]
-    pub destination: ::core::option::Option<Vec2>,
-    #[prost(message, repeated, tag = "7")]
-    pub slots: ::prost::alloc::vec::Vec<ConvoySlot>,
-    #[prost(bool, tag = "8")]
-    pub traveling: bool,
+    #[prost(bytes = "vec", tag = "3")]
+    pub order_client_cmd_id: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SentryIntent {

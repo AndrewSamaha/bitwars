@@ -2583,6 +2583,8 @@ fn should_publish_delta(delta: &pb::Delta) -> bool {
         || !delta.combat_effect_state_updates.is_empty()
         || !delta.move_order_updates.is_empty()
         || !delta.move_order_removals.is_empty()
+        || !delta.convoy_order_updates.is_empty()
+        || !delta.convoy_order_removals.is_empty()
         || !delta.sentry_order_updates.is_empty()
         || !delta.sentry_order_removals.is_empty()
         || !delta.escort_order_updates.is_empty()
@@ -6094,6 +6096,9 @@ impl Engine {
         let consumed = self.complete_colonizes().await;
         self.cancel_invalid_escorts().await?;
         self.persist_escort_changes().await?;
+        if let Err(error) = self.persist_convoy_changes().await {
+            tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
+        }
         if let Err(error) = self.persist_sentry_changes().await {
             warn!(?error, "failed to persist Sentry state");
         }
@@ -6119,6 +6124,7 @@ impl Engine {
         apply_kinetic_sweep(&mut delta, kinetic_sweep);
         self.intents.append_move_order_changes(&mut delta);
         self.intents.append_sentry_changes(&mut delta);
+        self.intents.append_convoy_changes(&mut delta);
         self.intents.append_escort_changes(&mut delta);
         self.state.discovered_entities.append_changes(&mut delta);
         if should_publish_delta(&delta) {
@@ -6126,6 +6132,7 @@ impl Engine {
                 self.last_delta_id = Some(id);
                 self.intents.acknowledge_move_order_changes(&delta);
                 self.intents.acknowledge_sentry_changes(&delta);
+                self.intents.acknowledge_convoy_changes(&delta);
                 self.intents.acknowledge_escort_changes(&delta);
                 self.state.discovered_entities.acknowledge_changes();
             }
@@ -6411,7 +6418,10 @@ impl Engine {
             );
             self.cancel_invalid_escorts().await?;
             self.persist_escort_changes().await?;
-            if let Err(error) = self.persist_sentry_changes().await {
+            if let Err(error) = self.persist_convoy_changes().await {
+            tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
+        }
+        if let Err(error) = self.persist_sentry_changes().await {
                 warn!(?error, "failed to persist Sentry state");
             }
         self.publish_script_debug().await;
@@ -6443,6 +6453,7 @@ impl Engine {
             apply_kinetic_sweep(&mut delta, kinetic_sweep);
             self.intents.append_move_order_changes(&mut delta);
             self.intents.append_sentry_changes(&mut delta);
+        self.intents.append_convoy_changes(&mut delta);
             self.intents.append_escort_changes(&mut delta);
             self.state.discovered_entities.append_changes(&mut delta);
             if should_publish_delta(&delta) {
@@ -6451,6 +6462,7 @@ impl Engine {
                         self.last_delta_id = Some(id);
                         self.intents.acknowledge_move_order_changes(&delta);
                         self.intents.acknowledge_sentry_changes(&delta);
+                self.intents.acknowledge_convoy_changes(&delta);
                         self.intents.acknowledge_escort_changes(&delta);
                         self.state.discovered_entities.acknowledge_changes();
                     },
@@ -6704,6 +6716,14 @@ impl Engine {
             .await?;
             warn!(player_id = %player_id, expected = ENGINE_PROTOCOL_MAJOR, got = protocol_version, "protocol mismatch");
             return Err(anyhow!("protocol mismatch"));
+        }
+
+        // Unlike legacy defaulting for other commands, Convoy never interprets
+        // an unknown policy as a destructive replacement.
+        if matches!(&envelope.payload, Some(intent_envelope::Payload::Convoy(_)))
+            && pb::IntentPolicy::try_from(envelope.policy).is_err() {
+            self.emit_route_edit_event(&metadata, pb::LifecycleState::Rejected, pb::LifecycleReason::InvalidTarget).await?;
+            bail!("invalid Convoy policy");
         }
 
         // Per-player client_seq validation (skip for legacy intents with seq=0)
@@ -8015,3 +8035,7 @@ mod delivery_tests {
         assert_eq!(resource_amount(&recipient, "energy"), 0.0);
     }
 }
+
+#[cfg(test)]
+#[allow(unexpected_cfgs)]
+mod destination_chaining_bench;

@@ -5,7 +5,7 @@ import { gameConnection } from "../connection";
 import React, { useEffect, useRef, useState } from "react";
 import { useLogger } from "@/lib/axiom/client";
 import { game, RADIATION_DAMAGE_VISUAL_LINGER_MS, type Entity } from "../world";
-import { intentQueue, type EscortOrderPayload, type EscortOrderRemovalPayload, type MoveOrderPayload, type MoveOrderRemovalPayload, type SentryOrderPayload, type SentryOrderRemovalPayload } from "@/features/intent-queue/intentQueueManager";
+import { intentQueue, type ConvoyOrderPayload, type ConvoyOrderRemovalPayload, type EscortOrderPayload, type EscortOrderRemovalPayload, type MoveOrderPayload, type MoveOrderRemovalPayload, type SentryOrderPayload, type SentryOrderRemovalPayload } from "@/features/intent-queue/intentQueueManager";
 import { contentManager } from "@/features/content/contentManager";
 import { KINETIC_PROJECTILE_ENTITY_TYPE } from "@bitwars/content";
 import { syncContentChangedEvent } from "@/features/content/contentEvents";
@@ -47,6 +47,7 @@ function collectorStateFromStream({ entity_id: _entityId, ...state }: StreamColl
 
 type SnapshotPayload = {
   escort_orders?: EscortOrderPayload[];
+  convoys?: ConvoyOrderPayload[];
   sentry_orders?: SentryOrderPayload[];
   move_orders?: MoveOrderPayload[];
   type: "snapshot";
@@ -71,6 +72,8 @@ type SnapshotPayload = {
 type DeltaPayload = {
   escort_order_updates?: EscortOrderPayload[];
   escort_order_removals?: EscortOrderRemovalPayload[];
+  convoy_order_updates?: ConvoyOrderPayload[];
+  convoy_order_removals?: ConvoyOrderRemovalPayload[];
   sentry_order_updates?: SentryOrderPayload[];
   sentry_order_removals?: SentryOrderRemovalPayload[];
   move_order_updates?: MoveOrderPayload[];
@@ -258,6 +261,7 @@ export default function GameStateStreamBridge() {
       game.paused = !!payload.paused;
       intentQueue.applyMoveOrders(payload.move_orders ?? [], [], true);
       intentQueue.applySentryOrders(payload.sentry_orders ?? [], [], true);
+      intentQueue.applyConvoyOrders(payload.convoys ?? [], [], true);
       intentQueue.applyEscortOrders(payload.escort_orders ?? [], [], true);
       syncMoveOverlays([...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
       // Remove old streamed entities (and destroy any attached sprites)
@@ -333,6 +337,7 @@ export default function GameStateStreamBridge() {
       }
       if (payload.sentry_order_updates?.length || payload.sentry_order_removals?.length) {
         intentQueue.applySentryOrders(payload.sentry_order_updates ?? [], payload.sentry_order_removals ?? []);
+        intentQueue.applyConvoyOrders(payload.convoy_order_updates ?? [], payload.convoy_order_removals ?? []);
         syncMoveOverlays([...activeIntentByEntityRef.current.keys(),
           ...(payload.sentry_order_updates ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id))]);
         dispatchGameStateUpdated();

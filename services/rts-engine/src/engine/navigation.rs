@@ -52,6 +52,14 @@ impl pb::NavigationRoute {
         })
     }
 
+    /// Retain the authoritative creation origin; it counts toward the route cap.
+    pub fn from_origin(origin: pb::Vec2, target: pb::Vec2, traversal: pb::RouteTraversal) -> Result<Self, RouteEditError> {
+        let mut route = Self::move_via(&[origin], target)?;
+        route.next_waypoint_index = 1;
+        route.traversal = traversal as i32;
+        Ok(route)
+    }
+
     pub fn destination(&self) -> Option<pb::Vec2> {
         self.waypoints
             .get(self.next_waypoint_index as usize)
@@ -107,13 +115,20 @@ impl pb::NavigationRoute {
         if !self.valid() {
             return Err(RouteEditError::InvalidTarget);
         }
-        let retained = if clear_future {
+        let patrol_clear = clear_future && self.traversal == pb::RouteTraversal::PingPong as i32;
+        let retained = if patrol_clear {
+            if self.next_waypoint_index == 0 { 1 } else { 2 }
+        } else if clear_future {
             self.next_waypoint_index as usize + 1
         } else {
             self.waypoints.len()
         };
         if via.len() + 1 > MAX_ROUTE_WAYPOINTS - retained {
             return Err(RouteEditError::Limit);
+        }
+        if patrol_clear && self.next_waypoint_index != 0 {
+            self.waypoints[1] = self.destination().unwrap();
+            self.next_waypoint_index = 1;
         }
         self.waypoints.truncate(retained);
         self.waypoints.extend_from_slice(via);
