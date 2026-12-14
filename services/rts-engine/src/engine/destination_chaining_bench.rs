@@ -43,13 +43,42 @@ fn activate(manager: &mut IntentManager, id: u64, root: u64, destination: pb::Ve
 #[cfg(destination_chaining_baseline)]
 include!("destination_chaining_baseline_preflight.rs");
 
+fn persist_to_memory(manager: &mut IntentManager) -> (usize, usize) {
+    #[cfg(destination_chaining_candidate)]
+    {
+        let (updates, removed, members) = manager.convoy_persistence_changes();
+        let bytes = if updates.is_empty() && removed.is_empty() {
+            0
+        } else {
+            crate::io::redis::convoy_changes_pipeline(
+                "convoys",
+                "active_intents",
+                &updates,
+                &removed,
+                &members,
+            )
+            .unwrap()
+            .get_packed_pipeline()
+            .len()
+        };
+        let rows = updates.len() + removed.len() + members.len();
+        manager.acknowledge_convoy_persistence(updates, removed);
+        (bytes, rows)
+    }
+    #[cfg(not(destination_chaining_candidate))]
+    {
+        let _ = manager;
+        (0, 0)
+    }
+}
+
 fn submit_edit(
     manager: &mut IntentManager,
     state: &GameState,
     pack: &ContentPack,
     template: &pb::ConvoyOrderState,
     serial: u64,
-) -> (bool, usize) {
+) -> (bool, usize, usize, usize) {
     let mut meta = metadata(
         0,
         u64::from_le_bytes(template.intent_id[..8].try_into().unwrap()),
@@ -59,8 +88,16 @@ fn submit_edit(
     let ids: Vec<u64> = template.slots.iter().map(|s| s.entity_id).collect();
     // Alternate coincident and distinct short legs to measure both one-advance
     // bounds and real member-target transaction writes near the route limit.
-    let root=u64::from_le_bytes(template.intent_id[..8].try_into().unwrap());
-    let destination=point(100000.0 + if root%2==0 { 0.0 } else { (serial%4) as f32 },100000.0);
+    let root = u64::from_le_bytes(template.intent_id[..8].try_into().unwrap());
+    let destination = point(
+        100000.0
+            + if root % 2 == 0 {
+                0.0
+            } else {
+                (serial % 4) as f32
+            },
+        100000.0,
+    );
 
     #[cfg(destination_chaining_candidate)]
     let result = manager.edit_convoy_route(
@@ -85,7 +122,7 @@ fn submit_edit(
     .map_or(Ok(()), Err);
     #[cfg(not(any(destination_chaining_candidate, destination_chaining_baseline)))]
     let result: Result<(), pb::LifecycleReason> = {
-        let _ = (ids, manager, state, pack);
+        let _ = (ids, &manager, state, pack);
         Err(pb::LifecycleReason::EntityBusy)
     };
     // Serialize the same gameplay lifecycle payloads to an in-memory sink.
@@ -118,7 +155,14 @@ fn submit_edit(
         };
         bytes += event.encode_to_vec().len();
     }
-    (result.is_ok(), bytes)
+    // activate_convoy persists EACH accepted append before emitting its events;
+    // do not coalesce a burst into one cheaper end-of-tick root write.
+    let (transaction_bytes, rows) = if result.is_ok() {
+        persist_to_memory(manager)
+    } else {
+        (0, 0)
+    };
+    (result.is_ok(), bytes, transaction_bytes, rows)
 }
 
 fn fixture(chains: bool) -> (IntentManager, GameState, ContentPack) {
@@ -252,7 +296,13 @@ fn offline_destination_cost() {
             if chains {
                 // identical prefill trace; candidate retains origin + 255 endpoints.
                 for (group, template) in original.iter().enumerate() {
-                    for leg in 0..(if group < 4 { 238 } else if group >= 16 { 0 } else { 254 }) {
+                    for leg in 0..(if group < 4 {
+                        238
+                    } else if group >= 16 {
+                        0
+                    } else {
+                        254
+                    }) {
                         submit_edit(
                             &mut manager,
                             &state,
@@ -322,10 +372,12 @@ fn offline_destination_cost() {
                 let mut accepted = 0;
                 let mut rejected = 0;
                 let mut lifecycle_bytes = 0;
+                let mut tx_bytes = 0;
+                let mut tx_rows = 0;
                 if burst {
                     for command in 0..cfg.max_cmds_per_tick {
                         let group = (command as usize + tick as usize / 100) % templates.len();
-                        let (ok, bytes) = submit_edit(
+                        let (ok, bytes, transaction_bytes, transaction_rows) = submit_edit(
                             &mut manager,
                             &state,
                             &pack,
@@ -333,6 +385,8 @@ fn offline_destination_cost() {
                             tick * 10000 + command as u64 + 100000,
                         );
                         lifecycle_bytes += bytes;
+                        tx_bytes += transaction_bytes;
+                        tx_rows += transaction_rows;
                         if ok {
                             accepted += 1;
                         } else {
@@ -399,25 +453,12 @@ fn offline_destination_cost() {
                 );
                 manager.append_move_order_changes(&mut delta);
                 manager.append_sentry_changes(&mut delta);
-                let mut tx_bytes = 0;
-                let mut tx_rows = 0;
                 #[cfg(destination_chaining_candidate)]
                 {
                     manager.append_convoy_changes(&mut delta);
-                    let (updates, removed, members) = manager.convoy_persistence_changes();
-                    if !updates.is_empty() || !removed.is_empty() {
-                        let pipe = crate::io::redis::convoy_changes_pipeline(
-                            "convoys",
-                            "active_intents",
-                            &updates,
-                            &removed,
-                            &members,
-                        )
-                        .unwrap();
-                        tx_bytes = pipe.get_packed_pipeline().len();
-                        tx_rows = updates.len() + removed.len() + members.len();
-                    }
-                    manager.acknowledge_convoy_persistence(updates, removed);
+                    let (bytes, rows) = persist_to_memory(&mut manager);
+                    tx_bytes += bytes;
+                    tx_rows += rows;
                     manager.acknowledge_convoy_changes(&delta);
                 }
                 let delta_bytes = delta.encode_to_vec().len();
