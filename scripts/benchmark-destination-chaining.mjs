@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Archives the two exact SHAs, instruments only a test module, never checks out
 // or changes main, starts services, or reads environment files.
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,5 +45,5 @@ for(const [label,sha] of [["baseline",baseline],["candidate",candidate]]){
   writeFileSync(resolve(dir,`${label}.log`),result.stdout+result.stderr);
   console.log(result.stdout);
 }
-writeFileSync(resolve(dir,"manifest.json"),JSON.stringify({baseline,candidate,harness:"services/rts-engine/src/engine/destination_chaining_bench.rs",host:run("uname",["-a"],root).stdout,toolchain:run("rustc",["-Vv"],root).stdout},null,2));
+writeFileSync(resolve(dir,"manifest.json"),JSON.stringify({baseline,candidate,harness:"services/rts-engine/src/engine/destination_chaining_bench.rs",harness_sha256:createHash("sha256").update(harness).digest("hex"),configuration:{deterministic:true,entities:1152,convoy_groups:20,large_groups:4,large_members:256,small_members:2,move_controls:64,sentry_groups:2,sentry_members:16,waypoint_limit:256,tps:20,budget_ms:50,snapshot_ticks:40,max_commands_per_tick:192,warmup:50,samples_per_repeat:600,repeats:3,workloads:["one-leg","mixed-near-limit"]},host:run("uname",["-a"],root).stdout,toolchain:run("rustc",["-Vv"],root).stdout},null,2));
 console.log(`Raw CSV timings and compiler logs: ${dir}`);

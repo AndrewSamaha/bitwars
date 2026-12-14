@@ -440,8 +440,9 @@ export class IntentQueueManager {
       ordersByRoot.set(order.client_cmd_id, order);
       const ids = order.slots.map((slot) => Number(slot.entity_id)).sort((a,b) => a-b);
       selections.set(order.client_cmd_id, ids.join(","));
+      const memberIds = new Set(ids);
       for (const [id, state] of this.entities) {
-        if (state.active?.kind === kind && state.active.clientCmdId === order.client_cmd_id && !ids.includes(Number(id))) {
+        if (state.active?.kind === kind && state.active.clientCmdId === order.client_cmd_id && !memberIds.has(Number(id))) {
           state.active = null; state.pendingMoves = [];
         }
       }
@@ -1040,7 +1041,11 @@ export class IntentQueueManager {
       const data: PersistedState = { schemaVersion: 2, migrationNotice: this.migrationNotice,
         clientSeq: this.clientSeq, runId: this.runId,
         entities: Object.fromEntries([...this.entities].map(([id, state]) =>
-          [id, { active: state.active, pendingMoves: [], queuedOrders: state.queuedOrders, queuedAfter: state.queuedAfter, collectionRoutingHold: state.collectionRoutingHold }])) };
+          [id, { active: state.active?.kind === "sentry" || state.active?.kind === "convoy"
+            // Confirmed group routes are hydrated from the server, not duplicated
+            // into browser storage once per member (O(m*w) serialization).
+            ? { ...state.active, route: undefined, sentry: undefined, convoy: undefined } : state.active,
+            pendingMoves: [], queuedOrders: state.queuedOrders, queuedAfter: state.queuedAfter, collectionRoutingHold: state.collectionRoutingHold }])) };
       localStorage.setItem(this.storageKey, JSON.stringify(data));
     } catch { /* SSR guard / quota exceeded */ }
   }

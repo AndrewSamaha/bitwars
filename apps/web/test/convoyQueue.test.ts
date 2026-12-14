@@ -127,3 +127,21 @@ it("serializes rapid pending edits and never falls back to replacement after amb
   expect(send.mock.calls.map(([command])=>command.policy)).toEqual(["REPLACE_ACTIVE","APPEND"]);
   expect(send.mock.calls[1]![0]).toMatchObject({orderClientCmdId:root});
 });
+
+it("keeps full group routes authoritative without serializing them once per member into browser storage", () => {
+  const storage=new Map<string,string>();
+  vi.stubGlobal("localStorage",{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)});
+  const queue=new IntentQueueManager("test:convoy-storage");
+  const order={intent_id:"intent",client_cmd_id:"root",last_client_cmd_id:"edit",player_id:"me",started_tick:1,phase:"traveling",anchor:{x:0,y:0},
+    slots:[1,2].map(entity_id=>({entity_id,offset:{x:0,y:0}})),route:{waypoints:[{x:0,y:0},{x:10,y:20},{x:30,y:40}],next_waypoint_index:1,direction:1}};
+  queue.applyConvoyOrders([order]);
+  expect(queue.getEntityState(1).active?.route).toEqual(order.route);
+  const persisted=JSON.parse(storage.get("test:convoy-storage")!);
+  expect(persisted.entities["1"].active).toMatchObject({kind:"convoy",clientCmdId:"root",target:{x:10,y:20}});
+  expect(persisted.entities["1"].active.route).toBeUndefined();
+  expect(persisted.entities["1"].active.convoy).toBeUndefined();
+  const restored=new IntentQueueManager("test:convoy-storage");
+  expect(restored.getEntityState(1).active?.route).toBeUndefined();
+  restored.applyConvoyOrders([order]);
+  expect(restored.getEntityState(1).active?.route).toEqual(order.route);
+});

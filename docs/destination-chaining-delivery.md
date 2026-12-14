@@ -26,7 +26,9 @@ main@2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5.
   creation still requires 2-256 members.
 - Server root summaries and owner-filtered deltas/snapshots/reconnect carry route,
   cursor and edit watermark. Redis transactions share the formation-member
-  writer. Pure appends write a root summary only. Failed persistence/publication
+  writer. Pure appends write a root summary only. Browser storage retains only
+  group-root metadata/current targets, not a full route duplicated per member;
+  server hydration restores presentation on reconnect. Failed persistence/publication
   retains dirty work until acknowledgement; detached members' newer rows are
   not rewritten by old roots.
 - Legacy destination-only checkpoints normalize to one leg without inventing an
@@ -76,11 +78,15 @@ w<=256 retained waypoints (including origin).
 
 - Input transitions O(1); capture/compare O(s) only on activation/selection
   changes, not hover/frame renders. Submission O(s), group normalization
-  O(s log s). No tick work exists merely to exit targeting.
+  O(s log s). Shared group reconciliation allocates an O(m) membership set to
+  avoid O(m) membership searches per cached entity. In-memory group route objects
+  are shared across members; browser storage is O(m) group metadata, not O(m*w)
+  duplicated routes. No tick work exists merely to exit targeting.
 - Creation retains existing O(m*N) entity lookups/layout and O(m log m) sorting,
   O(m) slots/tracking rows, plus two initial route points.
 - Append searches O(g), sorts/checks O(m log m + m*N), and shared edit validates
-  O(w). One bounded allocation/growth and one root-summary transaction; no m
+  O(w). One bounded allocation/growth and one root-summary transaction; shared non-mutating route preflight rejects
+  full/invalid routes before expensive member lookups; no m
   replacement activations or unchanged member-target writes.
 - Movement retains the existing O(m*N) entity-vector lookups, pruning and shared
   mover. Destination lookup O(1). At arrival shared advance validates O(w), at

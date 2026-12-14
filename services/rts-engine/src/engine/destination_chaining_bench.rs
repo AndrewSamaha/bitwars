@@ -57,13 +57,18 @@ fn submit_edit(
     meta.policy = pb::IntentPolicy::Append;
     meta.client_cmd_id = serial.to_le_bytes().repeat(2);
     let ids: Vec<u64> = template.slots.iter().map(|s| s.entity_id).collect();
+    // Alternate coincident and distinct short legs to measure both one-advance
+    // bounds and real member-target transaction writes near the route limit.
+    let root=u64::from_le_bytes(template.intent_id[..8].try_into().unwrap());
+    let destination=point(100000.0 + if root%2==0 { 0.0 } else { (serial%4) as f32 },100000.0);
+
     #[cfg(destination_chaining_candidate)]
     let result = manager.edit_convoy_route(
         state,
         &pb::ConvoyIntent {
             entity_ids: ids,
             order_client_cmd_id: template.client_cmd_id.clone(),
-            destination: Some(point(100000.0, 100000.0)),
+            destination: Some(destination),
         },
         &meta,
     );
@@ -71,7 +76,7 @@ fn submit_edit(
     let result = baseline_convoy_preflight(
         pb::ConvoyIntent {
             entity_ids: ids,
-            destination: Some(point(100000.0, 100000.0)),
+            destination: Some(destination),
         },
         &meta,
         state,
