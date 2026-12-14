@@ -145,7 +145,7 @@ impl IntentManager {
             .convoys
             .iter_mut()
             .find(|order| order.client_cmd_id == command.order_client_cmd_id)
-            .ok_or(pb::LifecycleReason::InvalidTarget)?;
+            .ok_or(pb::LifecycleReason::StaleOrder)?;
         if order.player_id != metadata.player_id {
             return Err(pb::LifecycleReason::NotOwned);
         }

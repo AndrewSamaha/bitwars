@@ -145,3 +145,17 @@ it("keeps full group routes authoritative without serializing them once per memb
   restored.applyConvoyOrders([order]);
   expect(restored.getEntityState(1).active?.route).toEqual(order.route);
 });
+
+it("reports a stale edit through existing feedback without clearing accepted root presentation", () => {
+  const events=new EventTarget();vi.stubGlobal("window",events);
+  const received=vi.fn();events.addEventListener("bitwars:command-feedback",event=>received((event as CustomEvent).detail));
+  const queue=new IntentQueueManager("test:convoy-stale-feedback");queue.setSendCallback(async()=>{});
+  const order={intent_id:"intent",client_cmd_id:"root",last_client_cmd_id:"root",player_id:"me",started_tick:1,phase:"traveling",anchor:{x:0,y:0},
+    slots:[1,2].map(entity_id=>({entity_id,offset:{x:0,y:0}})),route:{waypoints:[{x:0,y:0},{x:10,y:20}],next_waypoint_index:1,direction:1}};
+  queue.applyConvoyOrders([order]);queue.handleConvoyCommand([1,2],{x:30,y:40},{shift:true,ctrl:false});
+  const edit=queue.getEntityState(1).pendingMoves[0]!.clientCmdId;
+  queue.onLifecycleEvent({routeEdit:true,clientCmdId:edit,intentId:"edit",playerId:"me",serverTick:"2",state:7,reason:14});
+  expect(received).toHaveBeenCalledWith({kind:"destination-edit-rejected",command:"Convoy",reason:14});
+  expect(queue.getEntityState(1).active?.clientCmdId).toBe("root");
+  expect(queue.getEntityState(1).pendingMoves).toEqual([]);
+});

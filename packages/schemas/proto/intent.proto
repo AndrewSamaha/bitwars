@@ -38,6 +38,7 @@ enum LifecycleReason {
   ESCORT_TARGET_LOST = 11;
   MISSING_TECHNOLOGY = 12;
   INSUFFICIENT_RESOURCES = 13;
+  STALE_ORDER = 14; // A root-bound destination edit no longer names a live order.
 }
 
 // Represents an in-flight destination for an entity (server-side).

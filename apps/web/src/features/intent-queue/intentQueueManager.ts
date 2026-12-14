@@ -1,6 +1,6 @@
 /** Server-owned route display, pending command previews, and ordered submissions. */
 import { v7 as uuidv7 } from "uuid";
-import { COLLECT_COMMAND_EVENT, type CollectCommandDetail } from "@/features/gamestate/events";
+import { dispatchCommandFeedback, COLLECT_COMMAND_EVENT, type CollectCommandDetail } from "@/features/gamestate/events";
 import type { Assignment, TravelPlan } from "@/features/collection-routing/planner";
 import { WAYPOINT_MIGRATION_MESSAGE } from "@/features/hud/messages";
 
@@ -814,6 +814,11 @@ export class IntentQueueManager {
     const pendingEntity = this.cmdToEntity.get(event.clientCmdId);
     const pendingState = pendingEntity == null ? undefined : this.entities.get(String(pendingEntity));
     if (event.routeEdit) {
+      if (event.state === LIFECYCLE_STATE_REJECTED && typeof window !== "undefined") {
+        const kind = this.cmdToKind.get(event.clientCmdId);
+        dispatchCommandFeedback({ kind: "destination-edit-rejected", reason: event.reason,
+          command: kind === "move" ? "Move" : kind === "sentry" ? "Sentry" : kind === "convoy" ? "Convoy" : "Destination" });
+      }
       for (const state of this.entities.values()) {
         if (event.state === LIFECYCLE_STATE_FINISHED) {
           const preview = state.pendingMoves.find((item) => item.clientCmdId === event.clientCmdId);
@@ -894,6 +899,9 @@ export class IntentQueueManager {
         await callback(params);
       } catch {
         if (generation !== this.worldGeneration) return;
+        if ((params.kind === "Move" || params.kind === "Sentry" || params.kind === "Convoy") && typeof window !== "undefined") {
+          dispatchCommandFeedback({ kind: "destination-command-uncertain", command: params.kind });
+        }
         this.pendingCommands.delete(params.clientCmdId);
         const ids = (params.kind === "Escort" || params.kind === "Convoy" || params.kind === "Sentry") ? params.entityIds : [params.entityId];
         for (const id of ids) {

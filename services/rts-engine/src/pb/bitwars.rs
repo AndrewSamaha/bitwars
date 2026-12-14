@@ -1135,6 +1135,8 @@ pub enum LifecycleReason {
     EscortTargetLost = 11,
     MissingTechnology = 12,
     InsufficientResources = 13,
+    /// A root-bound destination edit no longer names a live order.
+    StaleOrder = 14,
 }
 impl LifecycleReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1157,6 +1159,7 @@ impl LifecycleReason {
             Self::EscortTargetLost => "ESCORT_TARGET_LOST",
             Self::MissingTechnology => "MISSING_TECHNOLOGY",
             Self::InsufficientResources => "INSUFFICIENT_RESOURCES",
+            Self::StaleOrder => "STALE_ORDER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1176,6 +1179,7 @@ impl LifecycleReason {
             "ESCORT_TARGET_LOST" => Some(Self::EscortTargetLost),
             "MISSING_TECHNOLOGY" => Some(Self::MissingTechnology),
             "INSUFFICIENT_RESOURCES" => Some(Self::InsufficientResources),
+            "STALE_ORDER" => Some(Self::StaleOrder),
             _ => None,
         }
     }

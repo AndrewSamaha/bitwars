@@ -36,6 +36,7 @@ run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run",
   "test/resupplyIntent.test.ts", "test/escortQueue.test.ts", "test/escortIntent.test.ts",
   "test/intentQueueFirstConnect.test.ts", "test/moveRouting.test.ts",
   "test/laserShotStream.test.ts", "test/colonizeRemovalStream.test.ts",
+  "test/messages.test.ts",
   "test/visibility.test.ts", "test/visibilityFog.test.ts",
 ]);
 run("pnpm", ["--dir", "apps/web", "run", "typecheck"]);

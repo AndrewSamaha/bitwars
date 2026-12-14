@@ -283,7 +283,7 @@ impl Engine {
                 self.emit_route_edit_event(
                     &metadata,
                     pb::LifecycleState::Rejected,
-                    pb::LifecycleReason::InvalidTarget,
+                    pb::LifecycleReason::StaleOrder,
                 )
                 .await?;
                 bail!("Sentry order no longer exists");

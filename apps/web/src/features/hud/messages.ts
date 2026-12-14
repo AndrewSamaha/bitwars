@@ -28,10 +28,12 @@ export type MessageInput =
   | { kind: "resource-starvation"; entityId: string; entityTypeId?: string }
   | { kind: "move-route-unavailable" }
   | { kind: "move-route-blocked"; reason: string }
-  | { kind: "escort-invalid-target" };
+  | { kind: "escort-invalid-target" }
+  | { kind: "destination-edit-rejected"; command: "Move" | "Sentry" | "Convoy" | "Destination"; reason: number }
+  | { kind: "destination-command-uncertain"; command: "Move" | "Sentry" | "Convoy" };
 
 export type MessageKind = MessageInput["kind"];
-export type CommandFeedback = Extract<MessageInput, { kind: "move-route-unavailable" | "move-route-blocked" | "escort-invalid-target" | "colonize-blocked" }>;
+export type CommandFeedback = Extract<MessageInput, { kind: "move-route-unavailable" | "move-route-blocked" | "escort-invalid-target" | "colonize-blocked" | "destination-edit-rejected" | "destination-command-uncertain" }>;
 
 type MessageContent = Omit<MessageLogEntry, "timestamp" | "kind">;
 
@@ -171,6 +173,14 @@ export function formatMessage(input: MessageInput): MessageContent {
       return { title: "Escort", message: "Move routing unavailable: wait for the live world and content." };
     case "move-route-blocked":
       return { title: "Escort", message: input.reason };
+    case "destination-edit-rejected":
+      return { title: `${input.command} route`, message: input.reason === LifecycleReason.STALE_ORDER
+        ? "That order is no longer active. The stale edit was not retargeted. Check the current route before choosing another destination."
+        : input.reason === LifecycleReason.NOT_OWNED
+          ? "The destination edit was rejected because the order is not owned. Accepted destinations are unchanged."
+          : "The destination edit was rejected: the members changed, the destination is invalid, or the route is full. Accepted destinations are unchanged." };
+    case "destination-command-uncertain":
+      return { title: `${input.command} route`, message: "Destination submission could not be confirmed. Reconnecting to check accepted work; do not assume cancellation or automatically retry." };
     case "escort-invalid-target":
       return { title: "Escort", message: "Choose another owned mobile ship to escort." };
   }

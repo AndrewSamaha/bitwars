@@ -45,7 +45,11 @@ imports delta.proto for EventsStreamRecord. ConvoyOrderState and its additive
 removal message therefore live beside ConvoySlot and the other order states in
 navigation.proto. The protobuf package/type names and existing field tags are
 unchanged. ConvoyIntent remains in intent.proto with additive root-reference
-tag 3. TS and Rust bindings are generated from source. Protocol major remains
+tag 3. Additive lifecycle reason STALE_ORDER (14) identifies a disappeared
+Convoy/Sentry edit root without conflating it with an invalid/full route or
+changed membership; both use the existing command-feedback message channel.
+Transport ambiguity reports uncertainty and reconciles, never automatic replay.
+TS and Rust bindings are generated from source. Protocol major remains
 24 for coordinated deployment; mixed old engines reject appends and downgrade
 preservation of new chains is not promised.
 
