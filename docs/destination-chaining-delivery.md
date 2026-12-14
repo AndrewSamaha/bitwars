@@ -18,7 +18,7 @@ main@2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5.
 - NavigationRoute owns common construction, validation, bounds, edits and one
   advance per arrival. Its ping-pong clear policy now replaces Sentry's separate
   editor. Convoy remains finite. FormationMover owns assembly/travel, layout and
-  offsets; shared target synchronization updates member targets on leg changes.
+  offsets; shared checkpoint membership/liveness helpers serve both group adapters; shared target synchronization updates member targets on leg changes.
 - Convoy's adapter owns identity, eligibility, membership, dirty transitions,
   lifecycle and checkpoint normalization. Appends validate the exact current
   root/member set before mutation and never reassemble/reassign slots. Final
@@ -53,7 +53,11 @@ Initial regressions ran before the fix: Move passed; Sentry failed because
 Shift release left targeting selected; Convoy failed because its first Shift
 click cleared targeting; rapid Convoy queue clicks failed because click two was
 REPLACE_ACTIVE rather than a distinct root-bound APPEND. These failures were
-observed, not inferred. The same regressions pass after the implementation.
+observed, not inferred. Running the new mocked HTTP regressions against an
+archived main@2ce70c3 also produces four expected failures: old HTTP rejects
+root-bound appends and one-survivor edits, while incorrectly defaulting an unknown
+policy or accepting an extraneous edit-root on replacement. Those HTTP cases
+pass on the candidate. The same lifecycle/queue regressions pass after the implementation.
 Existing Move assertions remain; only stale Sentry/Convoy exception expectations
 change to the approved new behavior.
 

@@ -3,7 +3,6 @@
 use super::{
     formation::{formation_layout, FormationCommand, FormationMover, FormationProgress},
     intent::{IntentManager, IntentMetadata},
-    navigation::MAX_ROUTE_WAYPOINTS,
     state::GameState,
     Engine,
 };
@@ -55,15 +54,7 @@ fn recover_sentry_order(
     }) || !order.anchor.is_some_and(finite)
         || order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
-        || order.slots.is_empty()
-        || order.slots.len() > 256
-        || order
-            .slots
-            .iter()
-            .map(|slot| slot.entity_id)
-            .collect::<HashSet<_>>()
-            .len()
-            != order.slots.len()
+        || !super::formation::valid_slot_membership(&order.slots)
         || !matches!(
             pb::SentryPhase::try_from(order.phase),
             Ok(pb::SentryPhase::Assembling
@@ -74,18 +65,7 @@ fn recover_sentry_order(
     {
         return None;
     }
-    order.slots.retain(|slot| {
-        slot.offset.is_some_and(finite)
-            && entities.iter().any(|entity| {
-                entity.id == slot.entity_id
-                    && entity.owner_player_id == order.player_id
-                    && entity.health > 0.0
-                    && entity.pos.is_some_and(finite)
-                    && types
-                        .get(&entity.entity_type_id)
-                        .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
-            })
-    });
+    super::formation::retain_live_slots(&mut order.slots, entities, &order.player_id, types);
     if order.slots.is_empty() {
         return None;
     }
@@ -542,6 +522,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use super::super::navigation::MAX_ROUTE_WAYPOINTS;
     use super::*;
 
     #[test]

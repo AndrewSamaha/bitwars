@@ -95,3 +95,19 @@ it.each(modes)("%s honors pan, real box, outside and minimap gesture ownership",
   await h.pointer("pointerdown", {...start,shiftKey:true});
   await h.pointer("pointerup", {x:400,y:300,shiftKey:true}); expect(count(h)).toBe(0);
 });
+
+it.each(modes)("%s invalidates a click across same-batch dismissal/rearm", async mode => {
+  const { act } = await import("react");
+  const h = await setup(mode);
+  await h.pointer("pointerdown", {...start,shiftKey:true});
+  await act(async () => { h.hud.actions.setSelectedAction(null); h.hud.actions.setSelectedAction(mode); });
+  await h.pointer("pointerup", {...start,shiftKey:false});
+  expect(count(h)).toBe(0); expect(h.hud.selectors.selectedAction).toBe(mode);
+});
+it.each(modes)("%s pins real ordered selection changes, not equal rebuilt arrays", async mode => {
+  const h = await setup(mode);
+  await h.pointer("pointerdown", {...start,shiftKey:true}); await h.select("2","1");
+  await h.pointer("pointerup", {...start,shiftKey:true});
+  expect(count(h)).toBe(0); expect(h.hud.selectors.selectedAction).toBe(mode);
+  await tap(h); expect(count(h)).toBe(mode === "Move" ? 2 : 1);
+});

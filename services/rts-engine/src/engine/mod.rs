@@ -3089,9 +3089,15 @@ impl Engine {
                 for order in &mut snapshot_convoys {
                     order.slots.retain(|slot| tracking.active_intents.iter().any(|entry|
                         entry.entity_id == slot.entity_id && entry.intent_kind == "convoy"
-                            && entry.intent_id == format_uuid(&order.intent_id)));
+                            && entry.intent_id == format_uuid(&order.intent_id)
+                            && entry.client_cmd_id == format_uuid(&order.client_cmd_id)
+                            && entry.player_id == order.player_id));
                 }
-                snapshot_convoys.retain(|order| !order.slots.is_empty());
+                // Validate before computing restored_ids so malformed routes and
+                // invalid members lose stale tracking rather than ghost-reconnect.
+                snapshot_convoys = if let Some(content) = content.as_ref() {
+                    snapshot_convoys.into_iter().filter_map(|order| convoy::recover_convoy(order, &state.entities, &content.entity_types)).collect()
+                } else { Vec::new() };
                 snapshot_moves.retain(|order| tracking.active_intents.iter().any(|entry|
                     entry.entity_id == order.entity_id && entry.intent_kind == "move"
                         && entry.intent_id == format_uuid(&order.intent_id)));
@@ -6419,9 +6425,9 @@ impl Engine {
             self.cancel_invalid_escorts().await?;
             self.persist_escort_changes().await?;
             if let Err(error) = self.persist_convoy_changes().await {
-            tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
-        }
-        if let Err(error) = self.persist_sentry_changes().await {
+                tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
+            }
+            if let Err(error) = self.persist_sentry_changes().await {
                 warn!(?error, "failed to persist Sentry state");
             }
         self.publish_script_debug().await;
@@ -6453,7 +6459,7 @@ impl Engine {
             apply_kinetic_sweep(&mut delta, kinetic_sweep);
             self.intents.append_move_order_changes(&mut delta);
             self.intents.append_sentry_changes(&mut delta);
-        self.intents.append_convoy_changes(&mut delta);
+            self.intents.append_convoy_changes(&mut delta);
             self.intents.append_escort_changes(&mut delta);
             self.state.discovered_entities.append_changes(&mut delta);
             if should_publish_delta(&delta) {
@@ -6462,7 +6468,7 @@ impl Engine {
                         self.last_delta_id = Some(id);
                         self.intents.acknowledge_move_order_changes(&delta);
                         self.intents.acknowledge_sentry_changes(&delta);
-                self.intents.acknowledge_convoy_changes(&delta);
+                        self.intents.acknowledge_convoy_changes(&delta);
                         self.intents.acknowledge_escort_changes(&delta);
                         self.state.discovered_entities.acknowledge_changes();
                     },

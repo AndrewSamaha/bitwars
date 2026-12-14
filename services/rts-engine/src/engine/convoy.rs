@@ -23,15 +23,7 @@ fn normalize_convoy(mut order: pb::ConvoyOrderState) -> Option<pb::ConvoyOrderSt
     if order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
         || (!order.last_client_cmd_id.is_empty() && order.last_client_cmd_id.len() != 16)
-        || order.slots.is_empty()
-        || order.slots.len() > 256
-        || order
-            .slots
-            .iter()
-            .map(|slot| slot.entity_id)
-            .collect::<HashSet<_>>()
-            .len()
-            != order.slots.len()
+        || !super::formation::valid_slot_membership(&order.slots)
         || order.slots.iter().any(|slot| {
             !slot
                 .offset
@@ -55,6 +47,16 @@ fn normalize_convoy(mut order: pb::ConvoyOrderState) -> Option<pb::ConvoyOrderSt
         order.last_client_cmd_id = order.client_cmd_id.clone();
     }
     Some(order)
+}
+
+pub(super) fn recover_convoy(
+    order: pb::ConvoyOrderState,
+    entities: &[pb::Entity],
+    types: &std::collections::HashMap<String, crate::content::EntityTypeDef>,
+) -> Option<pb::ConvoyOrderState> {
+    let mut order = normalize_convoy(order)?;
+    super::formation::retain_live_slots(&mut order.slots, entities, &order.player_id, types);
+    (!order.slots.is_empty()).then_some(order)
 }
 
 impl IntentManager {
@@ -147,6 +149,19 @@ impl IntentManager {
         if order.player_id != metadata.player_id {
             return Err(pb::LifecycleReason::NotOwned);
         }
+        let target = command
+            .destination
+            .ok_or(pb::LifecycleReason::InvalidTarget)?;
+        let route = order
+            .route
+            .as_mut()
+            .filter(|route| {
+                route.traversal == pb::RouteTraversal::FinishAtEnd as i32 && route.direction == 1
+            })
+            .ok_or(pb::LifecycleReason::InvalidTarget)?;
+        route
+            .check_edit(&[], target, false)
+            .map_err(|_| pb::LifecycleReason::InvalidTarget)?;
         let mut ids = command.entity_ids.clone();
         ids.sort_unstable();
         let mut members: Vec<_> = order.slots.iter().map(|slot| slot.entity_id).collect();
@@ -178,14 +193,6 @@ impl IntentManager {
         }) {
             return Err(pb::LifecycleReason::InvalidTarget);
         }
-        let target = command
-            .destination
-            .ok_or(pb::LifecycleReason::InvalidTarget)?;
-        let route = order
-            .route
-            .as_mut()
-            .filter(|route| finite_route(route))
-            .ok_or(pb::LifecycleReason::InvalidTarget)?;
         route
             .edit(&[], target, false)
             .map_err(|_| pb::LifecycleReason::InvalidTarget)?;
@@ -487,10 +494,7 @@ impl Engine {
                 .entity_type_id
                 .clone();
             let offset = slot.offset.unwrap();
-            let target = pb::Vec2 {
-                x: destination.x + offset.x,
-                y: destination.y + offset.y,
-            };
+            let target = super::formation::translated(destination, offset);
             let outcome = self.intents.activate_in_world(
                 &mut self.state.entities,
                 pb::Intent {
@@ -586,36 +590,11 @@ impl Engine {
     ) -> Result<()> {
         self.redis.clear_convoy_orders().await?;
         for saved in orders {
-            let Some(mut order) = normalize_convoy(saved) else {
+            let Some(order) =
+                recover_convoy(saved, &self.state.entities, &self.intents.entity_types)
+            else {
                 continue;
             };
-            let finite = |point: &Option<pb::Vec2>| {
-                point.is_some_and(|p| p.x.is_finite() && p.y.is_finite())
-            };
-            if !finite(&order.anchor)
-                || !finite(&order.destination)
-                || order.intent_id.len() != 16
-                || order.client_cmd_id.len() != 16
-            {
-                continue;
-            }
-            order.slots.retain(|slot| {
-                finite(&slot.offset)
-                    && self.state.entities.iter().any(|entity| {
-                        entity.id == slot.entity_id
-                            && entity.owner_player_id == order.player_id
-                            && entity.health > 0.0
-                            && entity
-                                .pos
-                                .is_some_and(|p| p.x.is_finite() && p.y.is_finite())
-                            && self
-                                .intents
-                                .entity_types
-                                .get(&entity.entity_type_id)
-                                .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
-                    })
-            });
-            let mut members = Vec::new();
             for slot in &order.slots {
                 let entity = self
                     .state
@@ -625,10 +604,7 @@ impl Engine {
                     .unwrap();
                 let offset = slot.offset.unwrap();
                 let destination = order.destination.unwrap();
-                let target = pb::Vec2 {
-                    x: destination.x + offset.x,
-                    y: destination.y + offset.y,
-                };
+                let target = super::formation::translated(destination, offset);
                 let metadata = IntentMetadata {
                     entity_id: slot.entity_id,
                     intent_id: order.intent_id.clone(),
@@ -649,7 +625,6 @@ impl Engine {
                     metadata.clone(),
                     &entity.entity_type_id,
                 );
-                members.push((slot.entity_id, metadata, target));
             }
             if !order.slots.is_empty() {
                 self.intents

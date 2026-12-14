@@ -40,6 +40,82 @@ fn activate(manager: &mut IntentManager, id: u64, root: u64, destination: pb::Ve
         manager.try_activate(intent, metadata(id, root), "bench");
     }
 }
+#[cfg(destination_chaining_baseline)]
+include!("destination_chaining_baseline_preflight.rs");
+
+fn submit_edit(
+    manager: &mut IntentManager,
+    state: &GameState,
+    pack: &ContentPack,
+    template: &pb::ConvoyOrderState,
+    serial: u64,
+) -> (bool, usize) {
+    let mut meta = metadata(
+        0,
+        u64::from_le_bytes(template.intent_id[..8].try_into().unwrap()),
+    );
+    meta.policy = pb::IntentPolicy::Append;
+    meta.client_cmd_id = serial.to_le_bytes().repeat(2);
+    let ids: Vec<u64> = template.slots.iter().map(|s| s.entity_id).collect();
+    #[cfg(destination_chaining_candidate)]
+    let result = manager.edit_convoy_route(
+        state,
+        &pb::ConvoyIntent {
+            entity_ids: ids,
+            order_client_cmd_id: template.client_cmd_id.clone(),
+            destination: Some(point(100000.0, 100000.0)),
+        },
+        &meta,
+    );
+    #[cfg(destination_chaining_baseline)]
+    let result = baseline_convoy_preflight(
+        pb::ConvoyIntent {
+            entity_ids: ids,
+            destination: Some(point(100000.0, 100000.0)),
+        },
+        &meta,
+        state,
+        pack,
+    )
+    .map_or(Ok(()), Err);
+    #[cfg(not(any(destination_chaining_candidate, destination_chaining_baseline)))]
+    let result: Result<(), pb::LifecycleReason> = {
+        let _ = (ids, manager, state, pack);
+        Err(pb::LifecycleReason::EntityBusy)
+    };
+    // Serialize the same gameplay lifecycle payloads to an in-memory sink.
+    // Envelope sequencing, Redis/telemetry/network and wall-clock stamps are excluded.
+    let mut bytes = 0;
+    let states: &[pb::LifecycleState] = if result.is_ok() {
+        &[pb::LifecycleState::Accepted, pb::LifecycleState::Finished]
+    } else {
+        &[pb::LifecycleState::Rejected]
+    };
+    for status in states {
+        let event = pb::EventsStreamRecord {
+            record: Some(pb::events_stream_record::Record::Lifecycle(
+                pb::LifecycleEvent {
+                    intent_id: meta.intent_id.clone(),
+                    client_cmd_id: meta.client_cmd_id.clone(),
+                    player_id: meta.player_id.clone(),
+                    state: *status as i32,
+                    reason: result
+                        .as_ref()
+                        .err()
+                        .copied()
+                        .unwrap_or(pb::LifecycleReason::None) as i32,
+                    server_tick: state.tick,
+                    route_edit: cfg!(destination_chaining_candidate),
+                    protocol_version: super::ENGINE_PROTOCOL_MAJOR,
+                    ..Default::default()
+                },
+            )),
+        };
+        bytes += event.encode_to_vec().len();
+    }
+    (result.is_ok(), bytes)
+}
+
 fn fixture(chains: bool) -> (IntentManager, GameState, ContentPack) {
     let pack = ContentPack::from_definitions(serde_json::json!({"entity_types":{"bench":{
         "fog_memory":"forget_when_hidden","speed":80.0,"stop_radius":1.0,"mass":1.0,"health":100.0,"max_capacity":{},"hull_radius":1.0
@@ -167,6 +243,21 @@ fn offline_destination_cost() {
     for chains in [false, true] {
         for repeat in 0..3 {
             let (mut manager, mut state, pack) = fixture(chains);
+            let original = manager.convoys.clone();
+            if chains {
+                // identical prefill trace; candidate retains origin + 255 endpoints.
+                for (group, template) in original.iter().enumerate() {
+                    for leg in 0..(if group < 4 { 238 } else if group >= 16 { 0 } else { 254 }) {
+                        submit_edit(
+                            &mut manager,
+                            &state,
+                            &pack,
+                            template,
+                            (group * 1000 + leg) as u64 + 10000,
+                        );
+                    }
+                }
+            }
             let templates = manager.convoys.clone();
             let cfg = crate::config::GameConfig::default();
             let mut combat = crate::combat::CombatSystem::default();
@@ -180,7 +271,15 @@ fn offline_destination_cost() {
                         .iter()
                         .any(|o| o.client_cmd_id == template.client_cmd_id)
                     {
-                        for slot in &template.slots {
+                        let mut restored = template.clone();
+                        restored.slots.retain(|s| {
+                            (tick < 200 || s.entity_id != 1)
+                                && state
+                                    .entities
+                                    .iter()
+                                    .any(|e| e.id == s.entity_id && e.health > 0.0)
+                        });
+                        for slot in &restored.slots {
                             activate(
                                 &mut manager,
                                 slot.entity_id,
@@ -189,46 +288,50 @@ fn offline_destination_cost() {
                                 true,
                             );
                         }
-                        manager.convoys.push(template.clone());
+                        manager.convoys.push(restored);
                     }
                 }
                 let arrival = tick % 100 == 99;
                 let burst = chains && tick % 100 == 0;
+                // Instrumentation outside the timer identifies real transitions,
+                // including natural/duplicate arrivals, not just injected arrivals.
+                let markers = |manager: &IntentManager| {
+                    manager
+                        .convoys
+                        .iter()
+                        .map(|order| {
+                            #[cfg(destination_chaining_candidate)]
+                            let cursor = order
+                                .route
+                                .as_ref()
+                                .map(|r| r.next_waypoint_index)
+                                .unwrap_or_default();
+                            #[cfg(not(destination_chaining_candidate))]
+                            let cursor = 0;
+                            (order.client_cmd_id.clone(), order.traveling, cursor)
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let before = markers(&manager);
                 let started = Instant::now();
                 let mut accepted = 0;
                 let mut rejected = 0;
+                let mut lifecycle_bytes = 0;
                 if burst {
-                    for group in 0..templates.len() {
-                        for leg in 0..256 {
-                            #[cfg(destination_chaining_candidate)]
-                            {
-                                let template = &templates[group];
-                                let cmd = pb::ConvoyIntent {
-                                    entity_ids: template
-                                        .slots
-                                        .iter()
-                                        .map(|s| s.entity_id)
-                                        .collect(),
-                                    order_client_cmd_id: template.client_cmd_id.clone(),
-                                    destination: Some(point(100000.0 + leg as f32, 100000.0)),
-                                };
-                                let mut meta = metadata(
-                                    0,
-                                    u64::from_le_bytes(template.intent_id[..8].try_into().unwrap()),
-                                );
-                                meta.policy = pb::IntentPolicy::Append;
-                                meta.client_cmd_id = (leg as u64 + 10000).to_le_bytes().repeat(2);
-                                if manager.edit_convoy_route(&state, &cmd, &meta).is_ok() {
-                                    accepted += 1;
-                                } else {
-                                    rejected += 1;
-                                }
-                            }
-                            #[cfg(not(destination_chaining_candidate))]
-                            {
-                                let _ = (group, leg);
-                                rejected += 1;
-                            }
+                    for command in 0..cfg.max_cmds_per_tick {
+                        let group = (command as usize + tick as usize / 100) % templates.len();
+                        let (ok, bytes) = submit_edit(
+                            &mut manager,
+                            &state,
+                            &pack,
+                            &templates[group],
+                            tick * 10000 + command as u64 + 100000,
+                        );
+                        lifecycle_bytes += bytes;
+                        if ok {
+                            accepted += 1;
+                        } else {
+                            rejected += 1;
                         }
                     }
                 }
@@ -333,10 +436,10 @@ fn offline_destination_cost() {
                 state.tick += 1;
                 let ns = started.elapsed().as_nanos();
                 if tick >= 50 {
-                    rows.push(format!("{label},{chains},{repeat},{tick},{},{ns},{delta_bytes},{snapshot_bytes},{tx_bytes},{tx_rows},{accepted},{rejected}",if burst{"edit"}else if arrival{"arrival"}else if tick%40==0{"snapshot"}else{"steady"}));
+                    rows.push(format!("{label},{chains},{repeat},{tick},{},{ns},{delta_bytes},{snapshot_bytes},{tx_bytes},{tx_rows},{accepted},{rejected},{lifecycle_bytes}",if burst{"edit"}else if tick%40==0{"snapshot"}else if before != markers(&manager){"transition"}else{"steady"}));
                 }
             }
         }
     }
-    std::fs::write(output,format!("label,chains,repeat,tick,kind,ns,delta_bytes,snapshot_bytes,convoy_transaction_bytes,convoy_rows,accepted,rejected\n{}\n",rows.join("\n"))).unwrap();
+    std::fs::write(output,format!("label,chains,repeat,tick,kind,ns,delta_bytes,snapshot_bytes,convoy_transaction_bytes,convoy_rows,accepted,rejected,lifecycle_bytes\n{}\n",rows.join("\n"))).unwrap();
 }

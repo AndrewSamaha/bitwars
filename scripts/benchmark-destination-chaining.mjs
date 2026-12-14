@@ -25,9 +25,21 @@ for(const [label,sha] of [["baseline",baseline],["candidate",candidate]]){
   const unpack=spawnSync("tar",["-xf","-","-C",checkout],{input:tar.stdout});
   if(unpack.status!==0)throw new Error("archive extraction failed");
   writeFileSync(resolve(checkout,"services/rts-engine/src/engine/destination_chaining_bench.rs"),harness);
+  if(label==="baseline") {
+    // Extract the ACTUAL old replacement-only preflight verbatim, adapting only
+    // receiver references to borrowed fixture inputs. No timing a fake rejection.
+    const source=readFileSync(resolve(checkout,"services/rts-engine/src/engine/convoy.rs"),"utf8");
+    const from=source.indexOf("        // Validate the entire order before preempting any member.");
+    const to=source.indexOf("        if let Some(reason) = reason {",from);
+    if(from<0 || to<0)throw new Error("Baseline preflight source seam changed");
+    const body=source.slice(from,to).replace(/self\s*\.state/g,"state").replace(/self\s*\.content/g,"Some(pack)");
+    writeFileSync(resolve(checkout,"services/rts-engine/src/engine/destination_chaining_baseline_preflight.rs"),
+      "fn baseline_convoy_preflight(command: pb::ConvoyIntent, metadata: &IntentMetadata, state: &GameState, pack: &ContentPack) -> Option<pb::LifecycleReason> {\n"+body+"\n reason\n}\n");
+  }
+
   const module=resolve(checkout,"services/rts-engine/src/engine/mod.rs");
   if(!readFileSync(module,"utf8").includes("mod destination_chaining_bench;"))writeFileSync(module,readFileSync(module,"utf8")+"\n#[cfg(test)]\n#[allow(unexpected_cfgs)]\nmod destination_chaining_bench;\n");
-  const env={...process.env,CARGO_TARGET_DIR:process.env.CARGO_TARGET_DIR ?? resolve(dir,"target"),RUSTFLAGS:label==="candidate"?"--cfg destination_chaining_candidate":"",CHAINING_BENCH_LABEL:label,CHAINING_BENCH_OUTPUT:resolve(dir,`${label}.csv`)};
+  const env={...process.env,CARGO_TARGET_DIR:process.env.CARGO_TARGET_DIR ?? resolve(dir,"target"),RUSTFLAGS:label==="candidate"?"--cfg destination_chaining_candidate":"--cfg destination_chaining_baseline",CHAINING_BENCH_LABEL:label,CHAINING_BENCH_OUTPUT:resolve(dir,`${label}.csv`)};
   const result=run("cargo",["test","--locked","--release","-p","rts-engine","--lib","offline_destination_cost","--","--ignored","--nocapture"],checkout,env);
   writeFileSync(resolve(dir,`${label}.log`),result.stdout+result.stderr);
   console.log(result.stdout);

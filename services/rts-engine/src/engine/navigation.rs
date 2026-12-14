@@ -108,9 +108,9 @@ impl pb::NavigationRoute {
         }
     }
 
-    /// Preserve the active destination when clearing future waypoints. All
-    /// validation happens before mutation, so rejected edits leave routes intact.
-    pub fn edit(&mut self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<(), RouteEditError> {
+    /// Non-mutating shared preflight lets group adapters reject full routes
+    /// before expensive member lookups. The editor uses the identical check.
+    pub fn check_edit(&self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<usize, RouteEditError> {
         validate_move_destinations(via, Some(target))?;
         if !self.valid() {
             return Err(RouteEditError::InvalidTarget);
@@ -126,6 +126,13 @@ impl pb::NavigationRoute {
         if via.len() + 1 > MAX_ROUTE_WAYPOINTS - retained {
             return Err(RouteEditError::Limit);
         }
+        Ok(retained)
+    }
+
+    /// Preserve the active destination; reject all invalid edits before mutation.
+    pub fn edit(&mut self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<(), RouteEditError> {
+        let retained = self.check_edit(via, target, clear_future)?;
+        let patrol_clear = clear_future && self.traversal == pb::RouteTraversal::PingPong as i32;
         if patrol_clear && self.next_waypoint_index != 0 {
             self.waypoints[1] = self.destination().unwrap();
             self.next_waypoint_index = 1;
