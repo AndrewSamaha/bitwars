@@ -1,0 +1,154 @@
+# Authored-code comment policy
+
+Do not add explanatory code comments. Prefer clear names and structure; put
+rationale, design notes, and usage examples in docs. Do not bulk-remove legacy
+comments or Rust doctests. Never rewrite generated code to satisfy this check.
+
+## Commands and validation
+
+Use Node 20+ and the repository-pinned pnpm 10.15.1:
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm comments:check
+pnpm comments:test
+```
+
+The single service-free validation entry point is:
+
+```sh
+node scripts/validate-comments.mjs
+```
+
+It works from any current directory, prints the candidate SHA, verifies pnpm,
+installs frozen dependencies without lifecycle hooks, runs parser/wrapper
+regressions, then runs `pnpm comments:check`. It fails fast and never updates the
+baseline or rewrites source. It does not validate gameplay, builds, engine
+protocols, browser behavior, or tick performance and starts no services.
+
+The PR `comments-check` job uses that same entry point. Custom Tesselate
+validation scripts must call `pnpm comments:check` after dependencies are
+available. The destination-chaining gate does this without replacing any of
+its existing gates; this tooling gate does not invoke that broader gate.
+
+Failures report `file:line:column`, the comment text, and policy guidance. A new
+violation or checker/parser failure exits nonzero. Fix new comments by making
+code clear and moving rationale to docs, not by adding a suppression or
+refreshing the baseline.
+
+## Coverage
+
+`@ast-grep/cli` is pinned to 0.51.4. Declarative rules in
+`scripts/comments/rules.yml` match bundled tree-sitter syntax nodes:
+
+| Extensions | Parser | Nodes |
+| --- | --- | --- |
+| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript (including JSX) | `comment` |
+| `.ts`, `.mts`, `.cts` (including `.d.ts`) | TypeScript | `comment` |
+| `.tsx` | TSX | `comment`, including JSX expressions |
+| `.rs` | Rust | `line_comment`, `block_comment` |
+
+Rust inner/outer documentation and nested block/doc comments are covered. One
+outer nested block is one occurrence. Comment-like text in strings, URLs,
+JavaScript regex literals, templates, JSX text/attributes, and Rust raw/byte
+strings is data, not a comment. Actual comments in template interpolations are
+covered. Tests keep intentional source snippets in strings; test paths are not
+exempt. This is a comment-policy check, not a compiler or syntax-validity check.
+
+The wrapper walks the filesystem, including new/untracked and hidden files.
+Git tracking, `.gitignore`, `.ignore`, and global ignores do not narrow coverage.
+Symlinks outside explicit artifact exclusions fail closed rather than silently
+omitting or following authored sources.
+
+Unsupported languages include shell, Python, SQL, CSS, HTML, YAML, JSON/JSONC,
+Markdown, protobuf, and WGSL/GLSL; embedded language source inside a JS/Rust
+string is also data. No enforcement is claimed for these languages.
+
+### Explicit exclusions
+
+These directory names are reserved for dependency/build/tool artifacts and are
+excluded at any depth (do not put authored code there):
+
+```text
+.git node_modules .yarn .pnpm-store target .next .turbo
+dist .dist build out coverage storybook-static .vercel
+```
+
+Only these additional generated outputs are excluded:
+
+- `packages/shared/src/gen/`: protobuf TypeScript from `packages/schemas/buf.gen.yaml`.
+- `services/rts-engine/src/pb/`: prost output from `services/rts-engine/build.rs`.
+- `packages/content/preload-entity-types.ts`: content generator output.
+- `apps/web/next-env.d.ts`: Next.js-generated type references.
+
+There is no generic `generated`, `gen`, `pb`, fixture, test, or production-path
+exemption. In particular, `services/rts-engine/crates/sim/src/pb/mod.rs` is an
+authored replay subset and is checked. A `@generated` comment does not exempt a
+file. Generators themselves remain covered; generated source within their
+string literals is data. Exclusion changes are reviewed policy changes.
+
+## Narrow allowlist
+
+Allowlisting applies only after parsing an actual comment node. The entire
+comment must match, not merely contain a magic word:
+
+- JS/TS/TSX single-line `// @ts-expect-error` and `// @ts-ignore`, optionally
+  followed by a single-line reason; `// @ts-check` and `// @ts-nocheck` with no
+  appended prose. These preserve compiler directives, not new permission to
+  suppress type errors.
+- TypeScript/TSX triple-slash `<reference ... />` with a single `path`, `types`,
+  or `lib` quoted attribute (optionally `resolution-mode="import"` or
+  `"require"`), or `no-default-lib="true"`. No trailing explanation is allowed.
+- JS/TS/TSX single-line `// biome-ignore lint/a11y/useSemanticElements: reason`
+  and `// biome-ignore lint/correctness/useExhaustiveDependencies: reason`.
+  These are the repository's existing specific Biome directive forms. No
+  blanket `biome-ignore-all`, category-wide suppression, ESLint directive, or
+  other lint rule is allowed by default.
+- JS/TS/TSX/Rust ordinary `// ...` or `/* ... */` containing only
+  `SPDX-License-Identifier: ID`, where ID is `MIT`, `Apache-2.0`, `BSD-2-Clause`,
+  `BSD-3-Clause`, `ISC`, or `MPL-2.0`; or only
+  `Copyright (c) YYYY[-YYYY] Holder`. Rust doc comments are not license
+  exemptions. Arbitrary `@license` text is not an exemption.
+
+Preserve required notices and directives. If a genuinely required form or full
+legal notice is not covered, request an explicit reviewed allowlist addition;
+do not delete the notice or hide it in an excluded path. Allowlisting a
+recognized directive does not validate its placement or authorize its use.
+
+## Fixed legacy baseline
+
+`scripts/comments/baseline.json` records 2,654 existing disallowed comment
+occurrences in 235 filenames (2,636 distinct entries) inherited from
+`main@dc6d34998cc1d78da417cf40825a79687cc9179d`. Initial anchors reflect the
+introduced tooling/wiring snapshot; no new explanatory comments were added.
+Each entry stores the filename, full parsed comment source, preceding and
+following code anchors, and an explicit occurrence count. Entries are sorted
+lexicographically by the JSON identity tuple; there are no timestamps or line
+numbers in the identity.
+
+An identity is `(repository-relative filename, exact comment text, before,
+after)`. Text normalizes CRLF to LF and trims trailing whitespace. Each anchor
+is up to three adjacent nonblank code lines before/after the comment, trimmed
+at line edges. Anchors are computed from a temporary in-memory copy with only
+parser-identified comment spans blanked (newlines preserved); regexes do not
+strip source. Byte offsets preserve Unicode correctness. Nothing is written
+back to source.
+
+Each baseline count can be consumed only that many times in its own identity.
+Deleting a comment is fine; copying it adds an occurrence and fails. Different
+files, changed text, and movement to different code contexts do not borrow
+allowances. Blank-line shifts, unrelated changes away from anchors, and CRLF
+conversion do not invalidate entries. Changing adjacent code can deliberately
+invalidate an old entry: prefer removing the obsolete explanation or moving it
+to docs, not expanding the baseline. As with any content-based baseline,
+identical text in identical code contexts within one file is indistinguishable;
+it shares a bounded count, never a global text-only allowance. A file rename
+requires explicit baseline review if its legacy comments must remain.
+
+The baseline is immutable during check, tests, validation, and CI. There is no
+update/autofix script or environment-variable bypass. Future additions,
+re-anchoring, counts, and filename migrations require a separate, explicit
+reviewed policy change that identifies the affected source occurrences,
+justifies retention, and reviews the precise JSON diff. Routine feature work
+must not regenerate it. Baseline reductions are reviewed too; unused entries
+do not fail ordinary checking, so deletion never forces a baseline refresh.
