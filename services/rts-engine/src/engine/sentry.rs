@@ -3,7 +3,6 @@
 use super::{
     formation::{formation_layout, FormationCommand, FormationMover, FormationProgress},
     intent::{IntentManager, IntentMetadata},
-    navigation::MAX_ROUTE_WAYPOINTS,
     state::GameState,
     Engine,
 };
@@ -16,25 +15,7 @@ pub(super) fn edit_sentry_route(
     destination: pb::Vec2,
     clear: bool,
 ) -> bool {
-    if !route.valid() || !destination.x.is_finite() || !destination.y.is_finite() {
-        return false;
-    }
-    if !clear {
-        if route.waypoints.len() >= MAX_ROUTE_WAYPOINTS {
-            return false;
-        }
-        route.waypoints.push(destination);
-    } else {
-        let origin = route.waypoints[0];
-        let current = route.destination().unwrap();
-        if route.next_waypoint_index == 0 {
-            route.waypoints = vec![origin, destination];
-        } else {
-            route.waypoints = vec![origin, current, destination];
-            route.next_waypoint_index = 1;
-        }
-    }
-    true
+    route.edit(&[], destination, clear).is_ok()
 }
 
 fn new_sentry_order(
@@ -48,12 +29,7 @@ fn new_sentry_order(
         client_cmd_id: metadata.client_cmd_id.clone(),
         player_id: metadata.player_id.clone(),
         started_tick: metadata.server_tick,
-        route: Some(pb::NavigationRoute {
-            waypoints: vec![layout.anchor, destination],
-            next_waypoint_index: 1,
-            direction: 1,
-            traversal: pb::RouteTraversal::PingPong as i32,
-        }),
+        route: Some(pb::NavigationRoute::from_origin(layout.anchor, destination, pb::RouteTraversal::PingPong).unwrap()),
         anchor: Some(layout.anchor),
         phase: if single {
             pb::SentryPhase::Patrolling
@@ -78,15 +54,7 @@ fn recover_sentry_order(
     }) || !order.anchor.is_some_and(finite)
         || order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
-        || order.slots.is_empty()
-        || order.slots.len() > 256
-        || order
-            .slots
-            .iter()
-            .map(|slot| slot.entity_id)
-            .collect::<HashSet<_>>()
-            .len()
-            != order.slots.len()
+        || !super::formation::valid_slot_membership(&order.slots)
         || !matches!(
             pb::SentryPhase::try_from(order.phase),
             Ok(pb::SentryPhase::Assembling
@@ -97,18 +65,7 @@ fn recover_sentry_order(
     {
         return None;
     }
-    order.slots.retain(|slot| {
-        slot.offset.is_some_and(finite)
-            && entities.iter().any(|entity| {
-                entity.id == slot.entity_id
-                    && entity.owner_player_id == order.player_id
-                    && entity.health > 0.0
-                    && entity.pos.is_some_and(finite)
-                    && types
-                        .get(&entity.entity_type_id)
-                        .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
-            })
-    });
+    super::formation::retain_live_slots(&mut order.slots, entities, &order.player_id, types);
     if order.slots.is_empty() {
         return None;
     }
@@ -211,19 +168,9 @@ impl IntentManager {
                 }
                 _ => {}
             }
-            if let Some(target) = route.destination() {
-                for slot in &order.slots {
-                    if let Some(active) = self.current_action.get_mut(&slot.entity_id) {
-                        if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut()
-                        {
-                            if let (Some(motion), Some(offset)) = (&mut mov.target, slot.offset) {
-                                motion.target = Some(pb::Vec2 {
-                                    x: target.x + offset.x,
-                                    y: target.y + offset.y,
-                                });
-                            }
-                        }
-                    }
+            if matches!(progress, FormationProgress::Arrived) {
+                if let Some(target) = route.destination() {
+                    super::formation::sync_member_targets(&mut self.current_action, &order.slots, target);
                 }
             }
         }
@@ -336,7 +283,7 @@ impl Engine {
                 self.emit_route_edit_event(
                     &metadata,
                     pb::LifecycleState::Rejected,
-                    pb::LifecycleReason::InvalidTarget,
+                    pb::LifecycleReason::StaleOrder,
                 )
                 .await?;
                 bail!("Sentry order no longer exists");
@@ -575,6 +522,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use super::super::navigation::MAX_ROUTE_WAYPOINTS;
     use super::*;
 
     #[test]

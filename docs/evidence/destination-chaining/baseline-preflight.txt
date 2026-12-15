@@ -1,0 +1,45 @@
+fn baseline_convoy_preflight(command: pb::ConvoyIntent, metadata: &IntentMetadata, state: &GameState, pack: &ContentPack) -> Option<pb::LifecycleReason> {
+        // Validate the entire order before preempting any member.
+        let mut ids = command.entity_ids;
+        ids.sort_unstable();
+        let unique: HashSet<_> = ids.iter().copied().collect();
+        let destination = command.destination;
+        let reason = if ids.len() < 2
+            || ids.len() > 256
+            || unique.len() != ids.len()
+            || !destination
+                .as_ref()
+                .is_some_and(|point| point.x.is_finite() && point.y.is_finite())
+        {
+            Some(pb::LifecycleReason::InvalidTarget)
+        } else if ids.iter().any(|id| {
+            state
+                .entities
+                .iter()
+                .any(|entity| entity.id == *id && entity.owner_player_id != metadata.player_id)
+        }) {
+            Some(pb::LifecycleReason::NotOwned)
+        } else if ids.iter().any(|id| {
+            !state.entities.iter().any(|entity| {
+                entity.id == *id
+                    && entity
+                        .pos
+                        .is_some_and(|point| point.x.is_finite() && point.y.is_finite())
+                    && entity.health > 0.0
+                    && Some(pack)
+                        .as_ref()
+                        .and_then(|pack| pack.get(&entity.entity_type_id))
+                        .is_some_and(|def| def.speed.is_finite() && def.speed > 0.0)
+            })
+        }) {
+            Some(pb::LifecycleReason::InvalidTarget)
+        } else if metadata.policy != pb::IntentPolicy::ReplaceActive
+            && metadata.policy != pb::IntentPolicy::Unspecified
+        {
+            Some(pb::LifecycleReason::EntityBusy)
+        } else {
+            None
+        };
+
+ reason
+}

@@ -22,7 +22,7 @@ vi.mock("@/features/content/contentEvents", () => ({ syncContentChangedEvent: vi
 vi.mock("@/features/collection-routing/collectionRouting", () => ({ collectionRouting: { start: () => () => {} } }));
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: { resetStream: vi.fn() } }));
 vi.mock("@/features/intent-queue/intentQueueManager", () => ({ intentQueue: {
-  applyMoveOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
+  applyMoveOrders: vi.fn(), applyConvoyOrders: vi.fn(), applySentryOrders: vi.fn(), applyEscortOrders: vi.fn(), resetForWorld: vi.fn(),
   getEntityState: () => ({}),
 } }));
 
@@ -68,4 +68,15 @@ it("forwards shooter and target IDs from the actual stream listener without nume
     attackerId: "18446744073709551615", targetId: "9007199254740993",
     origin: { x: 1, y: 2 }, target: { x: 3, y: 4 },
   });
+});
+
+it("hydrates Convoy-only route deltas without needing a Sentry or entity update", async () => {
+  const { intentQueue } = await import("../src/features/intent-queue/intentQueueManager");
+  vi.mocked(intentQueue.applyConvoyOrders).mockClear();
+  const order = {intent_id:"intent",client_cmd_id:"root",last_client_cmd_id:"edit",player_id:"me",started_tick:1,phase:"traveling",anchor:{x:10,y:20},
+    route:{waypoints:[{x:0,y:0},{x:10,y:20},{x:30,y:40}],next_waypoint_index:2},slots:[]};
+  Stream.current.emit("delta",{type:"delta",tick:2,updates:[],convoy_order_updates:[order]});
+  expect(intentQueue.applyConvoyOrders).toHaveBeenCalledWith([order],[]);
+  Stream.current.emit("delta",{type:"delta",tick:3,updates:[],convoy_order_removals:[{client_cmd_id:"root",player_id:"me"}]});
+  expect(intentQueue.applyConvoyOrders).toHaveBeenLastCalledWith([],[{client_cmd_id:"root",player_id:"me"}]);
 });

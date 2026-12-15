@@ -139,6 +139,11 @@ export async function GET() {
       try { const order = JSON.parse(value); return order.player_id === playerId ? [order] : []; }
       catch { return []; }
     });
+    const convoyFields: Record<string, string> = await redis.hgetall(`rts:match:${GAME_ID}:convoys`);
+    const convoys = Object.values(convoyFields).flatMap(value => {
+      try { const order = JSON.parse(value); return order.player_id === playerId ? [order] : []; }
+      catch { return []; }
+    });
     return NextResponse.json({
       run_id: gameRuntime.run_id ?? "",
       server_tick: serverTick,
@@ -149,6 +154,7 @@ export async function GET() {
       active_intents: activeIntents,
       escort_orders: escortOrders,
       sentry_orders: sentryOrders,
+      convoys,
     });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message ?? String(e) }, { status: 500 });

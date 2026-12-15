@@ -1,11 +1,12 @@
 # Destination chaining: proposed Tesselate squad
 
-Status: Proposed squad and execution plan; not launch approval.
+Status: Round 2 review corrections implemented within the authorized four-role
+follow-up; independent re-reviews and exact-SHA controller validation remain pending. See [delivery notes](destination-chaining-delivery.md).
 Specification: [Destination chaining parity](requirements/destination-chaining.md).
 Workflow: [Delegated development with Tesselate](tesselate-workflow.md).
-Delivery: additional commits on `fix/chaining-move` in
-[PR #87](https://github.com/AndrewSamaha/bitwars/pull/87), preserving existing
-history rather than opening a replacement PR.
+Delivery: NEW unpublished follow-up PR from a separate feature branch, based on
+merged main@2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5. PR #87 is merged.
+No push, publication, PR creation or merge is authorized.
 
 ## Scope
 
@@ -42,9 +43,9 @@ End-to-end implementation
                                             |
                               Exact-commit validation
                                             |
-                            Approved rendered verification
+                         Implementation ready for user testing
                                             |
-                               Additional PR #87 commits
+                     Later human native/browser/live/cross-surface testing
 ```
 
 The architecture advisory supplies the implementation map and verification plan
@@ -93,21 +94,18 @@ justification and an explicitly approved graph change.
   do not start app, engine, or Redis services in worker checkouts or mutate a
   shared game to run tests.
 
-## Prerequisites before launch
+## Current Authorization and Deferred Verification
 
-1. Commit the agreed documentation before worker handoff. Preserve all current
-   specification edits; do not silently copy uncommitted state into a run.
-2. Inspect the earlier Tesselate run and establish a supported continuation or
-   base strategy that preserves PR #87's history and exact-commit validation.
-   Do not assume the old run is resumable, reset its budgets, or silently start
-   over from `main` without the existing PR changes. New runs must obey the
-   clean, synced `main` base policy.
-3. Agree on the explicit cross-surface validation command or checked-in entry
-   point, the performance evidence required, and the rendered verification
-   arrangement.
-4. Confirm the squad, model selections, resource limits, and graph. Use
-   `supervision: {enabled: true}` for a new supervised run and keep the Driver
-   responsive through detached execution and bounded status snapshots.
+The human authorized retrying the SAME specification after repairing Tesselate's
+advisory handoff. This intake replaces stopped pre-implementation run
+63527612-3443-48d2-90d8-db49fb54af59, whose advisory/history remain intact and which
+produced no implementation or reviewer commits. Historical merged work is not
+changed scope. Do not replay old Move briefs or commits as normative instructions.
 
-Saving this proposal does not authorize dispatch, implementation, publication,
-or any live-game operation.
+The four roles and their review/resource/authorization gates remain unchanged.
+Native rendered browser/Pixi, live gameplay and full cross-surface/end-to-end
+acceptance are explicitly deferred to later human user testing, not this run's
+acceptance gates. Mark them unverified; do not claim a fully verified feature.
+Component service-free checks, two independent non-author reviews, exact-SHA
+controller validation and material offline tick-cost comparison are NOT waived.
+No app/server/engine/Redis services or live-game access in task worktrees.

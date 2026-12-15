@@ -6,7 +6,7 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { EntityDelta } from "./entity_delta_pb.js";
 import { file_entity_delta } from "./entity_delta_pb.js";
-import type { EscortOrderRemoval, EscortOrderState, MoveOrderRemoval, MoveOrderState, SentryOrderRemoval, SentryOrderState } from "./navigation_pb.js";
+import type { ConvoyOrderRemoval, ConvoyOrderState, EscortOrderRemoval, EscortOrderState, MoveOrderRemoval, MoveOrderState, SentryOrderRemoval, SentryOrderState } from "./navigation_pb.js";
 import { file_navigation } from "./navigation_pb.js";
 import type { CollectorState } from "./collector_state_pb.js";
 import { file_collector_state } from "./collector_state_pb.js";
@@ -20,12 +20,22 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file delta.proto.
  */
 export const file_delta: GenFile = /*@__PURE__*/
-  fileDesc("CgtkZWx0YS5wcm90bxIHYml0d2FycyLLBQoFRGVsdGESQAoYcGxheWVyX2tub3dsZWRnZV91cGRhdGVzGAwgAygLMh4uYml0d2Fycy5QbGF5ZXJLbm93bGVkZ2VVcGRhdGUSDAoEdGljaxgBIAEoBBIlCgd1cGRhdGVzGAIgAygLMhQuYml0d2Fycy5FbnRpdHlEZWx0YRIaChJyZW1vdmVkX2VudGl0eV9pZHMYAyADKAQSOAoXY29sbGVjdG9yX3N0YXRlX3VwZGF0ZXMYBCADKAsyFy5iaXR3YXJzLkNvbGxlY3RvclN0YXRlEj8KG2NvbWJhdF9lZmZlY3Rfc3RhdGVfdXBkYXRlcxgFIAMoCzIaLmJpdHdhcnMuQ29tYmF0RWZmZWN0U3RhdGUSMwoSbW92ZV9vcmRlcl91cGRhdGVzGAYgAygLMhcuYml0d2Fycy5Nb3ZlT3JkZXJTdGF0ZRI2ChNtb3ZlX29yZGVyX3JlbW92YWxzGAcgAygLMhkuYml0d2Fycy5Nb3ZlT3JkZXJSZW1vdmFsEjcKFHNlbnRyeV9vcmRlcl91cGRhdGVzGAggAygLMhkuYml0d2Fycy5TZW50cnlPcmRlclN0YXRlEjoKFXNlbnRyeV9vcmRlcl9yZW1vdmFscxgJIAMoCzIbLmJpdHdhcnMuU2VudHJ5T3JkZXJSZW1vdmFsEjcKFGVzY29ydF9vcmRlcl91cGRhdGVzGAogAygLMhkuYml0d2Fycy5Fc2NvcnRPcmRlclN0YXRlEjoKFWVzY29ydF9vcmRlcl9yZW1vdmFscxgLIAMoCzIbLmJpdHdhcnMuRXNjb3J0T3JkZXJSZW1vdmFsEjEKEGtpbmV0aWNfcmVtb3ZhbHMYDSADKAsyFy5iaXR3YXJzLktpbmV0aWNSZW1vdmFsEioKIm5vbl9kZXN0cnVjdGl2ZV9yZW1vdmVkX2VudGl0eV9pZHMYDiADKAQiPwoOS2luZXRpY1JlbW92YWwSEQoJZW50aXR5X2lkGAEgASgEEhoKEndpdG5lc3NfcGxheWVyX2lkcxgCIAMoCWIGcHJvdG8z", [file_entity_delta, file_navigation, file_collector_state, file_combat_effect_state, file_player_knowledge]);
+  fileDesc("CgtkZWx0YS5wcm90bxIHYml0d2FycyLABgoFRGVsdGESNwoUY29udm95X29yZGVyX3VwZGF0ZXMYDyADKAsyGS5iaXR3YXJzLkNvbnZveU9yZGVyU3RhdGUSOgoVY29udm95X29yZGVyX3JlbW92YWxzGBAgAygLMhsuYml0d2Fycy5Db252b3lPcmRlclJlbW92YWwSQAoYcGxheWVyX2tub3dsZWRnZV91cGRhdGVzGAwgAygLMh4uYml0d2Fycy5QbGF5ZXJLbm93bGVkZ2VVcGRhdGUSDAoEdGljaxgBIAEoBBIlCgd1cGRhdGVzGAIgAygLMhQuYml0d2Fycy5FbnRpdHlEZWx0YRIaChJyZW1vdmVkX2VudGl0eV9pZHMYAyADKAQSOAoXY29sbGVjdG9yX3N0YXRlX3VwZGF0ZXMYBCADKAsyFy5iaXR3YXJzLkNvbGxlY3RvclN0YXRlEj8KG2NvbWJhdF9lZmZlY3Rfc3RhdGVfdXBkYXRlcxgFIAMoCzIaLmJpdHdhcnMuQ29tYmF0RWZmZWN0U3RhdGUSMwoSbW92ZV9vcmRlcl91cGRhdGVzGAYgAygLMhcuYml0d2Fycy5Nb3ZlT3JkZXJTdGF0ZRI2ChNtb3ZlX29yZGVyX3JlbW92YWxzGAcgAygLMhkuYml0d2Fycy5Nb3ZlT3JkZXJSZW1vdmFsEjcKFHNlbnRyeV9vcmRlcl91cGRhdGVzGAggAygLMhkuYml0d2Fycy5TZW50cnlPcmRlclN0YXRlEjoKFXNlbnRyeV9vcmRlcl9yZW1vdmFscxgJIAMoCzIbLmJpdHdhcnMuU2VudHJ5T3JkZXJSZW1vdmFsEjcKFGVzY29ydF9vcmRlcl91cGRhdGVzGAogAygLMhkuYml0d2Fycy5Fc2NvcnRPcmRlclN0YXRlEjoKFWVzY29ydF9vcmRlcl9yZW1vdmFscxgLIAMoCzIbLmJpdHdhcnMuRXNjb3J0T3JkZXJSZW1vdmFsEjEKEGtpbmV0aWNfcmVtb3ZhbHMYDSADKAsyFy5iaXR3YXJzLktpbmV0aWNSZW1vdmFsEioKIm5vbl9kZXN0cnVjdGl2ZV9yZW1vdmVkX2VudGl0eV9pZHMYDiADKAQiPwoOS2luZXRpY1JlbW92YWwSEQoJZW50aXR5X2lkGAEgASgEEhoKEndpdG5lc3NfcGxheWVyX2lkcxgCIAMoCWIGcHJvdG8z", [file_entity_delta, file_navigation, file_collector_state, file_combat_effect_state, file_player_knowledge]);
 
 /**
  * @generated from message bitwars.Delta
  */
 export type Delta = Message<"bitwars.Delta"> & {
+  /**
+   * @generated from field: repeated bitwars.ConvoyOrderState convoy_order_updates = 15;
+   */
+  convoyOrderUpdates: ConvoyOrderState[];
+
+  /**
+   * @generated from field: repeated bitwars.ConvoyOrderRemoval convoy_order_removals = 16;
+   */
+  convoyOrderRemovals: ConvoyOrderRemoval[];
+
   /**
    * @generated from field: repeated bitwars.PlayerKnowledgeUpdate player_knowledge_updates = 12;
    */

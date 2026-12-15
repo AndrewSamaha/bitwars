@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file navigation.proto.
  */
 export const file_navigation: GenFile = /*@__PURE__*/
-  fileDesc("ChBuYXZpZ2F0aW9uLnByb3RvEgdiaXR3YXJzIo8BCg9OYXZpZ2F0aW9uUm91dGUSIAoJd2F5cG9pbnRzGAEgAygLMg0uYml0d2Fycy5WZWMyEhsKE25leHRfd2F5cG9pbnRfaW5kZXgYAiABKA0SEQoJZGlyZWN0aW9uGAMgASgREioKCXRyYXZlcnNhbBgEIAEoDjIXLmJpdHdhcnMuUm91dGVUcmF2ZXJzYWwiuwEKDk1vdmVPcmRlclN0YXRlEhEKCWVudGl0eV9pZBgBIAEoBBIRCglpbnRlbnRfaWQYAiABKAwSFQoNY2xpZW50X2NtZF9pZBgDIAEoDBIRCglwbGF5ZXJfaWQYBCABKAkSFAoMc3RhcnRlZF90aWNrGAUgASgEEicKBXJvdXRlGAYgASgLMhguYml0d2Fycy5OYXZpZ2F0aW9uUm91dGUSGgoSbGFzdF9jbGllbnRfY21kX2lkGAcgASgMIk8KEE1vdmVPcmRlclJlbW92YWwSEQoJZW50aXR5X2lkGAEgASgEEhEKCXBsYXllcl9pZBgCIAEoCRIVCg1jbGllbnRfY21kX2lkGAMgASgMIj4KCkNvbnZveVNsb3QSEQoJZW50aXR5X2lkGAEgASgEEh0KBm9mZnNldBgCIAEoCzINLmJpdHdhcnMuVmVjMiKSAgoQU2VudHJ5T3JkZXJTdGF0ZRIRCglpbnRlbnRfaWQYASABKAwSFQoNY2xpZW50X2NtZF9pZBgCIAEoDBIRCglwbGF5ZXJfaWQYAyABKAkSFAoMc3RhcnRlZF90aWNrGAQgASgEEicKBXJvdXRlGAUgASgLMhguYml0d2Fycy5OYXZpZ2F0aW9uUm91dGUSHQoGYW5jaG9yGAYgASgLMg0uYml0d2Fycy5WZWMyEiIKBXNsb3RzGAcgAygLMhMuYml0d2Fycy5Db252b3lTbG90EiMKBXBoYXNlGAggASgOMhQuYml0d2Fycy5TZW50cnlQaGFzZRIaChJsYXN0X2NsaWVudF9jbWRfaWQYCSABKAwiPgoSU2VudHJ5T3JkZXJSZW1vdmFsEhUKDWNsaWVudF9jbWRfaWQYASABKAwSEQoJcGxheWVyX2lkGAIgASgJImIKCkVzY29ydFNsb3QSEQoJZW50aXR5X2lkGAEgASgEEh0KBm9mZnNldBgCIAEoCzINLmJpdHdhcnMuVmVjMhISCgpzbG90X2luZGV4GAMgASgNEg4KBnN0YXR1cxgEIAEoCSKjAQoQRXNjb3J0T3JkZXJTdGF0ZRIRCglpbnRlbnRfaWQYASABKAwSFQoNY2xpZW50X2NtZF9pZBgCIAEoDBIRCglwbGF5ZXJfaWQYAyABKAkSFAoMc3RhcnRlZF90aWNrGAQgASgEEhgKEHRhcmdldF9lbnRpdHlfaWQYBSABKAQSIgoFc2xvdHMYBiADKAsyEy5iaXR3YXJzLkVzY29ydFNsb3QiPgoSRXNjb3J0T3JkZXJSZW1vdmFsEhUKDWNsaWVudF9jbWRfaWQYASABKAwSEQoJcGxheWVyX2lkGAIgASgJKlMKDlJvdXRlVHJhdmVyc2FsEh8KG1JPVVRFX1RSQVZFUlNBTF9VTlNQRUNJRklFRBAAEhEKDUZJTklTSF9BVF9FTkQQARINCglQSU5HX1BPTkcQAipoCgtTZW50cnlQaGFzZRIcChhTRU5UUllfUEhBU0VfVU5TUEVDSUZJRUQQABIOCgpBU1NFTUJMSU5HEAESDgoKUEFUUk9MTElORxACEgsKB0VOR0FHRUQQAxIOCgpSRUdST1VQSU5HEARiBnByb3RvMw", [file_vec2]);
+  fileDesc("ChBuYXZpZ2F0aW9uLnByb3RvEgdiaXR3YXJzIo8BCg9OYXZpZ2F0aW9uUm91dGUSIAoJd2F5cG9pbnRzGAEgAygLMg0uYml0d2Fycy5WZWMyEhsKE25leHRfd2F5cG9pbnRfaW5kZXgYAiABKA0SEQoJZGlyZWN0aW9uGAMgASgREioKCXRyYXZlcnNhbBgEIAEoDjIXLmJpdHdhcnMuUm91dGVUcmF2ZXJzYWwiuwEKDk1vdmVPcmRlclN0YXRlEhEKCWVudGl0eV9pZBgBIAEoBBIRCglpbnRlbnRfaWQYAiABKAwSFQoNY2xpZW50X2NtZF9pZBgDIAEoDBIRCglwbGF5ZXJfaWQYBCABKAkSFAoMc3RhcnRlZF90aWNrGAUgASgEEicKBXJvdXRlGAYgASgLMhguYml0d2Fycy5OYXZpZ2F0aW9uUm91dGUSGgoSbGFzdF9jbGllbnRfY21kX2lkGAcgASgMIk8KEE1vdmVPcmRlclJlbW92YWwSEQoJZW50aXR5X2lkGAEgASgEEhEKCXBsYXllcl9pZBgCIAEoCRIVCg1jbGllbnRfY21kX2lkGAMgASgMIj4KCkNvbnZveVNsb3QSEQoJZW50aXR5X2lkGAEgASgEEh0KBm9mZnNldBgCIAEoCzINLmJpdHdhcnMuVmVjMiKSAgoQU2VudHJ5T3JkZXJTdGF0ZRIRCglpbnRlbnRfaWQYASABKAwSFQoNY2xpZW50X2NtZF9pZBgCIAEoDBIRCglwbGF5ZXJfaWQYAyABKAkSFAoMc3RhcnRlZF90aWNrGAQgASgEEicKBXJvdXRlGAUgASgLMhguYml0d2Fycy5OYXZpZ2F0aW9uUm91dGUSHQoGYW5jaG9yGAYgASgLMg0uYml0d2Fycy5WZWMyEiIKBXNsb3RzGAcgAygLMhMuYml0d2Fycy5Db252b3lTbG90EiMKBXBoYXNlGAggASgOMhQuYml0d2Fycy5TZW50cnlQaGFzZRIaChJsYXN0X2NsaWVudF9jbWRfaWQYCSABKAwiPgoSU2VudHJ5T3JkZXJSZW1vdmFsEhUKDWNsaWVudF9jbWRfaWQYASABKAwSEQoJcGxheWVyX2lkGAIgASgJImIKCkVzY29ydFNsb3QSEQoJZW50aXR5X2lkGAEgASgEEh0KBm9mZnNldBgCIAEoCzINLmJpdHdhcnMuVmVjMhISCgpzbG90X2luZGV4GAMgASgNEg4KBnN0YXR1cxgEIAEoCSKjAQoQRXNjb3J0T3JkZXJTdGF0ZRIRCglpbnRlbnRfaWQYASABKAwSFQoNY2xpZW50X2NtZF9pZBgCIAEoDBIRCglwbGF5ZXJfaWQYAyABKAkSFAoMc3RhcnRlZF90aWNrGAQgASgEEhgKEHRhcmdldF9lbnRpdHlfaWQYBSABKAQSIgoFc2xvdHMYBiADKAsyEy5iaXR3YXJzLkVzY29ydFNsb3QiPgoSRXNjb3J0T3JkZXJSZW1vdmFsEhUKDWNsaWVudF9jbWRfaWQYASABKAwSEQoJcGxheWVyX2lkGAIgASgJIqQCChBDb252b3lPcmRlclN0YXRlEhEKCWludGVudF9pZBgBIAEoDBIVCg1jbGllbnRfY21kX2lkGAIgASgMEhEKCXBsYXllcl9pZBgDIAEoCRIUCgxzdGFydGVkX3RpY2sYBCABKAQSHQoGYW5jaG9yGAUgASgLMg0uYml0d2Fycy5WZWMyEiIKC2Rlc3RpbmF0aW9uGAYgASgLMg0uYml0d2Fycy5WZWMyEiIKBXNsb3RzGAcgAygLMhMuYml0d2Fycy5Db252b3lTbG90EhEKCXRyYXZlbGluZxgIIAEoCBInCgVyb3V0ZRgJIAEoCzIYLmJpdHdhcnMuTmF2aWdhdGlvblJvdXRlEhoKEmxhc3RfY2xpZW50X2NtZF9pZBgKIAEoDCI+ChJDb252b3lPcmRlclJlbW92YWwSFQoNY2xpZW50X2NtZF9pZBgBIAEoDBIRCglwbGF5ZXJfaWQYAiABKAkqUwoOUm91dGVUcmF2ZXJzYWwSHwobUk9VVEVfVFJBVkVSU0FMX1VOU1BFQ0lGSUVEEAASEQoNRklOSVNIX0FUX0VORBABEg0KCVBJTkdfUE9ORxACKmgKC1NlbnRyeVBoYXNlEhwKGFNFTlRSWV9QSEFTRV9VTlNQRUNJRklFRBAAEg4KCkFTU0VNQkxJTkcQARIOCgpQQVRST0xMSU5HEAISCwoHRU5HQUdFRBADEg4KClJFR1JPVVBJTkcQBGIGcHJvdG8z", [file_vec2]);
 
 /**
  * @generated from message bitwars.NavigationRoute
@@ -328,6 +328,92 @@ export type EscortOrderRemoval = Message<"bitwars.EscortOrderRemoval"> & {
  */
 export const EscortOrderRemovalSchema: GenMessage<EscortOrderRemoval> = /*@__PURE__*/
   messageDesc(file_navigation, 8);
+
+/**
+ * Checkpointed with entity positions, never reconstructed from client selection.
+ *
+ * @generated from message bitwars.ConvoyOrderState
+ */
+export type ConvoyOrderState = Message<"bitwars.ConvoyOrderState"> & {
+  /**
+   * @generated from field: bytes intent_id = 1;
+   */
+  intentId: Uint8Array;
+
+  /**
+   * @generated from field: bytes client_cmd_id = 2;
+   */
+  clientCmdId: Uint8Array;
+
+  /**
+   * @generated from field: string player_id = 3;
+   */
+  playerId: string;
+
+  /**
+   * @generated from field: uint64 started_tick = 4;
+   */
+  startedTick: bigint;
+
+  /**
+   * @generated from field: bitwars.Vec2 anchor = 5;
+   */
+  anchor?: Vec2;
+
+  /**
+   * @generated from field: bitwars.Vec2 destination = 6;
+   */
+  destination?: Vec2;
+
+  /**
+   * @generated from field: repeated bitwars.ConvoySlot slots = 7;
+   */
+  slots: ConvoySlot[];
+
+  /**
+   * @generated from field: bool traveling = 8;
+   */
+  traveling: boolean;
+
+  /**
+   * @generated from field: bitwars.NavigationRoute route = 9;
+   */
+  route?: NavigationRoute;
+
+  /**
+   * @generated from field: bytes last_client_cmd_id = 10;
+   */
+  lastClientCmdId: Uint8Array;
+};
+
+/**
+ * Describes the message bitwars.ConvoyOrderState.
+ * Use `create(ConvoyOrderStateSchema)` to create a new message.
+ */
+export const ConvoyOrderStateSchema: GenMessage<ConvoyOrderState> = /*@__PURE__*/
+  messageDesc(file_navigation, 9);
+
+/**
+ * @generated from message bitwars.ConvoyOrderRemoval
+ */
+export type ConvoyOrderRemoval = Message<"bitwars.ConvoyOrderRemoval"> & {
+  /**
+   * @generated from field: bytes client_cmd_id = 1;
+   */
+  clientCmdId: Uint8Array;
+
+  /**
+   * @generated from field: string player_id = 2;
+   */
+  playerId: string;
+};
+
+/**
+ * Describes the message bitwars.ConvoyOrderRemoval.
+ * Use `create(ConvoyOrderRemovalSchema)` to create a new message.
+ */
+export const ConvoyOrderRemovalSchema: GenMessage<ConvoyOrderRemoval> = /*@__PURE__*/
+  messageDesc(file_navigation, 10);
 
 /**
  * Route traversal is independent of movement, formation, and combat ownership.

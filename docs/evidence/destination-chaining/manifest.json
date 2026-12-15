@@ -1,0 +1,32 @@
+{
+  "baseline": "2ce70c354fcdcba018a9a0d3766b6ae9a360c2e5",
+  "candidate": "6e8a252f01182dc4f873f50f41b0b5eae5f98c50",
+  "harness": "services/rts-engine/src/engine/destination_chaining_bench.rs",
+  "harness_sha256": "30ebeae80ef6117d8963e21812f8c8716155480c034f086443d1d9470beebab4",
+  "configuration": {
+    "deterministic": true,
+    "entities": 1152,
+    "convoy_groups": 20,
+    "large_groups": 4,
+    "large_members": 256,
+    "small_members": 2,
+    "move_controls": 64,
+    "sentry_groups": 2,
+    "sentry_members": 16,
+    "waypoint_limit": 256,
+    "tps": 20,
+    "budget_ms": 50,
+    "snapshot_ticks": 40,
+    "max_commands_per_tick": 192,
+    "warmup": 50,
+    "samples_per_repeat": 600,
+    "repeats": 3,
+    "workloads": [
+      "one-leg",
+      "mixed-near-limit"
+    ]
+  },
+  "host": "Darwin coldforge.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:46:57 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8103 arm64\n",
+  "toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "baseline_preflight_sha256": "175d4a44c33e6fae2981b66bb1bcddb4c4a29d8bd56346e8321e9ae664f1c87e"
+}

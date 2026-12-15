@@ -1,0 +1,21 @@
+{
+  "kind": "worker-local supporting evidence, not controller acceptance",
+  "candidate": "6e8a252f01182dc4f873f50f41b0b5eae5f98c50",
+  "command": "node scripts/validate-destination-chaining.mjs",
+  "exit": 0,
+  "web": {
+    "files": 20,
+    "passed": 347
+  },
+  "engine_library": {
+    "passed": 338,
+    "ignored": 8
+  },
+  "frozen_pnpm_dependencies": "passed, 10.15.1, ignore-scripts",
+  "generated_bindings": "passed, regenerated TS/Rust and tracked/untracked drift checks",
+  "shared_build": "passed",
+  "web_typecheck": "passed",
+  "two_independent_reviews": "pending; worker cannot assert pass",
+  "controller_exact_delivery_sha": "pending",
+  "native_browser_live_cross_surface": "explicitly deferred and unverified"
+}

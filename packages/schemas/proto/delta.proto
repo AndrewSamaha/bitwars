@@ -8,6 +8,8 @@ import "combat_effect_state.proto";
 import "player_knowledge.proto";
 
 message Delta {
+  repeated ConvoyOrderState convoy_order_updates = 15;
+  repeated ConvoyOrderRemoval convoy_order_removals = 16;
   repeated PlayerKnowledgeUpdate player_knowledge_updates = 12;
   uint64 tick = 1;
   repeated EntityDelta updates = 2;

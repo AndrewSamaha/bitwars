@@ -1,7 +1,8 @@
 # Chaining Move, Sentry, and Convoy destinations
 
-Status: Agreed interaction contract. Move is implemented on the current branch;
-Sentry/Convoy parity is pending the [follow-up specification](../requirements/destination-chaining.md).
+Status: Agreed interaction contract. Move is in merged main; the Sentry/Convoy
+[follow-up candidate](../destination-chaining-delivery.md) awaits independent review
+and exact-SHA validation. Native/browser/live/cross-surface user testing is deferred.
 That specification supersedes the former Sentry/Convoy exceptions. Resupply and
 Build are excluded, even though they have their own queueing controls.
 

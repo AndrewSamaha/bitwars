@@ -1363,6 +1363,7 @@ mod tests {
         intents.convoys.push(pb::ConvoyOrderState {
             intent_id: vec![40; 16], client_cmd_id: vec![41; 16], player_id: "alice".into(),
             anchor: Some(layout.anchor), destination: Some(destination), slots: layout.slots,
+            route: Some(pb::NavigationRoute::from_origin(layout.anchor, destination, pb::RouteTraversal::FinishAtEnd).unwrap()),
             ..Default::default()
         });
         assert_eq!(canceled.len(), 1);

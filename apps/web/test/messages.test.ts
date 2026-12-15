@@ -34,3 +34,13 @@ it.each([
   const content = formatMessage(input);
   expect(messageEntityLinks(content).map(link => [content.message.slice(link.start, link.end), link.entityId])).toEqual(expected);
 });
+
+it("distinguishes a stale destination root, an invalid edit and ambiguous transport without promising acceptance", () => {
+  const stale=formatMessage({kind:"destination-edit-rejected",command:"Convoy",reason:14});
+  const invalid=formatMessage({kind:"destination-edit-rejected",command:"Convoy",reason:5});
+  const uncertain=formatMessage({kind:"destination-command-uncertain",command:"Convoy"});
+  expect(stale.message).toContain("stale edit was not retargeted");
+  expect(invalid.message).toContain("Accepted destinations are unchanged");
+  expect(uncertain.message).toContain("could not be confirmed");
+  expect(uncertain.message).toContain("do not assume cancellation");
+});
