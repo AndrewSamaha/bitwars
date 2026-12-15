@@ -43,17 +43,34 @@ refreshing the baseline.
 
 | Extensions | Parser | Nodes |
 | --- | --- | --- |
-| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript (including JSX) | `comment` |
-| `.ts`, `.mts`, `.cts` (including `.d.ts`) | TypeScript | `comment` |
-| `.tsx` | TSX | `comment`, including JSX expressions |
+| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript (including JSX) | `comment`, `html_comment` |
+| `.ts`, `.mts`, `.cts` (including `.d.ts`) | TypeScript | `comment`, `html_comment` |
+| `.tsx` | TSX | `comment`, `html_comment` |
 | `.rs` | Rust | `line_comment`, `block_comment` |
 
 Rust inner/outer documentation and nested block/doc comments are covered. One
-outer nested block is one occurrence. Comment-like text in strings, URLs,
-JavaScript regex literals, templates, JSX text/attributes, and Rust raw/byte
-strings is data, not a comment. Actual comments in template interpolations are
-covered. Tests keep intentional source snippets in strings; test paths are not
-exempt. This is a comment-policy check, not a compiler or syntax-validity check.
+outer nested block is one occurrence.
+
+The pinned parser reports JavaScript, TypeScript, and TSX Annex B HTML-style
+comments as `html_comment` nodes rather than `comment` nodes, so the rules match
+both. A detected `html_comment` is the raw span the parser recovered: an opening
+`<!-- ...` runs to the end of its line and a closing `--> ...` span starts at the
+marker. Both opening and closing forms are reported with their own
+`file:line:column`. The rules suppress only two parser-recovery shapes where a
+`html_comment` node is not a comment: nodes nested inside an `ERROR` subtree,
+which appear when `<!--`/`-->` occurs inside a string, template, or regex
+literal, and nodes nested inside a `jsx_element` subtree, which is how JSX text
+and attribute or expression strings are represented. Real Annex B comments at
+statement position, including comments immediately before or after a JSX
+statement, are still reported. Source that does not parse is reported from the
+parser's recovery tree only; this check is not a syntax-validity gate, so use the
+compiler and lint gates for parse errors.
+
+Comment-like text in strings, URLs, JavaScript regex literals, templates, JSX
+text/attributes, and Rust raw/byte strings is data, not a comment. Actual
+comments in template interpolations are covered. Tests keep intentional source
+snippets in strings; test paths are not exempt. This is a comment-policy check,
+not a compiler or syntax-validity check.
 
 The wrapper walks the filesystem, including new/untracked and hidden files.
 Git tracking, `.gitignore`, `.ignore`, and global ignores do not narrow coverage.
@@ -144,6 +161,11 @@ to docs, not expanding the baseline. As with any content-based baseline,
 identical text in identical code contexts within one file is indistinguishable;
 it shares a bounded count, never a global text-only allowance. A file rename
 requires explicit baseline review if its legacy comments must remain.
+
+Widening the rules to `html_comment` was reviewed against the pinned baseline:
+the authored tree contains no legacy `html_comment` occurrence, so that change
+added no entries. A future grammar or rule change must be reviewed the same way
+before any baseline entry is added.
 
 The baseline is immutable during check, tests, validation, and CI. There is no
 update/autofix script or environment-variable bypass. Future additions,

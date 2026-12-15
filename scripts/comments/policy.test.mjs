@@ -49,6 +49,90 @@ test("parser rules cover every extension, multiline, JSX, Rust nested and docume
   });
 });
 
+test("Annex B html_comment nodes are detected in every JavaScript, TypeScript, and TSX extension", () => {
+  fixture(({ root, write, cli }) => {
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      write(`html.${extension}`,
+        `const before = 1;\n<!-- opening html-style comment in ${extension}\nexport const value = 2;\n--> closing html-style comment in ${extension}\n`);
+    }
+    const { comments } = scan(root);
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      const found = comments.filter((entry) => entry.file === `html.${extension}`);
+      assert.deepEqual(found.map((entry) => entry.text),
+        [`<!-- opening html-style comment in ${extension}`, `--> closing html-style comment in ${extension}`], extension);
+      assert.deepEqual(found.map((entry) => entry.line), [2, 4], extension);
+    }
+    const baseline = readFileSync(join(root, "scripts/comments/baseline.json"), "utf8");
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /html\.cjs:2:1: disallowed code comment: "<!-- opening html-style comment in cjs"/);
+    assert.match(result.stderr, /html\.tsx:4:1: disallowed code comment: "--> closing html-style comment in tsx"/);
+    assert.match(result.stderr, /16 new\/unbaselined comment/);
+    assert.equal(readFileSync(join(root, "scripts/comments/baseline.json"), "utf8"), baseline);
+  });
+});
+
+test("html_comment detection ignores strings, templates, regexes, URLs, and JSX text or attributes", () => {
+  fixture(({ root, write, cli }) => {
+    const javascript = String.raw`const url = "https://example.test/<!-- path -->";
+const quoted = '--> not a comment';
+const escaped = "\\u003c!-- escaped -->";
+const regex = /<!--|-->/;
+const template = \`
+  <!-- template line -->
+  --> template close
+\`;
+const comparison = 4 < 5;
+` .replaceAll("\\`", "`");
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) write(`data.${extension}`, javascript);
+    write("view.jsx", `export const View = () => (
+  <ul title="<!-- attribute -->">
+    <li>price 10 --> 20</li>
+    <li>
+      <!-- jsx text -->
+      --> more jsx text
+    </li>
+  </ul>
+);
+`);
+    write("view.tsx", `export const View = ({ ok }: { ok: boolean }) => (
+  <>
+    <p>step 1 --> 2</p>
+    <p title="--> attribute">{"<!-- expression string -->"}</p>
+    {ok ? <span>a --> b</span> : <span>{/<!--|-->/}</span>}
+  </>
+);
+`);
+    assert.deepEqual(scan(root).comments, []);
+    const result = cli();
+    assert.equal(result.status, 0, result.stderr);
+  });
+});
+
+test("html_comment nodes keep the narrow directive and license allowlist and reject nearby prose", () => {
+  fixture(({ root, write, cli }) => {
+    write("allowed.ts", [
+      "// @ts-expect-error required negative type contract",
+      "/// <reference types=\"node\" />",
+      "// SPDX-License-Identifier: MIT",
+      "const value = 1;",
+    ].join("\n"));
+    write("mixed.tsx", [
+      "const view = <div>{/* keep */}</div>;",
+      "<!-- explanatory html comment",
+      "const other = 2;",
+      "--> more explanatory html comment",
+    ].join("\n"));
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => entry.text),
+      ["/* keep */", "<!-- explanatory html comment", "--> more explanatory html comment"]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /allowed\.ts/);
+    assert.match(result.stderr, /mixed\.tsx:2:1: disallowed code comment/);
+  });
+});
+
 test("strings, URLs, regex, templates, JSX text, and Rust raw strings are data", () => {
   fixture(({ root, write, cli }) => {
     const javascript = String.raw`const url = "https://example.test/*path*/";

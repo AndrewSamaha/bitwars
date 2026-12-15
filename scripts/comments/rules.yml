@@ -3,21 +3,50 @@ language: JavaScript
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  kind: comment
+  any:
+    - kind: comment
+    - all:
+        - kind: html_comment
+        - not:
+            any:
+              - inside:
+                  kind: ERROR
+                  stopBy: end
+              - inside:
+                  kind: jsx_element
+                  stopBy: end
 ---
 id: typescript-comments
 language: TypeScript
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  kind: comment
+  any:
+    - kind: comment
+    - all:
+        - kind: html_comment
+        - not:
+            inside:
+              kind: ERROR
+              stopBy: end
 ---
 id: tsx-comments
 language: Tsx
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  kind: comment
+  any:
+    - kind: comment
+    - all:
+        - kind: html_comment
+        - not:
+            any:
+              - inside:
+                  kind: ERROR
+                  stopBy: end
+              - inside:
+                  kind: jsx_element
+                  stopBy: end
 ---
 id: rust-comments
 language: Rust
