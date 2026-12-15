@@ -15,6 +15,14 @@ rule:
               - inside:
                   kind: jsx_element
                   stopBy: end
+              - all:
+                  - regex: '^[ \t]*<!--'
+                  - regex: '-->[ \t]*</[A-Za-z][^<>]*>[ \t]*;?[ \t]*$'
+              - all:
+                  - regex: '^[ \t]*<!--'
+                  - regex: '</[A-Za-z]'
+                  - not:
+                      regex: '-->'
 ---
 id: typescript-comments
 language: TypeScript
@@ -47,6 +55,14 @@ rule:
               - inside:
                   kind: jsx_element
                   stopBy: end
+              - all:
+                  - regex: '^[ \t]*<!--'
+                  - regex: '-->[ \t]*</[A-Za-z][^<>]*>[ \t]*;?[ \t]*$'
+              - all:
+                  - regex: '^[ \t]*<!--'
+                  - regex: '</[A-Za-z]'
+                  - not:
+                      regex: '-->'
 ---
 id: rust-comments
 language: Rust

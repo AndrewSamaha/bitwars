@@ -56,15 +56,33 @@ comments as `html_comment` nodes rather than `comment` nodes, so the rules match
 both. A detected `html_comment` is the raw span the parser recovered: an opening
 `<!-- ...` runs to the end of its line and a closing `--> ...` span starts at the
 marker. Both opening and closing forms are reported with their own
-`file:line:column`. The rules suppress only two parser-recovery shapes where a
-`html_comment` node is not a comment: nodes nested inside an `ERROR` subtree,
-which appear when `<!--`/`-->` occurs inside a string, template, or regex
-literal, and nodes nested inside a `jsx_element` subtree, which is how JSX text
-and attribute or expression strings are represented. Real Annex B comments at
-statement position, including comments immediately before or after a JSX
-statement, are still reported. Source that does not parse is reported from the
-parser's recovery tree only; this check is not a syntax-validity gate, so use the
-compiler and lint gates for parse errors.
+`file:line:column`.
+
+The rules suppress only parser-recovery shapes where a `html_comment` node is
+not a comment:
+
+- Nodes nested in an `ERROR` subtree, which appear when `<!--`/`-->` occurs
+  inside a string, template, or regex literal.
+- Nodes nested in a `jsx_element` subtree, which is how JSX text, attribute
+  strings, and expression strings are represented.
+- Opening-form nodes whose recovered span swallows JSX markup: a `-->` followed
+  only by a closing tag and statement terminator, or a `</tag` with no `-->` on
+  the same span. The parser produces these when JSX text such as `text <!-- mid
+  --></div>;` is split around an inline element.
+- Closing-form nodes whose recovered span swallows a trailing closing tag.
+
+Real Annex B comments at statement position, including comments immediately
+before or after a JSX statement, are still reported. Comments that quote markup,
+such as `<!-- keeps </span> balanced -->`, are reported too. These guards are
+deliberately narrow string patterns on the recovered node text, chosen after
+probing the pinned parser rather than assuming raw text matching works.
+
+Because the `ERROR` guard is deliberately coarse, a real comment that the parser
+absorbs into a recovery subtree of otherwise unparsable source is not reported.
+Fix the syntax error first: the compiler and lint gates own parse validity, and
+this check never substitutes for them. Blanket-exempting everything the parser
+calls an error would be worse, because then string and template data would pass
+as comments.
 
 Comment-like text in strings, URLs, JavaScript regex literals, templates, JSX
 text/attributes, and Rust raw/byte strings is data, not a comment. Actual

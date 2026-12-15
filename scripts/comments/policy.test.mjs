@@ -109,6 +109,50 @@ const comparison = 4 < 5;
   });
 });
 
+test("single-line JSX text that resembles an HTML comment is data, not a reported comment", () => {
+  fixture(({ root, write, cli }) => {
+    write("inline.jsx", [
+      "const mid = <div>text <!-- mid --></div>;",
+      "const nested = <div><!-- jsx text --></div>;",
+      "const expression = <div>{\">\"} <!-- raw</div>;",
+      "const tagged = <p>see <!-- here</p>;",
+      "const selfClosing = <div title=\"<!-- attribute -->\" />;",
+      "const fragment = <>{[1].map((item) => <b key={item}>{item}</b>)}</>;",
+      "export const value = 1;",
+    ].join("\n"));
+    write("inline.tsx", [
+      "const mid = <div>text <!-- mid --></div>;",
+      "const nested = <div><!-- jsx text --></div>;",
+      "const expression = <div>{\">\"} <!-- raw</div>;",
+      "export const value = 2;",
+    ].join("\n"));
+    write("anchored.js", [
+      "const before = 1;",
+      "<!-- documented rationale",
+      "const middle = 2;",
+      "--> documented rationale end",
+      "const after = 3;",
+    ].join("\n"));
+    write("tagged.ts", [
+      "const before = 1;",
+      "<!-- keeps </span> wrapper balanced -->",
+      "const after = 3;",
+    ].join("\n"));
+    write("clean.tsx", "const clean = <div>{/* intentional */}</div>;\nexport const value = 4;\n");
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => [entry.file, entry.text]), [
+      ["anchored.js", "<!-- documented rationale"],
+      ["anchored.js", "--> documented rationale end"],
+      ["clean.tsx", "/* intentional */"],
+      ["tagged.ts", "<!-- keeps </span> wrapper balanced -->"],
+    ]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /anchored\.js:2:1: disallowed code comment/);
+    assert.match(result.stderr, /4 new\/unbaselined comment/);
+  });
+});
+
 test("html_comment nodes keep the narrow directive and license allowlist and reject nearby prose", () => {
   fixture(({ root, write, cli }) => {
     write("allowed.ts", [
