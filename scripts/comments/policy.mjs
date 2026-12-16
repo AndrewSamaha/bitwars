@@ -135,32 +135,46 @@ function context(bytes, start, end) {
   };
 }
 
-function recoverySpans(root, files) {
-  const scratch = mkdtempSync(join(tmpdir(), "bitwars-comments-recovery-"));
-  try {
-    const masked = [];
-    for (const [index, file] of files.entries()) {
-      const bytes = readFileSync(resolve(root, file));
-      const copy = Buffer.from(bytes);
-      for (const { offset, length } of tokensIn(bytes, true)) blank(copy, offset, offset + length);
-      const maskedFile = join(scratch, `${index}${extname(file)}`);
-      writeFileSync(maskedFile, copy);
-      masked.push({ file, maskedFile });
-    }
-    if (masked.length === 0) return new Map();
-    const byMasked = new Map(masked.map(({ file, maskedFile }) => [maskedFile, file]));
-    const spans = new Map(masked.map(({ file }) => [file, []]));
-    for (const node of scanMatches(masked.map(({ maskedFile }) => maskedFile), dataRule, root)) {
-      spans.get(byMasked.get(node.file)).push(node.range.byteOffset);
-    }
-    return spans;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+const dataKinds = [["-jsx-data", "jsx"], ["-string-data", "string"]];
+
+function dataKind(ruleId) {
+  const entry = dataKinds.find(([suffix]) => ruleId.endsWith(suffix));
+  if (!entry) throw new Error(`Unclassified comment-data rule: ${ruleId}`);
+  return entry[1];
 }
 
-function dataCovered(offset, spans) {
+function spansByFile(root, files, ruleFile) {
+  const spans = new Map(files.map((file) => [file, []]));
+  if (files.length === 0) return spans;
+  for (const node of scanMatches(files, ruleFile, root)) {
+    spans.get(node.file).push({ ...node.range.byteOffset, kind: dataKind(node.ruleId) });
+  }
+  return spans;
+}
+
+function maskedFiles(root, files) {
+  const scratch = mkdtempSync(join(tmpdir(), "bitwars-comments-recovery-"));
+  const masked = [];
+  for (const [index, file] of files.entries()) {
+    const bytes = readFileSync(resolve(root, file));
+    const copy = Buffer.from(bytes);
+    for (const { offset, length } of tokensIn(bytes, true)) blank(copy, offset, offset + length);
+    const maskedFile = join(scratch, `${index}${extname(file)}`);
+    writeFileSync(maskedFile, copy);
+    masked.push({ file, maskedFile });
+  }
+  return {
+    masked,
+    dispose: () => rmSync(scratch, { recursive: true, force: true }),
+  };
+}
+
+function covered(offset, spans) {
   return spans.some((span) => span.start <= offset && offset < span.end);
+}
+
+function markerIn(span, found) {
+  return found.find(({ offset }) => span.start <= offset && offset < span.end);
 }
 
 export function scan(root) {
@@ -179,15 +193,41 @@ export function scan(root) {
     markers.set(file, tokensIn(bytes, false));
     if (tokensIn(bytes, true).length) marked.push(file);
   }
-  const recovery = marked.length ? recoverySpans(root, marked) : new Map();
+  const stringData = new Map(marked.map((file) => [file, []]));
+  const jsxResidue = new Map(marked.map((file) => [file, []]));
+  if (marked.length) {
+    for (const node of scanMatches(marked, dataRule, root)) {
+      if (dataKind(node.ruleId) === "string") stringData.get(node.file).push(node.range.byteOffset);
+    }
+    const scratch = maskedFiles(root, marked);
+    try {
+      const byMasked = new Map(scratch.masked.map(({ file, maskedFile }) => [maskedFile, file]));
+      for (const node of scanMatches(scratch.masked.map(({ maskedFile }) => maskedFile), dataRule, root)) {
+        if (dataKind(node.ruleId) !== "jsx") continue;
+        jsxResidue.get(byMasked.get(node.file)).push(node.range.byteOffset);
+      }
+    } finally {
+      scratch.dispose();
+    }
+  }
   const known = new Map(marked.map((file) => [file, []]));
   for (const match of matches) {
     if (!known.has(match.file)) known.set(match.file, []);
     const span = { file: match.file, start: match.range.byteOffset.start, end: match.range.byteOffset.end,
       text: match.text, language: match.language, line: match.range.start.line + 1, column: match.range.start.column + 1 };
     if (htmlCommentRule.test(match.ruleId)) {
-      const first = tokensIn(source(match.file), true).find(({ offset }) => span.start <= offset && offset < span.end);
-      if (first && dataCovered(first.offset, recovery.get(match.file))) continue;
+      const marker = markerIn(span, tokensIn(source(match.file), true));
+      if (!marker) {
+        known.get(match.file).push(span);
+        continue;
+      }
+      if (covered(marker.offset, jsxResidue.get(match.file) ?? [])) continue;
+      const bytes = source(match.file);
+      known.get(match.file).push({ ...span, start: marker.offset,
+        end: Math.min(span.end, lineEnd(bytes, marker.offset)),
+        text: bytes.subarray(marker.offset, Math.min(span.end, lineEnd(bytes, marker.offset))).toString(),
+        line: lineColumn(bytes, marker.offset).line, column: lineColumn(bytes, marker.offset).column });
+      continue;
     }
     known.get(match.file).push(span);
   }
@@ -195,7 +235,7 @@ export function scan(root) {
     const bytes = source(file);
     for (const { offset } of found) {
       if (known.get(file).some((span) => span.start <= offset && offset < span.end)) continue;
-      if (dataCovered(offset, recovery.get(file))) continue;
+      if (covered(offset, stringData.get(file) ?? []) || covered(offset, jsxResidue.get(file) ?? [])) continue;
       const end = lineEnd(bytes, offset);
       const { line, column } = lineColumn(bytes, offset);
       known.get(file).push({ file, start: offset, end, text: bytes.subarray(offset, end).toString(), line, column });
