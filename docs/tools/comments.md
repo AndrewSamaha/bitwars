@@ -21,14 +21,25 @@ node scripts/validate-comments.mjs
 ```
 
 It works from any current directory, prints the candidate SHA, verifies pnpm,
-installs frozen dependencies without lifecycle hooks, runs `pnpm comments:test`
-and the three checked-in regressions under `.tesselate-regressions/`
-(`html-annex-b-empty-baseline.cjs`, `comment-closing-tag-prose.cjs`, and
-`comment-after-jsx-data.cjs`), then runs `pnpm comments:check` and a
-`git diff --exit-code` on the baseline. The regressions reuse that install
-through `COMMENTS_REGRESSION_SKIP_INSTALL=1` instead of installing again. It fails fast and never updates the baseline or
-rewrites source. It does not validate gameplay, builds, engine protocols,
-browser behavior, or tick performance and starts no services.
+and installs frozen dependencies without lifecycle hooks. It then runs
+`pnpm comments:test` and these checked-in regressions from
+`.tesselate-regressions/`, in this order:
+
+1. `html-annex-b-comments.mjs`
+2. `html-annex-b-statement-comments.mjs`
+3. `html-annex-b-empty-baseline.cjs`
+4. `comment-closing-tag-prose.cjs`
+5. `comment-after-jsx-data.cjs`
+6. `comment-masked-string-bypass.cjs`
+
+It finishes with `pnpm comments:check` and a `git diff --exit-code` on the
+baseline. Scripts 1, 3, 4, 5, and 6 honour `COMMENTS_REGRESSION_SKIP_INSTALL=1`
+and reuse that install instead of installing again.
+`html-annex-b-statement-comments.mjs` has no skip flag and relies on the gate's
+prior frozen install, so run it through this entry point or after a successful
+`pnpm install --frozen-lockfile --ignore-scripts`. The gate fails fast and never
+updates the baseline or rewrites source. It does not validate gameplay, builds,
+engine protocols, browser behavior, or tick performance and starts no services.
 
 The PR `comments-check` job uses that same entry point. Custom Tesselate
 validation scripts must call `pnpm comments:check` after dependencies are
@@ -65,22 +76,30 @@ an `html_comment` node, sometimes drops the comment from the tree entirely, and
 sometimes merges the marker into an `ERROR` subtree. Reporting only
 `html_comment` nodes therefore misses real comments, while reporting every node
 the parser offers also reports comment-like string and JSX data. Detection
-instead treats every HTML-style marker token as a candidate and asks the parser
-whether the token lies in data:
+instead treats every HTML-style marker token as a candidate and asks two parser
+passes whether the token lies in data:
 
-1. A separate declarative rule set in `scripts/comments/data.yml` matches
-   string, template, regex, JSX element/text/attribute, and ordinary `comment`
-   nodes for the same grammars.
+1. The unmasked parse supplies string spans. A separate declarative rule set in
+   `scripts/comments/data.yml` matches string, template, regex, JSX
+   element/text/attribute nodes for the same grammars.
 2. For each file that contains a marker token, the wrapper writes a temporary
    copy under the OS temp directory in which every `<!--` and `-->` token is
    replaced by spaces of the same width, newlines preserved, and parses that
    copy with the same declarative rules. Repository files are never written and
-   the temporary directory is removed afterwards. Marker-free plain comments
-   survive the masking, so a marker inside an ordinary `//` or `/* */` comment
-   is still classified as a comment rather than as data.
-3. A candidate token inside a data span of the re-parse is data and stays
-   silent. Any other token is reported: the raw line from the marker to the end
-   of the line, with `file:line:column`.
+   the temporary directory is removed afterwards. Only JSX spans from this
+   masked parse are used, and only to classify parser-recovery residue: a marker
+   that the real parse turns into comment-like JSX text becomes a complete JSX
+   element once the markers are blanked, which is exactly the shape that cannot
+   be distinguished from a real comment in the corrupted tree.
+3. A marker in an unmasked string span is data. A marker inside a masked JSX
+   span is recovery residue. Any other marker is reported as the raw line from
+   the marker to the end of the line, with `file:line:column`.
+
+Masked string spans are ignored on purpose. Masking removes characters that
+change tokenization, so the masked parse can invent a template literal that
+swallows several later lines, including genuine comments. Those spans describe
+the masked copy, not the authored source, so they must never suppress a marker
+that the real parse reports as a comment or as nothing at all.
 
 A closing `-->` counts as a candidate only when it begins a line apart from
 leading spaces or tabs, which is the Annex B statement shape. Without that rule
@@ -104,7 +123,10 @@ Residual undetected shapes are deliberate bounds:
   from a parser-recovery artefact and stays silent; for example
   `const x = <div>text <!-- mid --></div>;`. Use `&lt;!--` or an expression
   string for literal text. Valid JSX shapes, including escaped text and
-  attribute or expression strings, remain data.
+  attribute or expression strings, remain data. The same bound applies once the
+  surrounding JSX is itself unrecoverable: a file whose JSX is already broken
+  can collapse into one masked element that also covers a later genuine
+  comment, so that comment stays silent until the JSX is fixed.
 - A closing `-->` that follows other code on the same line is treated as
   ordinary text, not as an Annex B comment.
 - A marker inside a Rust string is data; Rust has no Annex B comment form, so
