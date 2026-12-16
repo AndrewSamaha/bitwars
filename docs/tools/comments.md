@@ -31,9 +31,10 @@ and installs frozen dependencies without lifecycle hooks. It then runs
 4. `comment-closing-tag-prose.cjs`
 5. `comment-after-jsx-data.cjs`
 6. `comment-masked-string-bypass.cjs`
+7. `comment-midline-closing-markers.cjs`
 
 It finishes with `pnpm comments:check` and a `git diff --exit-code` on the
-baseline. Scripts 1, 3, 4, 5, and 6 honour `COMMENTS_REGRESSION_SKIP_INSTALL=1`
+baseline. Scripts 1, 3, 4, 5, 6, and 7 honour `COMMENTS_REGRESSION_SKIP_INSTALL=1`
 and reuse that install instead of installing again.
 `html-annex-b-statement-comments.mjs` has no skip flag and relies on the gate's
 prior frozen install, so run it through this entry point or after a successful
@@ -93,7 +94,8 @@ passes whether the token lies in data:
    be distinguished from a real comment in the corrupted tree.
 3. A marker in an unmasked string span is data. A marker inside a masked JSX
    span is recovery residue. Any other marker is reported as the raw line from
-   the marker to the end of the line, with `file:line:column`.
+   the marker to the end of the line, with `file:line:column`, subject to the
+   closing-marker bound below.
 
 Masked string spans are ignored on purpose. Masking removes characters that
 change tokenization, so the masked parse can invent a template literal that
@@ -101,21 +103,26 @@ swallows several later lines, including genuine comments. Those spans describe
 the masked copy, not the authored source, so they must never suppress a marker
 that the real parse reports as a comment or as nothing at all.
 
-A closing `-->` counts as a candidate only when it begins a line apart from
-leading spaces or tabs, which is the Annex B statement shape. Without that rule
-every CSS or JSX arrow text `-->` would become a false positive. An opening
-`<!--` anywhere outside data is a candidate, so `const a = 1; <!-- note` is
-reported as well.
+A closing `-->` has two candidate sources. The first is a parser-produced
+`html_comment` node, which is reported wherever it occurs; the pinned parser
+emits one for `const value = 1; --> note` and `consume(); --> note`, so those
+mid-line closers are reported. The second is recovery for a marker the parser
+drops; there a closing `-->` counts only when it begins a line apart from
+leading spaces or tabs, the Annex B statement shape, because otherwise every
+CSS or JSX arrow text `-->` in dropped position would become a false positive.
+An opening `<!--` outside data is a candidate with either source, so
+`const a = 1; <!-- note` is reported as well.
 
 Verified against the pinned parser: JavaScript ordinary, block, and JSX
 expression comments are reported once each even when their text contains a
 marker; strings, template literals (including multiline), regex literals, URLs,
 JSX attribute strings, JSX text, escaped `&lt;!--`, and Rust raw strings stay
 silent. Annex B comments are reported at statement position, before or after an
-ordinary JSX statement, inside function, class, and object-literal bodies, and
-immediately after JSX attribute or expression data containing a marker, in
-every JS and TS extension. Prose quoting markup such as
-`<!-- keeps </span> balanced -->` is reported.
+ordinary JSX statement, inside function, class, and object-literal bodies,
+after a semicolon-terminated statement on the same line, and immediately after
+JSX attribute or expression data containing a marker, in every JS and TS
+extension. Prose quoting markup such as `<!-- keeps </span> balanced -->` is
+reported.
 
 Residual undetected shapes are deliberate bounds:
 
@@ -127,8 +134,14 @@ Residual undetected shapes are deliberate bounds:
   surrounding JSX is itself unrecoverable: a file whose JSX is already broken
   can collapse into one masked element that also covers a later genuine
   comment, so that comment stays silent until the JSX is fixed.
-- A closing `-->` that follows other code on the same line is treated as
-  ordinary text, not as an Annex B comment.
+- A closing `-->` that the parser drops and that does not begin a line stays
+  silent. Observed dropped shapes are a marker after a block or declaration
+  such as `if (ready) { consume(); } --> note`,
+  `if (ready) { consume(); }--> note`, `function helper() {} --> note`, and
+  `run() --> note` without a semicolon. The parser produces no node for the
+  marker and the line-start recovery bound does not reach it, so these are
+  silent in every JS/TS extension. Adding a complete statement and semicolon
+  before the marker, as in `const value = 1; --> note`, is reported.
 - A marker inside a Rust string is data; Rust has no Annex B comment form, so
   Rust is covered only through `line_comment` and `block_comment` nodes.
 

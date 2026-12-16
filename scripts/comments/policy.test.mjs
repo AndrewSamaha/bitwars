@@ -610,3 +610,36 @@ test("multiline marker-bearing JSX data stays silent while a following Annex B c
     assert.match(result.stderr, /1 new\/unbaselined comment/);
   });
 });
+
+test("mid-line closing markers are reported where the parser emits a comment node", () => {
+  fixture(({ root, write, cli }) => {
+    write("statement.js", "const value = 1; --> reported after a statement\nexport const tail = 2;\n");
+    write("call.ts", "consume(); --> reported after a called statement\nexport const tail = 2;\n");
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => [entry.file, entry.line, entry.column, entry.text]), [
+      ["call.ts", 1, 12, "--> reported after a called statement"],
+      ["statement.js", 1, 18, "--> reported after a statement"],
+    ]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /statement\.js:1:18: disallowed code comment: "--> reported after a statement"/);
+    assert.match(result.stderr, /call\.ts:1:12: disallowed code comment: "--> reported after a called statement"/);
+    assert.match(result.stderr, /2 new\/unbaselined comment/);
+  });
+});
+
+test("mid-line closing markers the parser drops stay silent in every JavaScript extension", () => {
+  fixture(({ root, write, cli }) => {
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      write(`silent.${extension}`, [
+        "if (ready) { consume(); } --> dropped after a block",
+        "if (ready) { consume(); }--> dropped after a tight block",
+        "function helper() {} --> dropped after a declaration",
+        "run() --> dropped after a call without a semicolon",
+        "export const tail = 1;",
+      ].join("\n"));
+    }
+    assert.deepEqual(scan(root).comments, []);
+    assert.equal(cli().status, 0);
+  });
+});
