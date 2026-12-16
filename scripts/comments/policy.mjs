@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { extname, resolve } from "node:path";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -8,6 +9,7 @@ const require = createRequire(import.meta.url);
 const cli = require.resolve("@ast-grep/cli/ast-grep");
 const config = fileURLToPath(new URL("./sgconfig.yml", import.meta.url));
 const rule = fileURLToPath(new URL("./rules.yml", import.meta.url));
+const dataRule = fileURLToPath(new URL("./data.yml", import.meta.url));
 export const extensions = new Set([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".rs"]);
 export const artifactDirectories = new Set([
   ".git", "node_modules", ".yarn", ".pnpm-store", "target", ".next", ".turbo",
@@ -56,11 +58,10 @@ export function allowed(text, language) {
     /^Copyright \(c\) \d{4}(?:-\d{4})? [^\n/*]+$/.test(notice);
 }
 
-export function scan(root) {
-  const files = sourceFiles(root);
+function scanMatches(files, ruleFile, root) {
   const matches = [];
   for (let i = 0; i < files.length; i += 80) {
-    const result = spawnSync(process.execPath, [cli, "scan", "--config", config, "--rule", rule,
+    const result = spawnSync(process.execPath, [cli, "scan", "--config", config, "--rule", ruleFile,
       "--json=compact", "--no-ignore", "hidden", "--no-ignore", "dot", "--no-ignore", "vcs",
       "--no-ignore", "global", "--no-ignore", "exclude", "--", ...files.slice(i, i + 80)],
     { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -68,28 +69,147 @@ export function scan(root) {
     if (result.status !== 0) throw new Error(`ast-grep failed (${result.status}): ${result.stderr}`);
     matches.push(...JSON.parse(result.stdout));
   }
-  matches.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.range.byteOffset.start - b.range.byteOffset.start);
-  const byFile = new Map();
+  return matches;
+}
+
+const markerTokens = [["<!--", 4], ["-->", 3]];
+const htmlCommentRule = /-html-comments$/;
+
+function blank(bytes, start, end) {
+  for (let i = start; i < end; i++) {
+    if (bytes[i] !== 10 && bytes[i] !== 13) bytes[i] = 32;
+  }
+}
+
+function lineStart(bytes, offset) {
+  const previous = bytes.lastIndexOf(10, offset - 1);
+  return previous < 0 ? 0 : previous + 1;
+}
+
+function lineEnd(bytes, offset) {
+  let end = bytes.indexOf(10, offset);
+  if (end < 0) end = bytes.length;
+  while (end > offset && (bytes[end - 1] === 13 || bytes[end - 1] === 9 || bytes[end - 1] === 32)) end--;
+  return end;
+}
+
+function lineColumn(bytes, offset) {
+  let line = 1;
+  let column = 1;
+  for (let i = 0; i < offset; i++) {
+    if (bytes[i] === 10) {
+      line++;
+      column = 1;
+    } else {
+      column++;
+    }
+  }
+  return { line, column };
+}
+
+function startsLine(bytes, offset) {
+  for (let i = lineStart(bytes, offset); i < offset; i++) {
+    if (bytes[i] !== 32 && bytes[i] !== 9) return false;
+  }
+  return true;
+}
+
+function tokensIn(bytes, everyClose) {
+  const found = [];
+  for (const [token, length] of markerTokens) {
+    const needle = Buffer.from(token, "latin1");
+    for (let at = bytes.indexOf(needle); at >= 0; at = bytes.indexOf(needle, at + length)) {
+      if (token === "-->" && !everyClose && !startsLine(bytes, at)) continue;
+      found.push({ offset: at, length });
+    }
+  }
+  return found.sort((a, b) => a.offset - b.offset);
+}
+
+function context(bytes, start, end) {
+  const lines = (from, to) => bytes.subarray(from, to).toString()
+    .split("\n").map((line) => line.trim()).filter(Boolean);
+  return {
+    before: lines(0, start).slice(-3).join("\n"),
+    after: lines(end, bytes.length).slice(0, 3).join("\n"),
+  };
+}
+
+function recoverySpans(root, files) {
+  const scratch = mkdtempSync(join(tmpdir(), "bitwars-comments-recovery-"));
+  try {
+    const masked = [];
+    for (const [index, file] of files.entries()) {
+      const bytes = readFileSync(resolve(root, file));
+      const copy = Buffer.from(bytes);
+      for (const { offset, length } of tokensIn(bytes, true)) blank(copy, offset, offset + length);
+      const maskedFile = join(scratch, `${index}${extname(file)}`);
+      writeFileSync(maskedFile, copy);
+      masked.push({ file, maskedFile });
+    }
+    if (masked.length === 0) return new Map();
+    const byMasked = new Map(masked.map(({ file, maskedFile }) => [maskedFile, file]));
+    const spans = new Map(masked.map(({ file }) => [file, []]));
+    for (const node of scanMatches(masked.map(({ maskedFile }) => maskedFile), dataRule, root)) {
+      spans.get(byMasked.get(node.file)).push(node.range.byteOffset);
+    }
+    return spans;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function dataCovered(offset, spans) {
+  return spans.some((span) => span.start <= offset && offset < span.end);
+}
+
+export function scan(root) {
+  const files = sourceFiles(root);
+  const matches = scanMatches(files, rule, root);
+  const htmlFiles = files.filter((file) => extname(file) !== ".rs");
+  const sources = new Map();
+  const source = (file) => {
+    if (!sources.has(file)) sources.set(file, readFileSync(resolve(root, file)));
+    return sources.get(file);
+  };
+  const markers = new Map();
+  const marked = [];
+  for (const file of htmlFiles) {
+    const bytes = source(file);
+    markers.set(file, tokensIn(bytes, false));
+    if (tokensIn(bytes, true).length) marked.push(file);
+  }
+  const recovery = marked.length ? recoverySpans(root, marked) : new Map();
+  const known = new Map(marked.map((file) => [file, []]));
   for (const match of matches) {
-    if (!byFile.has(match.file)) byFile.set(match.file, []);
-    byFile.get(match.file).push(match);
+    if (!known.has(match.file)) known.set(match.file, []);
+    const span = { file: match.file, start: match.range.byteOffset.start, end: match.range.byteOffset.end,
+      text: match.text, language: match.language, line: match.range.start.line + 1, column: match.range.start.column + 1 };
+    if (htmlCommentRule.test(match.ruleId)) {
+      const first = tokensIn(source(match.file), true).find(({ offset }) => span.start <= offset && offset < span.end);
+      if (first && dataCovered(first.offset, recovery.get(match.file))) continue;
+    }
+    known.get(match.file).push(span);
+  }
+  for (const [file, found] of markers) {
+    const bytes = source(file);
+    for (const { offset } of found) {
+      if (known.get(file).some((span) => span.start <= offset && offset < span.end)) continue;
+      if (dataCovered(offset, recovery.get(file))) continue;
+      const end = lineEnd(bytes, offset);
+      const { line, column } = lineColumn(bytes, offset);
+      known.get(file).push({ file, start: offset, end, text: bytes.subarray(offset, end).toString(), line, column });
+    }
   }
   const comments = [];
-  for (const [file, nodes] of byFile) {
-    const source = readFileSync(resolve(root, file));
-    const code = Buffer.from(source);
-    for (const node of nodes) {
-      for (let i = node.range.byteOffset.start; i < node.range.byteOffset.end; i++) {
-        if (code[i] !== 10 && code[i] !== 13) code[i] = 32;
-      }
-    }
-    for (const node of nodes) {
-      if (allowed(node.text, node.language)) continue;
-      const { start, end } = node.range.byteOffset;
-      const before = code.subarray(0, start).toString().split("\n").map((line) => line.trim()).filter(Boolean).slice(-3).join("\n");
-      const after = code.subarray(end).toString().split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 3).join("\n");
-      comments.push({ file, text: node.text.replace(/\r\n/g, "\n").trimEnd(), before, after,
-        line: node.range.start.line + 1, column: node.range.start.column + 1 });
+  for (const [file, spans] of [...known].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    if (spans.length === 0) continue;
+    const code = Buffer.from(source(file));
+    for (const span of spans) blank(code, span.start, span.end);
+    for (const span of spans.sort((a, b) => a.start - b.start)) {
+      if (allowed(span.text, span.language)) continue;
+      comments.push({ file, ...context(code, span.start, span.end),
+        text: span.text.replace(/\r\n/g, "\n").trimEnd(), line: span.line, column: span.column });
     }
   }
   return { files, comments };

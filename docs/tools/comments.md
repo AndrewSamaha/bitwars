@@ -52,59 +52,65 @@ refreshing the baseline.
 | `.rs` | Rust | `line_comment`, `block_comment` |
 
 Rust inner/outer documentation and nested block/doc comments are covered. One
-outer nested block is one occurrence.
+outer nested block is one occurrence. The pinned parser reports JavaScript,
+TypeScript, and TSX Annex B HTML-style comments as `html_comment` nodes rather
+than `comment` nodes, so the rules match both. Every rule uses only syntax node
+kinds; none matches comment text.
 
-The pinned parser reports JavaScript, TypeScript, and TSX Annex B HTML-style
-comments as `html_comment` nodes rather than `comment` nodes, so the rules match
-both. A detected `html_comment` is the raw span the parser recovered: an opening
-`<!-- ...` runs to the end of its line and a closing `--> ...` span starts at the
-marker. Both opening and closing forms are reported with their own
-`file:line:column`.
+### Annex B HTML-style comments
 
-The rules suppress a `html_comment` node only where the pinned parser's recovery
-shape shows it is not a comment. All guards are syntax ancestry or sibling
-relations; no regex matches against comment text:
+The pinned parser is unreliable around `<!--` and `-->`: it sometimes produces
+an `html_comment` node, sometimes drops the comment from the tree entirely, and
+sometimes merges the marker into an `ERROR` subtree. Reporting only
+`html_comment` nodes therefore misses real comments, while reporting every node
+the parser offers also reports comment-like string and JSX data. Detection
+instead treats every HTML-style marker token as a candidate and asks the parser
+whether the token lies in data:
 
-- Nodes anywhere inside an `ERROR` subtree. The parser wraps string, template,
-  and regex literals containing `<!--`/`-->` this way, and it also wraps JSX
-  attribute strings such as `<div title="<!-- note -->" />`.
-- Nodes anywhere inside a `jsx_element` subtree, which is how JSX text and
-  expression strings are represented (JavaScript/JSX and TSX grammars).
-- Nodes that begin immediately after an `ERROR` sibling, except inside a class
-  body. When JSX data on an earlier line contains a marker, the parser leaves
-  an `ERROR` sibling and re-emits a following top-level `html_comment`, so this
-  guard keeps that data from being reported. A class body is exempt because the
-  same recovery shape there belongs to a genuine comment.
+1. A separate declarative rule set in `scripts/comments/data.yml` matches
+   string, template, regex, JSX element/text/attribute, and ordinary `comment`
+   nodes for the same grammars.
+2. For each file that contains a marker token, the wrapper writes a temporary
+   copy under the OS temp directory in which every `<!--` and `-->` token is
+   replaced by spaces of the same width, newlines preserved, and parses that
+   copy with the same declarative rules. Repository files are never written and
+   the temporary directory is removed afterwards. Marker-free plain comments
+   survive the masking, so a marker inside an ordinary `//` or `/* */` comment
+   is still classified as a comment rather than as data.
+3. A candidate token inside a data span of the re-parse is data and stays
+   silent. Any other token is reported: the raw line from the marker to the end
+   of the line, with `file:line:column`.
 
-Verified with the pinned parser: JSX attribute strings, expression strings,
-escaped JSX text, and multiline attribute/child data containing markers are all
-silent. Annex B comments at statement position are reported with
-`file:line:column`, including prose that quotes markup such as
-`<!-- keeps </span> balanced -->` and `--> closing prose </p>`, comments
-immediately before or after a JSX statement, and comments inside function,
-class, and object-literal bodies. The same comment text yields the same verdict
-in every covered JavaScript/TypeScript extension.
+A closing `-->` counts as a candidate only when it begins a line apart from
+leading spaces or tabs, which is the Annex B statement shape. Without that rule
+every CSS or JSX arrow text `-->` would become a false positive. An opening
+`<!--` anywhere outside data is a candidate, so `const a = 1; <!-- note` is
+reported as well.
 
-Residual undetected shapes are deliberate bounds of this coarse recovery model:
+Verified against the pinned parser: JavaScript ordinary, block, and JSX
+expression comments are reported once each even when their text contains a
+marker; strings, template literals (including multiline), regex literals, URLs,
+JSX attribute strings, JSX text, escaped `&lt;!--`, and Rust raw strings stay
+silent. Annex B comments are reported at statement position, before or after an
+ordinary JSX statement, inside function, class, and object-literal bodies, and
+immediately after JSX attribute or expression data containing a marker, in
+every JS and TS extension. Prose quoting markup such as
+`<!-- keeps </span> balanced -->` is reported.
 
-- A real statement-position Annex B comment placed directly after a line whose
-  JSX attribute or expression data contains `<!--` or `-->` is absorbed by the
-  sibling guard and is not reported. Keep comment-like data out of JSX
-  attributes when an adjacent Annex B comment must be enforced.
-- A real comment that the parser absorbs into a recovery subtree of otherwise
-  unparsable source is not reported. Fix the syntax error first: the compiler
-  and lint gates own parse validity, and this check never substitutes for them.
-  Blanket-exempting everything the parser calls an error would be worse, because
-  then string and template data would pass as comments.
-- JSX text written as raw `<!-- ... -->` is not valid JSX; the parser recovers
-  it as an `html_comment` sibling of an `ERROR` node, so that invalid shape is
-  not reported. Use `&lt;!--` or an expression string for literal text.
+Residual undetected shapes are deliberate bounds:
 
-Comment-like text in strings, URLs, JavaScript regex literals, templates, JSX
-text/attributes, and Rust raw/byte strings is data, not a comment. Actual
-comments in template interpolations are covered. Tests keep intentional source
-snippets in strings; test paths are not exempt. This is a comment-policy check,
-not a compiler or syntax-validity check.
+- Comment-like data in JSX text that is not valid JSX cannot be distinguished
+  from a parser-recovery artefact and stays silent; for example
+  `const x = <div>text <!-- mid --></div>;`. Use `&lt;!--` or an expression
+  string for literal text. Valid JSX shapes, including escaped text and
+  attribute or expression strings, remain data.
+- A closing `-->` that follows other code on the same line is treated as
+  ordinary text, not as an Annex B comment.
+- A marker inside a Rust string is data; Rust has no Annex B comment form, so
+  Rust is covered only through `line_comment` and `block_comment` nodes.
+
+Tests keep intentional source snippets in strings; test paths are not exempt.
+This is a comment-policy check, not a compiler or syntax-validity check.
 
 The wrapper walks the filesystem, including new/untracked and hidden files.
 Git tracking, `.gitignore`, `.ignore`, and global ignores do not narrow coverage.
@@ -196,12 +202,13 @@ identical text in identical code contexts within one file is indistinguishable;
 it shares a bounded count, never a global text-only allowance. A file rename
 requires explicit baseline review if its legacy comments must remain.
 
-Widening the rules to `html_comment`, and later replacing the text-shape JSX
-recovery guards with structural `ERROR`/`jsx_element` ancestry and sibling
-guards, was reviewed against the pinned baseline each time: the authored tree
-contains no legacy `html_comment` occurrence, so neither change added entries.
-A future grammar or rule change must be reviewed the same way before any
-baseline entry is added.
+Widening the rules to `html_comment`, then replacing text-shape JSX recovery
+guards with structural ancestry and sibling guards, and finally replacing
+`html_comment`-only detection with the marker-token/data-span classifier above,
+was each reviewed against the pinned baseline. The authored tree contains no
+legacy `html_comment` occurrence and no statement-position Annex B comment, so
+none of those changes added or regenerated an entry. A future grammar or rule
+change must be reviewed the same way before any baseline entry is added.
 
 The baseline is immutable during check, tests, validation, and CI. There is no
 update/autofix script or environment-variable bypass. Future additions,

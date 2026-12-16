@@ -1,0 +1,38 @@
+id: javascript-data-nodes
+language: JavaScript
+severity: hint
+message: Data node used to classify parser-recovery comment spans.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+    - kind: comment
+    - kind: jsx_element
+    - kind: jsx_text
+    - kind: jsx_attribute
+---
+id: typescript-data-nodes
+language: TypeScript
+severity: hint
+message: Data node used to classify parser-recovery comment spans.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+    - kind: comment
+---
+id: tsx-data-nodes
+language: Tsx
+severity: hint
+message: Data node used to classify parser-recovery comment spans.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+    - kind: comment
+    - kind: jsx_element
+    - kind: jsx_text
+    - kind: jsx_attribute

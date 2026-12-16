@@ -3,75 +3,42 @@ language: JavaScript
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  any:
-    - kind: comment
-    - all:
-        - kind: html_comment
-        - not:
-            any:
-              - inside:
-                  kind: ERROR
-                  stopBy: end
-              - inside:
-                  kind: jsx_element
-                  stopBy: end
-              - all:
-                  - follows:
-                      kind: ERROR
-                      stopBy: neighbor
-                  - not:
-                      inside:
-                        kind: class_body
-                        stopBy: end
+  kind: comment
+---
+id: javascript-html-comments
+language: JavaScript
+severity: hint
+message: No new explanatory code comments; put rationale in docs.
+rule:
+  kind: html_comment
 ---
 id: typescript-comments
 language: TypeScript
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  any:
-    - kind: comment
-    - all:
-        - kind: html_comment
-        - not:
-            any:
-              - inside:
-                  kind: ERROR
-                  stopBy: end
-              - all:
-                  - follows:
-                      kind: ERROR
-                      stopBy: neighbor
-                  - not:
-                      inside:
-                        kind: class_body
-                        stopBy: end
+  kind: comment
+---
+id: typescript-html-comments
+language: TypeScript
+severity: hint
+message: No new explanatory code comments; put rationale in docs.
+rule:
+  kind: html_comment
 ---
 id: tsx-comments
 language: Tsx
 severity: hint
 message: No new explanatory code comments; put rationale in docs.
 rule:
-  any:
-    - kind: comment
-    - all:
-        - kind: html_comment
-        - not:
-            any:
-              - inside:
-                  kind: ERROR
-                  stopBy: end
-              - inside:
-                  kind: jsx_element
-                  stopBy: end
-              - all:
-                  - follows:
-                      kind: ERROR
-                      stopBy: neighbor
-                  - not:
-                      inside:
-                        kind: class_body
-                        stopBy: end
+  kind: comment
+---
+id: tsx-html-comments
+language: Tsx
+severity: hint
+message: No new explanatory code comments; put rationale in docs.
+rule:
+  kind: html_comment
 ---
 id: rust-comments
 language: Rust

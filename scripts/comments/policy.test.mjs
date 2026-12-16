@@ -146,6 +146,120 @@ test("parser-recovery JSX text containing raw comment markers is residue, not a 
   });
 });
 
+test("Annex B comments after marker-bearing JSX data are still reported", () => {
+  fixture(({ root, write, cli }) => {
+    const shapes = {
+      attribute: ['export const View = () => <div title="<!-- attribute -->">{">"}</div>;'],
+      "multiline-attribute": [
+        "export const View = () => (",
+        '  <div title="--> attribute">',
+        "    {1}",
+        "  </div>",
+        ");",
+      ],
+      expression: ['export const View = () => <span>{"<!-- expression -->"}</span>;'],
+      text: ["export const View = () => <p>price 10 --> 20</p>;"],
+    };
+    const expected = {};
+    for (const [name, data] of Object.entries(shapes)) {
+      for (const extension of ["jsx", "tsx"]) {
+        const lines = [...data, "<!-- explain the eager view", "export const eager = 1;",
+          "--> explain the lazy view", "export const lazy = 2;"];
+        write(`shape-${name}.${extension}`, `${lines.join("\n")}\n`);
+        expected[`shape-${name}.${extension}`] = [[data.length + 1, 1], [data.length + 3, 1]];
+      }
+    }
+    const { comments } = scan(root);
+    assert.equal(comments.length, 16);
+    for (const [file, positions] of Object.entries(expected)) {
+      assert.deepEqual(comments.filter((entry) => entry.file === file).map((entry) => [entry.line, entry.column]),
+        positions, file);
+    }
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /shape-attribute\.jsx:2:1: disallowed code comment: "<!-- explain the eager view"/);
+    assert.match(result.stderr, /shape-multiline-attribute\.tsx:6:1: disallowed code comment: "<!-- explain the eager view"/);
+    assert.match(result.stderr, /shape-expression\.tsx:4:1: disallowed code comment: "--> explain the lazy view"/);
+    assert.match(result.stderr, /16 new\/unbaselined comment/);
+  });
+});
+
+test("comment markers inside ordinary comments are reported once per comment node", () => {
+  fixture(({ root, write, cli }) => {
+    write("markers.ts", [
+      "/* block",
+      "  <!-- inside a block comment",
+      "  --> inside a block comment",
+      "*/",
+      "const value = 1; // --> trailing marker in a line comment",
+    ].join("\n"));
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => [entry.line, entry.column, entry.text.startsWith("/*")]),
+      [[1, 1, true], [5, 18, false]]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /markers\.ts:1:1: disallowed code comment/);
+    assert.match(result.stderr, /markers\.ts:5:18: disallowed code comment/);
+  });
+});
+
+test("comment markers in strings, templates, regexes, URLs, raw strings, and JSX text stay data", () => {
+  fixture(({ root, write, cli }) => {
+    const javascript = [
+      'const url = "https://example.test/?q=-->&x=<!--";',
+      "const quoted = '--> quoted arrow';",
+      "const template = `",
+      "--> template arrow at line start",
+      "<!-- template open at line start",
+      "`;",
+      "const regex = /-->|<!--/;",
+      "const interpolated = `prefix ${'-->'} suffix`;",
+      "export const value = 1;",
+    ].join("\n");
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) write(`data.${extension}`, javascript);
+    write("text.jsx", [
+      "export const View = () => (",
+      "  <pre>",
+      "    price --&gt; 20",
+      "    <code>--&gt; escaped</code>",
+      "  </pre>",
+      ");",
+    ].join("\n"));
+    write("text.tsx", [
+      "export const View = ({ text }: { text: string }) => (",
+      "  <div title=\"--> attribute\">{`--> template`}</div>",
+      ");",
+    ].join("\n"));
+    write("raw.rs", [
+      "fn main() {",
+      '    let raw = r#"',
+      "--> raw arrow at line start",
+      "<!-- raw open at line start",
+      '"#;',
+      '    let quoted = "--> string";',
+      "}",
+    ].join("\n"));
+    assert.deepEqual(scan(root).comments, []);
+    const result = cli();
+    assert.equal(result.status, 0, result.stderr);
+  });
+});
+
+test("comment-like JSX text that cannot parse stays unreported residue", () => {
+  fixture(({ root, write, cli }) => {
+    for (const extension of ["jsx", "tsx"]) {
+      write(`invalid.${extension}`, [
+        "const mid = <div>text <!-- mid --></div>;",
+        "const nested = <div><!-- jsx text --></div>;",
+        'const expression = <div>{">"} <!-- raw</div>;',
+        "export const value = 1;",
+      ].join("\n"));
+    }
+    assert.deepEqual(scan(root).comments, []);
+    assert.equal(cli().status, 0);
+  });
+});
+
 test("markup-quoting Annex B prose is reported, including closing tags", () => {
   fixture(({ root, write, cli }) => {
     write("tagged.ts", "const before = 1;\n<!-- keeps </span> wrapper balanced -->\nconst after = 3;\n");
