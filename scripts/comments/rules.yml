@@ -16,13 +16,13 @@ rule:
                   kind: jsx_element
                   stopBy: end
               - all:
-                  - regex: '^[ \t]*<!--'
-                  - regex: '-->[ \t]*</[A-Za-z][^<>]*>[ \t]*;?[ \t]*$'
-              - all:
-                  - regex: '^[ \t]*<!--'
-                  - regex: '</[A-Za-z]'
+                  - follows:
+                      kind: ERROR
+                      stopBy: neighbor
                   - not:
-                      regex: '-->'
+                      inside:
+                        kind: class_body
+                        stopBy: end
 ---
 id: typescript-comments
 language: TypeScript
@@ -34,9 +34,18 @@ rule:
     - all:
         - kind: html_comment
         - not:
-            inside:
-              kind: ERROR
-              stopBy: end
+            any:
+              - inside:
+                  kind: ERROR
+                  stopBy: end
+              - all:
+                  - follows:
+                      kind: ERROR
+                      stopBy: neighbor
+                  - not:
+                      inside:
+                        kind: class_body
+                        stopBy: end
 ---
 id: tsx-comments
 language: Tsx
@@ -56,13 +65,13 @@ rule:
                   kind: jsx_element
                   stopBy: end
               - all:
-                  - regex: '^[ \t]*<!--'
-                  - regex: '-->[ \t]*</[A-Za-z][^<>]*>[ \t]*;?[ \t]*$'
-              - all:
-                  - regex: '^[ \t]*<!--'
-                  - regex: '</[A-Za-z]'
+                  - follows:
+                      kind: ERROR
+                      stopBy: neighbor
                   - not:
-                      regex: '-->'
+                      inside:
+                        kind: class_body
+                        stopBy: end
 ---
 id: rust-comments
 language: Rust

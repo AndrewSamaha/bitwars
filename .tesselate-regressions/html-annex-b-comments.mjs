@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const checker = join(root, "scripts/comments/check.mjs");
 
 function installed() {
+  if (process.env.COMMENTS_REGRESSION_SKIP_INSTALL === "1") {
+    assert.ok(existsSync(join(root, "node_modules/@ast-grep/cli/ast-grep")));
+    return;
+  }
   const result = spawnSync("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], {
     cwd: root, stdio: "inherit",
   });

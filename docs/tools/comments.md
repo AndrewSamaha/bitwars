@@ -21,10 +21,13 @@ node scripts/validate-comments.mjs
 ```
 
 It works from any current directory, prints the candidate SHA, verifies pnpm,
-installs frozen dependencies without lifecycle hooks, runs parser/wrapper
-regressions, then runs `pnpm comments:check`. It fails fast and never updates the
-baseline or rewrites source. It does not validate gameplay, builds, engine
-protocols, browser behavior, or tick performance and starts no services.
+installs frozen dependencies without lifecycle hooks, runs `pnpm comments:test`
+and the checked-in Annex B regressions under `.tesselate-regressions/`, then
+runs `pnpm comments:check` and a `git diff --exit-code` on the baseline. The
+regressions reuse that install through `COMMENTS_REGRESSION_SKIP_INSTALL=1`
+instead of installing again. It fails fast and never updates the baseline or
+rewrites source. It does not validate gameplay, builds, engine protocols,
+browser behavior, or tick performance and starts no services.
 
 The PR `comments-check` job uses that same entry point. Custom Tesselate
 validation scripts must call `pnpm comments:check` after dependencies are
@@ -58,31 +61,44 @@ both. A detected `html_comment` is the raw span the parser recovered: an opening
 marker. Both opening and closing forms are reported with their own
 `file:line:column`.
 
-The rules suppress only parser-recovery shapes where a `html_comment` node is
-not a comment:
+The rules suppress a `html_comment` node only where the pinned parser's recovery
+shape shows it is not a comment. All guards are syntax ancestry or sibling
+relations; no regex matches against comment text:
 
-- Nodes nested in an `ERROR` subtree, which appear when `<!--`/`-->` occurs
-  inside a string, template, or regex literal.
-- Nodes nested in a `jsx_element` subtree, which is how JSX text, attribute
-  strings, and expression strings are represented.
-- Opening-form nodes whose recovered span swallows JSX markup: a `-->` followed
-  only by a closing tag and statement terminator, or a `</tag` with no `-->` on
-  the same span. The parser produces these when JSX text such as `text <!-- mid
-  --></div>;` is split around an inline element.
-- Closing-form nodes whose recovered span swallows a trailing closing tag.
+- Nodes anywhere inside an `ERROR` subtree. The parser wraps string, template,
+  and regex literals containing `<!--`/`-->` this way, and it also wraps JSX
+  attribute strings such as `<div title="<!-- note -->" />`.
+- Nodes anywhere inside a `jsx_element` subtree, which is how JSX text and
+  expression strings are represented (JavaScript/JSX and TSX grammars).
+- Nodes that begin immediately after an `ERROR` sibling, except inside a class
+  body. When JSX data on an earlier line contains a marker, the parser leaves
+  an `ERROR` sibling and re-emits a following top-level `html_comment`, so this
+  guard keeps that data from being reported. A class body is exempt because the
+  same recovery shape there belongs to a genuine comment.
 
-Real Annex B comments at statement position, including comments immediately
-before or after a JSX statement, are still reported. Comments that quote markup,
-such as `<!-- keeps </span> balanced -->`, are reported too. These guards are
-deliberately narrow string patterns on the recovered node text, chosen after
-probing the pinned parser rather than assuming raw text matching works.
+Verified with the pinned parser: JSX attribute strings, expression strings,
+escaped JSX text, and multiline attribute/child data containing markers are all
+silent. Annex B comments at statement position are reported with
+`file:line:column`, including prose that quotes markup such as
+`<!-- keeps </span> balanced -->` and `--> closing prose </p>`, comments
+immediately before or after a JSX statement, and comments inside function,
+class, and object-literal bodies. The same comment text yields the same verdict
+in every covered JavaScript/TypeScript extension.
 
-Because the `ERROR` guard is deliberately coarse, a real comment that the parser
-absorbs into a recovery subtree of otherwise unparsable source is not reported.
-Fix the syntax error first: the compiler and lint gates own parse validity, and
-this check never substitutes for them. Blanket-exempting everything the parser
-calls an error would be worse, because then string and template data would pass
-as comments.
+Residual undetected shapes are deliberate bounds of this coarse recovery model:
+
+- A real statement-position Annex B comment placed directly after a line whose
+  JSX attribute or expression data contains `<!--` or `-->` is absorbed by the
+  sibling guard and is not reported. Keep comment-like data out of JSX
+  attributes when an adjacent Annex B comment must be enforced.
+- A real comment that the parser absorbs into a recovery subtree of otherwise
+  unparsable source is not reported. Fix the syntax error first: the compiler
+  and lint gates own parse validity, and this check never substitutes for them.
+  Blanket-exempting everything the parser calls an error would be worse, because
+  then string and template data would pass as comments.
+- JSX text written as raw `<!-- ... -->` is not valid JSX; the parser recovers
+  it as an `html_comment` sibling of an `ERROR` node, so that invalid shape is
+  not reported. Use `&lt;!--` or an expression string for literal text.
 
 Comment-like text in strings, URLs, JavaScript regex literals, templates, JSX
 text/attributes, and Rust raw/byte strings is data, not a comment. Actual
@@ -180,10 +196,12 @@ identical text in identical code contexts within one file is indistinguishable;
 it shares a bounded count, never a global text-only allowance. A file rename
 requires explicit baseline review if its legacy comments must remain.
 
-Widening the rules to `html_comment` was reviewed against the pinned baseline:
-the authored tree contains no legacy `html_comment` occurrence, so that change
-added no entries. A future grammar or rule change must be reviewed the same way
-before any baseline entry is added.
+Widening the rules to `html_comment`, and later replacing the text-shape JSX
+recovery guards with structural `ERROR`/`jsx_element` ancestry and sibling
+guards, was reviewed against the pinned baseline each time: the authored tree
+contains no legacy `html_comment` occurrence, so neither change added entries.
+A future grammar or rule change must be reviewed the same way before any
+baseline entry is added.
 
 The baseline is immutable during check, tests, validation, and CI. There is no
 update/autofix script or environment-variable bypass. Future additions,

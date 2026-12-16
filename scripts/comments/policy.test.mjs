@@ -109,14 +109,13 @@ const comparison = 4 < 5;
   });
 });
 
-test("single-line JSX text that resembles an HTML comment is data, not a reported comment", () => {
+test("parser-recovery JSX text containing raw comment markers is residue, not a reported comment", () => {
   fixture(({ root, write, cli }) => {
     write("inline.jsx", [
       "const mid = <div>text <!-- mid --></div>;",
       "const nested = <div><!-- jsx text --></div>;",
       "const expression = <div>{\">\"} <!-- raw</div>;",
       "const tagged = <p>see <!-- here</p>;",
-      "const selfClosing = <div title=\"<!-- attribute -->\" />;",
       "const fragment = <>{[1].map((item) => <b key={item}>{item}</b>)}</>;",
       "export const value = 1;",
     ].join("\n"));
@@ -133,23 +132,97 @@ test("single-line JSX text that resembles an HTML comment is data, not a reporte
       "--> documented rationale end",
       "const after = 3;",
     ].join("\n"));
-    write("tagged.ts", [
-      "const before = 1;",
-      "<!-- keeps </span> wrapper balanced -->",
-      "const after = 3;",
-    ].join("\n"));
     write("clean.tsx", "const clean = <div>{/* intentional */}</div>;\nexport const value = 4;\n");
     const { comments } = scan(root);
     assert.deepEqual(comments.map((entry) => [entry.file, entry.text]), [
       ["anchored.js", "<!-- documented rationale"],
       ["anchored.js", "--> documented rationale end"],
       ["clean.tsx", "/* intentional */"],
-      ["tagged.ts", "<!-- keeps </span> wrapper balanced -->"],
     ]);
     const result = cli();
     assert.equal(result.status, 1);
     assert.match(result.stderr, /anchored\.js:2:1: disallowed code comment/);
-    assert.match(result.stderr, /4 new\/unbaselined comment/);
+    assert.match(result.stderr, /3 new\/unbaselined comment/);
+  });
+});
+
+test("markup-quoting Annex B prose is reported, including closing tags", () => {
+  fixture(({ root, write, cli }) => {
+    write("tagged.ts", "const before = 1;\n<!-- keeps </span> wrapper balanced -->\nconst after = 3;\n");
+    write("tagged.js", "const before = 1;\n<!-- avoids </script> confusion\nconst after = 3;\n");
+    write("tagged.cjs", "const before = 1;\n<!-- notes on </template> handling\nconst after = 3;\n");
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => entry.text).sort(), [
+      "<!-- avoids </script> confusion",
+      "<!-- keeps </span> wrapper balanced -->",
+      "<!-- notes on </template> handling",
+    ]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /tagged\.js:2:1: disallowed code comment: "<!-- avoids <\/script> confusion"/);
+    assert.match(result.stderr, /tagged\.cjs:2:1: disallowed code comment: "<!-- notes on <\/template> handling"/);
+  });
+});
+
+test("the same Annex B statement text yields the same verdict in every JavaScript extension", () => {
+  fixture(({ root, write, cli }) => {
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      write(`same.${extension}`,
+        "export const before = 1;\n<!-- avoid </b> confusion in templates\nexport const value = 2;\n");
+    }
+    const { comments } = scan(root);
+    assert.equal(comments.length, 8);
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      const found = comments.filter((entry) => entry.file === `same.${extension}`);
+      assert.deepEqual(found.map((entry) => [entry.line, entry.column]), [[2, 1]], extension);
+    }
+    const result = cli();
+    assert.equal(result.status, 1);
+    for (const extension of ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]) {
+      assert.match(result.stderr, new RegExp(`same\\.${extension}:2:1: disallowed code comment`), extension);
+    }
+  });
+});
+
+test("Annex B comments in function, class, and object bodies are reported", () => {
+  fixture(({ root, write, cli }) => {
+    write("body.ts", "class C {\n  m() {}\n  <!-- class body comment\n}\n");
+    write("body-fn.ts", "function f() {\n  <!-- function body comment\n  return 1;\n}\n");
+    write("body-obj.ts", "const o = {\n  <!-- object literal comment\n  x: 1,\n};\n");
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => [entry.file, entry.line, entry.column]), [
+      ["body-fn.ts", 2, 3],
+      ["body-obj.ts", 2, 3],
+      ["body.ts", 3, 3],
+    ]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /body\.ts:3:3: disallowed code comment/);
+    assert.match(result.stderr, /body-fn\.ts:2:3: disallowed code comment/);
+  });
+});
+
+test("valid JSX attribute and expression strings containing comment markers are data", () => {
+  fixture(({ root, write, cli }) => {
+    write("multiline.tsx", [
+      "export const View = () => (",
+      "  <div",
+      '    aria-label="--> arrow"',
+      '    title="<!-- note -->"',
+      "  >",
+      '    {"<!-- child string -->"}',
+      "  </div>",
+      ");",
+    ].join("\n") + "\n");
+    write("single.tsx", 'export const single = <div title="<!-- attribute -->" />;\n');
+    write("expression.tsx", 'export const expression = <span>{"<!-- expression -->"}</span>;\n');
+    write("escaped.tsx", "export const escaped = <p>step 1 --&gt; 2 and &lt;!-- literal</p>;\n");
+    write("valid.jsx", [
+      'export const attribute = <div title="<!-- attribute -->" />;',
+      'export const expression = <span>{"<!-- expression -->"}</span>;',
+    ].join("\n") + "\n");
+    assert.deepEqual(scan(root).comments, []);
+    assert.equal(cli().status, 0);
   });
 });
 
