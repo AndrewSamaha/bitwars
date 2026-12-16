@@ -143,15 +143,6 @@ function dataKind(ruleId) {
   return entry[1];
 }
 
-function spansByFile(root, files, ruleFile) {
-  const spans = new Map(files.map((file) => [file, []]));
-  if (files.length === 0) return spans;
-  for (const node of scanMatches(files, ruleFile, root)) {
-    spans.get(node.file).push({ ...node.range.byteOffset, kind: dataKind(node.ruleId) });
-  }
-  return spans;
-}
-
 function maskedFiles(root, files) {
   const scratch = mkdtempSync(join(tmpdir(), "bitwars-comments-recovery-"));
   const masked = [];
@@ -215,21 +206,18 @@ export function scan(root) {
     if (!known.has(match.file)) known.set(match.file, []);
     const span = { file: match.file, start: match.range.byteOffset.start, end: match.range.byteOffset.end,
       text: match.text, language: match.language, line: match.range.start.line + 1, column: match.range.start.column + 1 };
-    if (htmlCommentRule.test(match.ruleId)) {
-      const marker = markerIn(span, tokensIn(source(match.file), true));
-      if (!marker) {
-        known.get(match.file).push(span);
-        continue;
-      }
-      if (covered(marker.offset, jsxResidue.get(match.file) ?? [])) continue;
-      const bytes = source(match.file);
-      known.get(match.file).push({ ...span, start: marker.offset,
-        end: Math.min(span.end, lineEnd(bytes, marker.offset)),
-        text: bytes.subarray(marker.offset, Math.min(span.end, lineEnd(bytes, marker.offset))).toString(),
-        line: lineColumn(bytes, marker.offset).line, column: lineColumn(bytes, marker.offset).column });
+    const marker = htmlCommentRule.test(match.ruleId)
+      ? markerIn(span, tokensIn(source(match.file), true)) : undefined;
+    if (!marker) {
+      known.get(match.file).push(span);
       continue;
     }
-    known.get(match.file).push(span);
+    if (covered(marker.offset, jsxResidue.get(match.file) ?? [])) continue;
+    const bytes = source(match.file);
+    const end = Math.min(span.end, lineEnd(bytes, marker.offset));
+    const { line, column } = lineColumn(bytes, marker.offset);
+    known.get(match.file).push({ ...span, start: marker.offset, end,
+      text: bytes.subarray(marker.offset, end).toString(), line, column });
   }
   for (const [file, found] of markers) {
     const bytes = source(file);
