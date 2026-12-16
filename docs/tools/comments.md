@@ -188,9 +188,9 @@ An identity is `(repository-relative filename, exact comment text, before,
 after)`. Text normalizes CRLF to LF and trims trailing whitespace. Each anchor
 is up to three adjacent nonblank code lines before/after the comment, trimmed
 at line edges. Anchors are computed from a temporary in-memory copy with only
-parser-identified comment spans blanked (newlines preserved); regexes do not
-strip source. Byte offsets preserve Unicode correctness. Nothing is written
-back to source.
+parser-identified comment spans blanked (newlines preserved), so anchor text is
+derived from syntax, not from stripping source with patterns. Byte offsets
+preserve Unicode correctness. Nothing is written back to source.
 
 Each baseline count can be consumed only that many times in its own identity.
 Deleting a comment is fine; copying it adds an occurrence and fails. Different
