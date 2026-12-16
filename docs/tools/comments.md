@@ -22,10 +22,11 @@ node scripts/validate-comments.mjs
 
 It works from any current directory, prints the candidate SHA, verifies pnpm,
 installs frozen dependencies without lifecycle hooks, runs `pnpm comments:test`
-and the checked-in Annex B regressions under `.tesselate-regressions/`, then
-runs `pnpm comments:check` and a `git diff --exit-code` on the baseline. The
-regressions reuse that install through `COMMENTS_REGRESSION_SKIP_INSTALL=1`
-instead of installing again. It fails fast and never updates the baseline or
+and the three checked-in regressions under `.tesselate-regressions/`
+(`html-annex-b-empty-baseline.cjs`, `comment-closing-tag-prose.cjs`, and
+`comment-after-jsx-data.cjs`), then runs `pnpm comments:check` and a
+`git diff --exit-code` on the baseline. The regressions reuse that install
+through `COMMENTS_REGRESSION_SKIP_INSTALL=1` instead of installing again. It fails fast and never updates the baseline or
 rewrites source. It does not validate gameplay, builds, engine protocols,
 browser behavior, or tick performance and starts no services.
 
