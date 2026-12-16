@@ -23,6 +23,7 @@ run("node", [".tesselate-regressions/html-annex-b-statement-comments.mjs"], afte
 run("node", [".tesselate-regressions/html-annex-b-empty-baseline.cjs"], afterInstall);
 run("node", [".tesselate-regressions/comment-closing-tag-prose.cjs"], afterInstall);
 run("node", [".tesselate-regressions/comment-after-jsx-data.cjs"], afterInstall);
+run("node", [".tesselate-regressions/comment-masked-string-bypass.cjs"], afterInstall);
 run("pnpm", ["comments:check"]);
 run("git", ["diff", "--exit-code", "HEAD", "--", "scripts/comments/baseline.json"]);
 console.log("Service-free comment-tooling validation passed. Gameplay, builds, live services, and tick performance are not validated.");

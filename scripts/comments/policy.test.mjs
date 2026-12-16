@@ -532,3 +532,81 @@ test("unrelated code shifts outside anchors do not invalidate legacy occurrences
     assert.equal(cli().status, 0);
   });
 });
+
+test("a masked-parser data span never grandfathers a parsed comment in the same file", () => {
+  fixture(({ root, write, baseline, cli }) => {
+    const padding = ["const first = 1;", "const second = 2;", "const third = 3;"];
+    const variants = [
+      ["stray-backtick", "js", "<!-- legacy note with ` stray backtick", "const tail = `closing template`;"],
+      ["unpaired-backtick", "jsx", "<!-- legacy note with ` unpaired tick", "const tail = `paired template`;"],
+      ["apostrophe", "ts", "<!-- legacy note doesn't parse cleanly", "const tail = 'single quoted';"],
+      ["double-quote", "tsx", '<!-- legacy note with "unpaired double quote', "const tail = `template`;"],
+    ];
+    baseline(variants.map(([name, extension, legacy]) => ({
+      file: `legacy-${name}.${extension}`, text: legacy, before: "const before = 1;",
+      after: padding.join("\n"), count: 1,
+    })));
+    const saved = readFileSync(join(root, "scripts/comments/baseline.json"), "utf8");
+    for (const [name, extension, legacy, tail] of variants) {
+      write(`legacy-${name}.${extension}`, ["const before = 1;", legacy, ...padding,
+        "<!-- brand new explanatory comment", tail].join("\n") + "\n");
+    }
+    const result = cli();
+    assert.equal(result.status, 1);
+    for (const [name, extension] of variants) {
+      assert.match(result.stderr,
+        new RegExp(`legacy-${name}\\.${extension}:6:1: disallowed code comment: "<!-- brand new explanatory comment"`),
+        result.stderr);
+    }
+    assert.match(result.stderr, /4 new\/unbaselined comment/);
+    assert.equal(readFileSync(join(root, "scripts/comments/baseline.json"), "utf8"), saved);
+  });
+});
+
+test("newly authored marker comments are reported even after a template literal later in the file", () => {
+  fixture(({ root, write, cli }) => {
+    write("fresh.js", ["const before = 1;", "<!-- first fresh comment", "const middle = 2;",
+      "<!-- second fresh comment", "const tail = `template`;"].join("\n") + "\n");
+    write("fresh.ts", ["const before = 1;", "<!-- first fresh comment", "const middle = 2;",
+      "<!-- second fresh comment", "const tail = 'quoted';"].join("\n") + "\n");
+    const { comments } = scan(root);
+    assert.deepEqual(comments.map((entry) => [entry.file, entry.line]), [
+      ["fresh.js", 2], ["fresh.js", 4], ["fresh.ts", 2], ["fresh.ts", 4],
+    ]);
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /fresh\.js:2:1: disallowed code comment: "<!-- first fresh comment"/);
+    assert.match(result.stderr, /fresh\.ts:4:1: disallowed code comment: "<!-- second fresh comment"/);
+    assert.match(result.stderr, /4 new\/unbaselined comment/);
+  });
+});
+
+test("multiline marker-bearing JSX data stays silent while a following Annex B comment fails", () => {
+  fixture(({ root, write, cli }) => {
+    write("view.jsx", [
+      'export const View = () => <div title="<!-- attribute -->">',
+      '  {"body"}',
+      "</div>;",
+    ].join("\n") + "\n");
+    write("data.tsx", [
+      'const url = "https://example.test/<!-- path -->";',
+      "const template = `",
+      "  --> template close",
+      "`;",
+      "export const value = 1;",
+    ].join("\n") + "\n");
+    assert.deepEqual(scan(root).comments, []);
+    assert.equal(cli().status, 0);
+    write("followed.jsx", [
+      'export const View = () => <div title="<!-- attribute -->">',
+      '  {"body"}',
+      "</div>;",
+      "<!-- explain the eager view",
+      "export const eager = 1;",
+    ].join("\n") + "\n");
+    const result = cli();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /followed\.jsx:4:1: disallowed code comment: "<!-- explain the eager view"/);
+    assert.match(result.stderr, /1 new\/unbaselined comment/);
+  });
+});
