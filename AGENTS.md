@@ -9,7 +9,7 @@ game-query provides authoritative inspection without logging in as a player.
 
 ## Code comments
 
-Do not add explanatory code comments in authored code. Use clear names and
+Do not add code comments in authored code. Use clear names and
 structure; put rationale in docs instead. Preserve required compiler/tooling
 directives, legal notices, existing Rust doctests, and generated files. Follow
 the narrow allowlist and legacy-baseline policy in

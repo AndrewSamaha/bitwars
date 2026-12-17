@@ -1,49 +1,49 @@
 id: javascript-comments
 language: JavaScript
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: comment
 ---
 id: javascript-html-comments
 language: JavaScript
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: html_comment
 ---
 id: typescript-comments
 language: TypeScript
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: comment
 ---
 id: typescript-html-comments
 language: TypeScript
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: html_comment
 ---
 id: tsx-comments
 language: Tsx
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: comment
 ---
 id: tsx-html-comments
 language: Tsx
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   kind: html_comment
 ---
 id: rust-comments
 language: Rust
 severity: hint
-message: No new explanatory code comments; put rationale in docs.
+message: No new code comments; put rationale in docs.
 rule:
   any:
     - kind: line_comment

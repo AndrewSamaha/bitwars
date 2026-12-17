@@ -1,6 +1,6 @@
 # Authored-code comment policy
 
-Do not add explanatory code comments. Prefer clear names and structure; put
+Do not add code comments. Prefer clear names and structure; put
 rationale, design notes, and usage examples in docs. Do not bulk-remove legacy
 comments or Rust doctests. Never rewrite generated code to satisfy this check.
 
@@ -213,7 +213,7 @@ recognized directive does not validate its placement or authorize its use.
 `scripts/comments/baseline.json` records 2,654 existing disallowed comment
 occurrences in 235 filenames (2,636 distinct entries) inherited from
 `main@dc6d34998cc1d78da417cf40825a79687cc9179d`. Initial anchors reflect the
-introduced tooling/wiring snapshot; no new explanatory comments were added.
+introduced tooling/wiring snapshot; no new comments were added.
 Each entry stores the filename, full parsed comment source, preceding and
 following code anchors, and an explicit occurrence count. Entries are sorted
 lexicographically by the JSON identity tuple; there are no timestamps or line
