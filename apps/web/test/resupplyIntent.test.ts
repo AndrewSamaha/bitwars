@@ -44,9 +44,8 @@ it("runs Resupply → Move → Build in order and sends each command once", asyn
   terminal(queue, resupply.clientCmdId);
   await queue.whenSubmitted();
   expect(send.mock.calls.map(([command]) => command.kind)).toEqual(["Resupply", "Move"]);
-  terminal(queue, resupply.clientCmdId); // duplicate completion must not advance again
+  terminal(queue, resupply.clientCmdId);
   const move = queue.getEntityState(1).active!;
-  // Route removal may arrive before its completion event.
   queue.applyMoveOrders([], [{ entity_id: 1, player_id: "me", client_cmd_id: move.clientCmdId }]);
   terminal(queue, move.clientCmdId);
   await queue.whenSubmitted();
@@ -111,7 +110,7 @@ it("reconnect resumes a completed resupply plan and discards plans replaced in a
     queue.handleResupplyCommand(1, 2, { energy: 50 });
     const root = queue.getEntityState(1).active!.clientCmdId;
     queue.handleBuildCommand(1, "waypoint", true);
-    terminal(queue, root, 2); // accepted, so reconciliation can inspect server state
+    terminal(queue, root, 2);
     await queue.whenSubmitted();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
       last_processed_client_seq: 1,
@@ -139,3 +138,4 @@ it("does not send follow-up work after resupply submission fails", async () => {
   expect(queue.getEntityState(1).queuedOrders).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
 });
+

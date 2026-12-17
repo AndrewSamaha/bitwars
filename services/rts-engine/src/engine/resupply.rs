@@ -1,4 +1,3 @@
-//! One-trip loading of physical cargo to absolute inventory targets.
 use super::{resource_amount, set_resource_amount, ContentPack, Engine};
 use crate::pb;
 
@@ -266,3 +265,4 @@ mod tests {
         assert_eq!(resource_amount(&entities[0], "minerals"), 10.0);
     }
 }
+

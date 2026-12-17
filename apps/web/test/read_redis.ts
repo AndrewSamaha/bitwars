@@ -1,6 +1,3 @@
-// apps/web/test/read_redis.ts
-// Standalone Node script to read snapshot and recent events from Redis
-// and decode using protobuf-es schemas from @bitwars/shared
 
 import Redis from "ioredis";
 import dotenv from "dotenv";
@@ -8,7 +5,6 @@ import path from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { SnapshotSchema } from "@bitwars/shared/gen/snapshot_pb";
 import { EventsStreamRecordSchema } from "@bitwars/shared/gen/intent_pb";
-// Do not use the shared app client here; create a dedicated client with Buffer replies
 
 function getEnv(name: string, fallback: string): string {
   const v = process.env[name];
@@ -78,14 +74,12 @@ async function readRecentEvents(client: Redis, gameId: string, count = 10) {
     };
     if (Array.isArray(fields)) {
       if (fields.length > 0 && Array.isArray(fields[0])) {
-        // [[field, value], ...]
         for (const pair of fields) {
           const f = pair?.[0];
           const v = pair?.[1];
           if (parseFieldName(f) === "data") { data = coerceVal(v); if (data) break; }
         }
       } else {
-        // [field, value, ...]
         for (let i = 0; i < fields.length - 1; i += 2) {
           const f = fields[i];
           const v = fields[i + 1];
@@ -93,7 +87,6 @@ async function readRecentEvents(client: Redis, gameId: string, count = 10) {
         }
       }
     } else if (fields && typeof fields === "object") {
-      // RESP3 map/object
       for (const [k, v] of Object.entries(fields)) {
         if (k === "data") { data = coerceVal(v); break; }
       }
@@ -140,13 +133,10 @@ async function readRecentEvents(client: Redis, gameId: string, count = 10) {
 }
 
 async function main() {
-  // Load env from likely locations (do not override already-set vars)
   const envCandidates = [
     path.resolve(process.cwd(), ".env"),
     path.resolve(process.cwd(), ".env.local"),
-    // When running from monorepo root
     path.resolve(process.cwd(), "../../.env"),
-    // Relative to this script's directory
     path.resolve(__dirname, "../../../.env"),
     path.resolve(__dirname, "../.env.local"),
   ];
@@ -161,7 +151,6 @@ async function main() {
 
   console.log("[read_redis] config", { GAME_ID, REDIS_URL, cwd: process.cwd() });
 
-  // Dedicated ioredis client
   const client = new Redis(REDIS_URL);
   client.on("error", (err: unknown) => console.error("Redis Client Error", err));
   console.log("[read_redis] connected");
@@ -175,7 +164,7 @@ async function main() {
     await readRecentEvents(client, GAME_ID, 10);
   } catch (e) {
     console.error(e);
-  } 
+  }
   try { await client.quit(); } catch {}
 }
 
@@ -183,3 +172,4 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+

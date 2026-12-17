@@ -49,8 +49,6 @@ import EntityDetailPanel from "@/features/hud/components/EntityDetailPanel";
 import { HUDProvider, useHUD } from "@/features/hud/components/HUDContext";
 import { hudKeys } from "@/features/input-actions";
 
-// Model window-capture -> target -> window-bubble from actual registrations.
-// The bubble probe is not Stage; native browser delivery belongs to integration.
 class KeyWindow extends EventTarget {
   private readonly keyCapture = new EventTarget();
 
@@ -71,7 +69,6 @@ class KeyWindow extends EventTarget {
   }
 
   deliverKey(event: Event, target: EventTarget, stopped: () => boolean) {
-    // In a browser event.target is the same node at all three phases.
     Object.defineProperty(event, "target", { value: target });
     this.keyCapture.dispatchEvent(event);
     if (!stopped()) target.dispatchEvent(event);
@@ -105,7 +102,6 @@ const clickAction = async (name: string) => { await act(async () => { actionButt
 const buttons = () => root.root.findAllByType("button");
 const buttonWith = (text: string) => buttons().find(button => textOf(button).includes(text))!;
 const clickOption = async (button: ReactTestInstance, shiftKey = false) => {
-  // Test renderer does not implement native disabled event delivery.
   if (button.props.disabled) return;
   await act(async () => { button.props.onClick({ shiftKey }); });
 };
@@ -121,8 +117,6 @@ const deliverKey = async (key: string, options: KeyOptions = {}) => {
   const atTarget = vi.fn((_claimed: boolean) => {});
   target.addEventListener("keydown", event => atTarget(event.defaultPrevented));
   bubble.mockClear();
-  // A browser KeyboardEvent always carries boolean modifier flags; a bare Event
-  // leaves them undefined, which would silently skip the handler's Shift branch.
   const event = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }),
     { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, keyboard, { key });
   const stop = vi.spyOn(event, "stopImmediatePropagation");
@@ -270,7 +264,7 @@ it("retains readiness, prevented, editable, chord, and exact Escape guards", asy
   fixture.ready = false;
   await refresh();
   expect(await press("m")).toBe(false);
-  await clickAction("move"); // Shortcut-only guards do not affect clicks.
+  await clickAction("move");
   expect(highlighted()).toEqual(["move"]);
   fixture.ready = true;
   fixture.connected = false;
@@ -330,7 +324,7 @@ it("falls back to toggling Build when its B slot is empty and leaves B to Upgrad
 });
 
 it("claims an unaffordable populated slot, blocks its disabled click, but admits Shift-build", async () => {
-  fixture.definition.builds = blueprints(5); // A is slot 4, where it would otherwise trigger Assign.
+  fixture.definition.builds = blueprints(5);
   fixture.blueprintCosts.set("unit-4", { food: 99 });
   await refresh();
   await clickAction("build");
@@ -350,10 +344,10 @@ it("claims an unaffordable populated slot, blocks its disabled click, but admits
   fixture.definition.builds = blueprints(4);
   await refresh();
   await clickAction("build");
-  expect(await press("w")).toBe(true); // A populated slot still executes normally.
+  expect(await press("w")).toBe(true);
   expect(fixture.queue.handleBuildCommand.mock.calls.at(-1)).toEqual([41, "unit-1", false]);
   await clickAction("build");
-  expect(await press("a")).toBe(true); // Empty slot falls through to top-level Assign.
+  expect(await press("a")).toBe(true);
   expect(highlighted()).toEqual(["assign"]);
   expect(fixture.queue.handleBuildCommand).toHaveBeenCalledTimes(2);
 });
@@ -521,3 +515,4 @@ it("keeps open-picker shortcut restrictions off enabled Self-Destruct and Jettis
   expect(fixture.queue.handleSelfDestructCommand).not.toHaveBeenCalled();
   expect(hasText("intent: collect")).toBe(true);
 });
+

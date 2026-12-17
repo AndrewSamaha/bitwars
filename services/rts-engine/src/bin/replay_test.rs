@@ -1,9 +1,3 @@
-//! Named replay test runner: `replay_test <name> [--golden]`
-//!
-//! Each named test is a scenario with: beginning world state, entities,
-//! predefined intents (with accept ticks), and predefined number of ticks.
-//! Runs against the in-memory sim engine (no Redis), asserts final world hash.
-//! Use --golden to print expected hash and JSON for a new scenario.
 
 use anyhow::{Context, Result};
 use sim::codec::to_sorted_json;
@@ -14,7 +8,6 @@ use sim::{Engine, IntentEnvelope};
 use std::env;
 use std::process::ExitCode;
 
-/// Fixed 16 bytes for deterministic replay (UUIDv7-sized)
 const FIXED_UUID: [u8; 16] = [0x00; 16];
 
 fn make_move_envelope(
@@ -30,7 +23,7 @@ fn make_move_envelope(
         client_seq: 1,
         server_tick: accept_tick,
         protocol_version: 1,
-        policy: 0, // REPLACE_ACTIVE
+        policy: 0,
         payload: Some(Payload::Move(MoveToLocationIntent {
             entity_id,
             target: Some(Vec2 {
@@ -43,7 +36,6 @@ fn make_move_envelope(
     }
 }
 
-/// Scenario: beginning state + intents (tick, envelope) + total ticks + golden hash/JSON
 struct ReplayScenario {
     name: &'static str,
     initial_state: WorldState,
@@ -110,7 +102,6 @@ fn run_scenario(scenario: &ReplayScenario) -> Result<(u64, String)> {
     Ok((hash, json))
 }
 
-/// Print first differing entity id + fields between expected and actual JSON.
 fn print_minimal_diff(expected_json: &str, actual_json: &str) {
     let expected: serde_json::Value = match serde_json::from_str(expected_json) {
         Ok(v) => v,
@@ -230,3 +221,4 @@ fn main() -> Result<ExitCode> {
 
     Ok(ExitCode::SUCCESS)
 }
+

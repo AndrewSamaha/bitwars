@@ -7,13 +7,11 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   return image;
 }
 
-/** Build color-only masks from the published sprite and its primary selection. */
 export async function playerColorMaskCanvases(baseUrl: string, primaryUrl: string, secondaryBrightnessThreshold = DEFAULT_SECONDARY_BRIGHTNESS_THRESHOLD, invariantsUrl?: string | null) {
   const [baseImage, primaryImage, invariantsImage] = await Promise.all([loadImage(baseUrl), loadImage(primaryUrl), invariantsUrl ? loadImage(invariantsUrl) : Promise.resolve(null)]);
   return playerColorMaskCanvasesFromImages(baseImage, primaryImage, secondaryBrightnessThreshold, invariantsImage);
 }
 
-/** Reuse already hash-verified images instead of fetching masks a second time. */
 export function playerColorMaskCanvasesFromImages(baseImage: HTMLImageElement, primaryImage: HTMLImageElement, secondaryBrightnessThreshold = DEFAULT_SECONDARY_BRIGHTNESS_THRESHOLD, invariantsImage?: HTMLImageElement | null) {
   const width = baseImage.naturalWidth;
   const height = baseImage.naturalHeight;
@@ -49,3 +47,4 @@ export function playerColorMaskCanvasesFromImages(baseImage: HTMLImageElement, p
   secondary.context.putImageData(secondary.pixels, 0, 0);
   return { primary: primary.canvas, secondary: secondary.canvas };
 }
+

@@ -1,9 +1,7 @@
-//! Scenario commands are applied between ticks; validation precedes replacement.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Build and place the requester before replacing any live state.
 fn regenerated_world(
     config: &SpawnConfig,
     content: &ContentPack,
@@ -195,7 +193,6 @@ impl Scenario {
                 resource_deposit,
                 resources: None,
             };
-            // Saved legacy stock may exceed capacity; only inflows enforce capacity.
             for (resource, amount) in &source.resources {
                 if !content.resource_types.contains_key(resource)
                     || !amount.is_finite()
@@ -218,7 +215,6 @@ impl Scenario {
                 {
                     bail!("invalid legacy cargo on entity {}", source.id);
                 }
-                // Preserve legacy shipments, even if the combined stock exceeds capacity.
                 let amount = resource_amount(&entity, &cargo.resource) + cargo.amount as f64;
                 set_resource_amount(&mut entity, &cargo.resource, amount);
             }
@@ -295,7 +291,6 @@ impl Engine {
         scenario: Scenario,
         bindings: BTreeMap<String, String>,
     ) -> Result<()> {
-        // Validate and allocate everything that can fail before touching the live world.
         let content = self
             .content
             .as_ref()
@@ -359,7 +354,6 @@ impl Engine {
             steps: 0,
         };
         self.loaded_scenario = scenario;
-        // Clear the saved template as well when returning to procedural play.
         self.redis
             .save_scenario_template(&serde_json::to_string(&self.loaded_scenario)?)
             .await?;
@@ -369,7 +363,6 @@ impl Engine {
                 .publish_world_reset(&self.scenario_runtime.run_id)
                 .await?,
         );
-        // A bootstrap with the new run ID ignores its own reset marker.
         self.scenario_snapshot().await
     }
     fn capture_scenario(&self, cmd: &Command) -> Result<Scenario> {
@@ -430,7 +423,6 @@ impl Engine {
             .collect();
         owners.sort();
         owners.dedup();
-        // The requesting player's slot is always first for convenient loading.
         owners.retain(|owner| owner != &cmd.player_id);
         owners.insert(0, cmd.player_id.clone());
         let slots: BTreeMap<_, _> = owners
@@ -571,7 +563,6 @@ impl Engine {
     }
     pub(super) async fn process_scenario_controls(&mut self) -> Result<bool> {
         self.redis.publish_engine_heartbeat().await?;
-        // ponytail: one global world, at most eight controls per tick; isolate worlds if concurrent scenarios become necessary.
         for _ in 0..8 {
             let Some(raw) = self.redis.pop_scenario_command().await? else {
                 break;
@@ -633,7 +624,7 @@ mod inventory_tests {
         for kind in ["star_yellow", "theta"] {
             let expected: usize = config.global_neutral_fields.iter().filter(|f| f.entity_type_id == kind).map(|f| f.count).sum();
             let actual = state.entities.iter().filter(|e| e.entity_type_id == kind).count();
-            assert!(actual >= expected); // Start fallback can add an extra star.
+            assert!(actual >= expected);
         }
         config.resource_amounts.get_mut("planet_blue").unwrap().average = 0.0;
         assert!(regenerated_world(&config, &content, &player, &mut rand::rngs::StdRng::seed_from_u64(42)).is_err());
@@ -679,7 +670,6 @@ entities:
 "#).unwrap();
         for remaining in [5597.209548398094, 1.0, 0.0] {
             let original = pb::ResourceDeposit { amount: 7774.054089483202, remaining };
-            // Use the same conversion as bookmark capture, then persist and reload YAML.
             scenario.entities[0].resource_deposit = Some((&original).into());
             let yaml = serde_yaml::to_string(&scenario).unwrap();
             let restored: Scenario = serde_yaml::from_str(&yaml).unwrap();
@@ -738,3 +728,4 @@ entities:
         }
     }
 }
+

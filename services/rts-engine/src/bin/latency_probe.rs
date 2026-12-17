@@ -1,8 +1,3 @@
-// Latency probe CLI: send 100 Move intents, measure submit → first lifecycle event (RECEIVED/ACCEPTED),
-// report p50/p95 and write JSON to ./.metrics/m0.1/
-//
-// We use two Redis connections: a reader blocks on XREAD "$" *before* we publish, so we don't miss
-// lifecycle events that the engine emits while we're still publishing.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -56,7 +51,6 @@ async fn main() -> Result<()> {
     io_env::load_env();
 
     let args: Vec<String> = std::env::args().collect();
-    // Skip leading "--" (e.g. from pnpm run latency:probe -- testgameid 1 30)
     let pos_args: Vec<&str> = args
         .iter()
         .skip(1)
@@ -81,7 +75,6 @@ async fn main() -> Result<()> {
         .unwrap_or(DEFAULT_TIMEOUT_SECS);
     let redis_url = get_env("GAMESTATE_REDIS_URL", "redis://127.0.0.1:6379");
 
-    // Two connections: one for publishing, one for reading (reader must be blocking on XREAD before we publish)
     let mut client_pub = RedisClient::connect(&redis_url, game_id.clone()).await?;
     let client_sub = RedisClient::connect(&redis_url, game_id.clone()).await?;
 
@@ -94,14 +87,13 @@ async fn main() -> Result<()> {
 
     let (ready_tx, ready_rx) = oneshot::channel::<()>();
 
-    // Spawn reader first: block on XREAD "$" so we're listening before any lifecycle events arrive
     let reader_submit_times = submit_times.clone();
     let reader_latencies = latencies.clone();
     let reader_deadline = deadline;
     let reader_handle = tokio::spawn(async move {
         let mut last_id = "$".to_string();
         let mut reader = client_sub;
-        let _ = ready_tx.send(()); // signal we're about to block on XREAD
+        let _ = ready_tx.send(());
         while reader_latencies.lock().await.len() < NUM_INTENTS && Instant::now() < reader_deadline
         {
             let block_ms = (reader_deadline - Instant::now())
@@ -140,11 +132,8 @@ async fn main() -> Result<()> {
         }
     });
 
-    // Wait until reader is blocking on XREAD "$" so we don't miss lifecycle events
     let _ = ready_rx.await;
 
-    // Publish 100 Move intents, recording submit time per client_cmd_id (reader is already blocking on events).
-    // Space out publishes by 1ms so UUIDv7 client_cmd_ids differ (engine dedupes by client_cmd_id).
     println!(
         "Publishing {} Move intents (entity_id={})...",
         NUM_INTENTS, entity_id
@@ -166,7 +155,7 @@ async fn main() -> Result<()> {
         };
         let envelope = IntentEnvelope {
             client_cmd_id: client_cmd_id.clone(),
-            intent_id: vec![], // server assigns
+            intent_id: vec![],
             player_id: player_id.clone(),
             client_seq: seq as u64,
             server_tick: 0,
@@ -176,14 +165,13 @@ async fn main() -> Result<()> {
         };
 
         client_pub.publish_intent_envelope(&envelope).await?;
-        tokio::time::sleep(Duration::from_millis(1)).await; // avoid duplicate UUIDv7 in same ms
+        tokio::time::sleep(Duration::from_millis(1)).await;
     }
 
-    // Wait for reader to collect 100 latencies or hit deadline
     while latencies.lock().await.len() < NUM_INTENTS && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let _ = reader_handle.await; // let reader task finish
+    let _ = reader_handle.await;
 
     let latencies_vec: Vec<Duration> = latencies.lock().await.clone();
     let num_measured = latencies_vec.len();
@@ -206,7 +194,6 @@ async fn main() -> Result<()> {
     let min_ms = sorted_ms.first().copied().unwrap_or(0.0);
     let max_ms = sorted_ms.last().copied().unwrap_or(0.0);
 
-    // Write JSON to ./.metrics/m0.1/
     let metrics_dir = ".metrics/m0.1";
     std::fs::create_dir_all(metrics_dir)?;
     let run_ts = chrono::Utc::now();
@@ -231,7 +218,6 @@ async fn main() -> Result<()> {
     std::fs::write(&filename, json)?;
     println!("Wrote {}", filename);
 
-    // Console summary
     println!("\nLatency (submit → first RECEIVED/ACCEPTED):");
     println!("  n = {} ({} timed out)", num_measured, num_timed_out);
     println!("  p50 = {:.2} ms", p50_ms);
@@ -240,3 +226,4 @@ async fn main() -> Result<()> {
 
     Ok(())
 }
+

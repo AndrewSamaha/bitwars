@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Service-free exact-candidate gate. No dotenv, package pretest, or live services.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -17,8 +16,6 @@ const version = spawnSync("pnpm", ["--version"], { encoding: "utf8" });
 if (version.status !== 0 || version.stdout.trim() !== "10.15.1") {
   throw new Error("Install the repository-pinned pnpm 10.15.1 before validating");
 }
-// Ignore ALL dependency lifecycle hooks. Buf ships a native binary; Vitest uses
-// esbuild's platform package without needing a postinstall. No broad approval.
 run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"]);
 run("pnpm", ["comments:check"]);
 run("pnpm", ["run", "schema:check"]);
@@ -27,7 +24,6 @@ run("git", ["diff", "--exit-code", "HEAD", "--", ...generated]);
 const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...generated], { encoding: "utf8" });
 if (status.status !== 0 || status.stdout.trim()) throw new Error(`Generated drift: ${status.stdout}`);
 run("pnpm", ["-C", "packages/shared", "build"]);
-// Imported static content only; do not run the content package's wider build.
 run("node", ["packages/content/scripts/generate-preload-entity-types.js"]);
 run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run",
   "test/clientInputIntegration.test.ts", "test/stageInputActions.test.ts",
@@ -43,3 +39,4 @@ run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run",
 run("pnpm", ["--dir", "apps/web", "run", "typecheck"]);
 run("cargo", ["test", "-p", "rts-engine", "--lib"]);
 console.log("Destination chaining component validation passed. Native/browser/live/cross-surface acceptance is unverified.");
+

@@ -6,7 +6,6 @@ import { useHUD } from "@/features/hud/components/HUDContext";
 const DEBUG_SHOW_FPS = process.env.NEXT_PUBLIC_DEBUG_SHOW_FPS === "1";
 const FPS_UPDATE_INTERVAL_MS = 250;
 
-/** Lightweight, opt-in view of Pixi's rolling render frame rate. */
 export function FpsOverlay() {
   const { selectors } = useHUD();
   const { app } = selectors;
@@ -40,3 +39,4 @@ export function FpsOverlay() {
     </div>
   );
 }
+

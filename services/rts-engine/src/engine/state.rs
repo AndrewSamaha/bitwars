@@ -29,7 +29,6 @@ pub fn set_resource_amount(entity: &mut Entity, resource_type: &str, amount: f64
     }
 }
 
-/// One-time inventory grant for a newly created entity, never restored stock.
 pub(crate) fn initial_resource_inventory(definition: &EntityTypeDef) -> Option<crate::pb::ResourceInventory> {
     if definition.initial_resources.is_empty() {
         return None;
@@ -45,8 +44,6 @@ pub(crate) fn initial_resource_inventory(definition: &EntityTypeDef) -> Option<c
     Some(crate::pb::ResourceInventory { resources })
 }
 
-/// Derived from the active Upgrade/Colonize slot on transitions and restore.
-/// Reuse operating status for passive systems, never an independent cargo pool.
 pub(super) fn channel_inactive(entity: &Entity) -> bool {
     entity.supply.as_ref().is_some_and(|s| matches!(s.waiting_for.as_str(), "upgrade" | "colonize"))
 }
@@ -66,7 +63,6 @@ pub(super) fn set_channel(entity: &mut Entity, kind: Option<&str>) {
     }
 }
 
-/// Shared by join-time conversion and colonization, independent of spawn config.
 pub(super) fn convert_planet_in_place(entity: &mut Entity, target: &str, owner: &str, content: &ContentPack) {
     let position = entity.pos;
     let mut converted = neutral_entity(entity.id, target, 0.0, 0.0, content);
@@ -84,7 +80,6 @@ pub fn resource_capacity(content: &ContentPack, entity_type_id: &str, resource_t
         .unwrap_or(0.0) as f64
 }
 
-/// Fixed stock for scenarios, restoration and depletion replacements.
 pub fn fixed_resource_deposit(id: &str, content: &ContentPack, config: Option<&SpawnConfig>) -> Option<crate::pb::ResourceDeposit> {
     let node = content.get(id)?.resource_node.as_ref()?;
     let amount = match config {
@@ -94,7 +89,6 @@ pub fn fixed_resource_deposit(id: &str, content: &ContentPack, config: Option<&S
     Some(crate::pb::ResourceDeposit { amount, remaining: amount })
 }
 
-/// Initialize missing restored deposits without resampling or refilling saved stock.
 pub fn initialize_fixed_resource_deposits(entities: &mut [Entity], content: &ContentPack, config: &SpawnConfig) {
     for entity in entities {
         if entity.resource_deposit.is_none() {
@@ -103,7 +97,6 @@ pub fn initialize_fixed_resource_deposits(entities: &mut [Entity], content: &Con
     }
 }
 
-/// Initialize each generated finite deposit once; zero stock must never be refilled.
 pub fn initialize_resource_deposits(
     entities: &mut [Entity],
     content: &ContentPack,
@@ -123,7 +116,6 @@ pub fn initialize_resource_deposits(
     }
 }
 
-/// Grow only living finite deposits, using each entity's sampled maximum.
 pub fn regenerate_resource_deposits(entities: &mut [Entity], content: &ContentPack, dt: f64) {
     if !dt.is_finite() || dt <= 0.0 { return; }
     for entity in entities {
@@ -137,7 +129,6 @@ pub fn regenerate_resource_deposits(entities: &mut [Entity], content: &ContentPa
     }
 }
 
-/// Grow existing spendable stock without creating resources from an empty inventory.
 pub fn regenerate_inventory(entities: &mut [Entity], content: &ContentPack, dt: f64) {
     if !dt.is_finite() || dt <= 0.0 { return; }
     for entity in entities {
@@ -155,8 +146,6 @@ pub fn regenerate_inventory(entities: &mut [Entity], content: &ContentPack, dt: 
     }
 }
 
-/// Convert exhausted sources after collection, preserving identity and position.
-/// The replacement gets its configured average stock, never the exhausted stock.
 pub fn transform_depleted_resource_nodes(entities: &mut [Entity], content: &ContentPack, config: Option<&SpawnConfig>) -> Vec<u64> {
     let mut transformed = Vec::new();
     for entity in entities {
@@ -175,7 +164,6 @@ pub fn transform_depleted_resource_nodes(entities: &mut [Entity], content: &Cont
     transformed
 }
 
-/// Unlimited sources have no deposit. Finite sources debit exactly the amount granted.
 pub fn take_from_deposit(entity: &mut Entity, requested: f64) -> f64 {
     let requested = requested.max(0.0);
     let Some(deposit) = entity.resource_deposit.as_mut() else { return requested; };
@@ -195,12 +183,10 @@ pub struct GameState {
     pub generation: super::generation::GenerationState,
     pub tick: u64,
     pub entities: Vec<Entity>,
-    /// Completed, player-owned technologies. Definitions remain immutable content.
     pub technologies: PlayerTechnologies,
 }
 
 impl GameState {
-    /// Entity delta comparison must not clone persistent per-player history.
     pub fn clone_for_delta(&self) -> Self {
         Self {
             discovered_entities: Default::default(),
@@ -212,8 +198,6 @@ impl GameState {
     }
 }
 
-/// Initialise the game world (config-based only). No player entities at init; they spawn on join.
-/// Caller must ensure spawn_config is valid; panics if not.
 pub fn init_world(spawn_config: &SpawnConfig) -> GameState {
     assert!(
         spawn_config.is_valid(),
@@ -228,7 +212,6 @@ pub fn init_world(spawn_config: &SpawnConfig) -> GameState {
     }
 }
 
-/// Creates the fixed neutral celestial field once, before any players join.
 pub fn spawn_celestial_field(
     entities: &mut Vec<Entity>,
     content: &ContentPack,
@@ -238,14 +221,12 @@ pub fn spawn_celestial_field(
     super::generation::generate_world(entities, content, spawn_config, rng);
 }
 
-/// Samples independent normal X/Y coordinates around an origin using Box-Muller.
 pub(super) fn sample_normal_position(
     origin_x: f32,
     origin_y: f32,
     standard_deviation: f32,
     rng: &mut impl rand::Rng,
 ) -> (f32, f32) {
-    // Never let u1 be zero: ln(0) would produce an infinite sample.
     let u1 = rng.gen_range(f32::MIN_POSITIVE..1.0);
     let u2 = rng.gen_range(0.0..1.0);
     let radius = (-2.0 * u1.ln()).sqrt() * standard_deviation;
@@ -256,7 +237,6 @@ pub(super) fn sample_normal_position(
     )
 }
 
-/// Transient projectiles use a separate ID range so their removals never alias a unit spawn.
 pub(crate) fn next_unit_id(entities: &[Entity]) -> u64 {
     entities.iter().filter(|entity| entity.projectile.is_none())
         .map(|entity| entity.id).max().unwrap_or(0).saturating_add(1)
@@ -279,8 +259,6 @@ pub(super) fn neutral_entity(id: u64, entity_type_id: &str, x: f32, y: f32, cont
     }
 }
 
-/// Spawns all entities for one player at their spawn location (player-owned units + optional neutrals nearby).
-/// Returns the next free entity id after spawning.
 pub fn on_player_spawn(
     entities: &mut Vec<Entity>,
     next_id: u64,
@@ -299,7 +277,6 @@ pub fn on_player_spawn(
     let max_entity_distance = max_entity_spawn_distance.max(min_entity_distance);
     let mut placed_player_positions: Vec<Vec2> = Vec::new();
 
-    // Player-owned units: each new unit is placed at a random distance from already placed units.
     let mut types: Vec<_> = loadout.iter().collect();
     types.sort_by_key(|(id, _)| *id);
     for (type_id, count) in types {
@@ -323,7 +300,6 @@ pub fn on_player_spawn(
         }
     }
 
-    // Server-owned neutrals near this spawn point
     for neutral in neutrals_near_spawn {
         for _ in 0..neutral.count {
             let min_distance = neutral.min_distance_from_spawn.max(0.0);
@@ -339,8 +315,6 @@ pub fn on_player_spawn(
                     content,
                     rng,
                 ) else {
-                    // The configured annulus cannot satisfy the radiation
-                    // exclusion zone; do not violate the spawn rule.
                     continue;
                 };
                 position
@@ -355,7 +329,6 @@ pub fn on_player_spawn(
     id
 }
 
-/// Largest player-exclusion radius of this type's radiation sources.
 fn radiation_spawn_clearance(entity_type_id: &str, content: &ContentPack) -> f32 {
     content
         .get(entity_type_id)
@@ -371,8 +344,6 @@ fn radiation_spawn_clearance(entity_type_id: &str, content: &ContentPack) -> f32
         .unwrap_or(0.0)
 }
 
-/// Samples a radiation source position that stays outside the source's safety
-/// radius from every player-owned entity. Player loadout spacing is unchanged.
 fn sample_radiation_source_spawn_position(
     spawn_x: f32,
     spawn_y: f32,
@@ -544,7 +515,6 @@ mod tests {
         assert_eq!(entities[0].resource_deposit.as_ref().unwrap().amount, initial.amount);
         assert!(entities[1].resource_deposit.is_none());
         assert_eq!(take_from_deposit(&mut entities[1], 100.0), 100.0);
-        // Restored saved stock, including zero, wins over changed configuration.
         initialize_fixed_resource_deposits(&mut entities, &content, &config);
         assert_eq!(entities[0].resource_deposit.unwrap().remaining, 0.0);
         assert_eq!(entities[0].resource_deposit.unwrap().amount, initial.amount);
@@ -569,7 +539,6 @@ mod tests {
         ];
         let config = SpawnConfig::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config/spawn.yaml")).unwrap();
         initialize_resource_deposits(&mut entities, &content, Some(&config), &mut rand::thread_rng());
-        // Regeneration uses the saved maximum rather than resampling spawn stock.
         entities[0].resource_deposit = Some(crate::pb::ResourceDeposit { amount: 10000.0, remaining: 5000.0 });
         let nonrenewable = entities[1].resource_deposit;
         regenerate_resource_deposits(&mut entities, &content, 0.25);
@@ -732,3 +701,4 @@ mod tests {
         assert!((48_000.0..=52_000.0).contains(&standard_deviation_y));
     }
 }
+

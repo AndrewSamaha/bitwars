@@ -8,25 +8,12 @@ import { requireAuthOr401 } from "@/features/users/utils/auth";
 import { ENGINE_PROTOCOL_MAJOR } from "@/lib/constants";
 import { getPlayerSessionState } from "@/features/users/server/session-state";
 
-// Map string policy names to proto enum values
 const POLICY_MAP: Record<string, IntentPolicy> = {
   REPLACE_ACTIVE: IntentPolicy.REPLACE_ACTIVE,
   APPEND: IntentPolicy.APPEND,
   CLEAR_THEN_APPEND: IntentPolicy.CLEAR_THEN_APPEND,
 };
 
-
-// POST /api/v1/intent
-// Body (JSON):
-    // {
-    //   "type": "Move" | "Collect" | "Build",
-    //   "entity_id": 1,
-    //   "target": { "x": 50.0, "y": 75.0 }, // Move only
-    //   "via": [{ "x": 40.0, "y": 60.0 }], // optional Move intermediates
-    //   "client_cmd_id": "uuidv7-...",
-    //   "client_seq": 1,
-    //   "policy": "REPLACE_ACTIVE" | "APPEND" | "CLEAR_THEN_APPEND"   (optional, default REPLACE_ACTIVE)
-    // }
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -41,8 +28,6 @@ export async function POST(req: NextRequest) {
     if (await getPlayerSessionState(authenticatedPlayerId) === "logging-out") {
       return NextResponse.json({ error: "logout in progress" }, { status: 409 });
     }
-    // Temporary unrestricted `su` support. Authorization must validate this
-    // override before it is enabled outside development.
     const actingAsId = typeof body?.as_player_id === "string" ? body.as_player_id.trim() : "";
     const playerId = actingAsId || authenticatedPlayerId;
 
@@ -143,7 +128,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "client_seq must be a positive integer" }, { status: 400 });
     }
 
-    // M1: Parse policy from body (default to REPLACE_ACTIVE)
     const policyStr = (body?.policy ?? "REPLACE_ACTIVE").toString().toUpperCase();
     const policy = POLICY_MAP[policyStr] ?? IntentPolicy.REPLACE_ACTIVE;
 
@@ -256,8 +240,6 @@ export async function POST(req: NextRequest) {
       const build = create(BuildIntentSchema, {
         entityId,
         blueprintId: String(body.blueprint_id),
-        // Habitat production has no player-selected location. Keep the existing
-        // wire field populated for compatibility with BuildIntent.
         location: create(Vec2Schema, { x: 0, y: 0 }),
       });
       const envelope = create(IntentEnvelopeSchema, {
@@ -288,7 +270,6 @@ export async function POST(req: NextRequest) {
       });
       bytes = toBinary(IntentEnvelopeSchema, envelope);
     } else if (t === "Colonize") {
-      // Forward the intent only; the engine decides eligibility and completion.
       bytes = toBinary(IntentEnvelopeSchema, create(IntentEnvelopeSchema, {
         clientCmdId: clientCmdBytes, intentId: new Uint8Array(), playerId,
         clientSeq: BigInt(clientSeqVal), serverTick: 0n, protocolVersion: ENGINE_PROTOCOL_MAJOR, policy,
@@ -350,3 +331,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: e?.message ?? String(e) }, { status: 500 });
   }
 }
+

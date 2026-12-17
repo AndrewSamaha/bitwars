@@ -237,7 +237,8 @@ export function scan(root) {
     for (const span of spans.sort((a, b) => a.start - b.start)) {
       if (allowed(span.text, span.language)) continue;
       comments.push({ file, ...context(code, span.start, span.end),
-        text: span.text.replace(/\r\n/g, "\n").trimEnd(), line: span.line, column: span.column });
+        text: span.text.replace(/\r\n/g, "\n").trimEnd(), line: span.line, column: span.column,
+        start: span.start, end: span.end });
     }
   }
   return { files, comments };

@@ -5,11 +5,8 @@ import { createStarYellowFilter, setStarYellowFilterTime } from "../shaders/star
 const ENABLE_SHADERS = process.env.NEXT_PUBLIC_ENABLE_SHADERS === "1";
 
 export type StarVisualProps = {
-  /** The already-loaded star texture to render. */
   texture: Texture;
-  /** Content-shaped sources, exposed for prototype range visualization. */
   radiationSources?: readonly RadiationSource[];
-  /** Render the supplied radiation bands beneath the star. Defaults to false for gameplay. */
   showRadiationRanges?: boolean;
 };
 
@@ -19,7 +16,6 @@ export type StarVisual = {
   update: (elapsedMs: number) => void;
 };
 
-/** Creates the persistent visual treatment for a star entity. */
 export function createStarVisual({
   texture,
   radiationSources,
@@ -47,3 +43,4 @@ export function createStarVisual({
     },
   };
 }
+

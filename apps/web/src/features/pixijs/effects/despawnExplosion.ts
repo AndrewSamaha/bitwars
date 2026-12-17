@@ -23,10 +23,6 @@ type FragmentFrame = { x: number; y: number; width: number; height: number };
 const MIN_FRAGMENT_COUNT = 4;
 const MAX_FRAGMENT_COUNT = 8;
 
-/**
- * Splits a frame by repeatedly cutting one of its largest pieces. This yields
- * exactly 4–8 non-overlapping rectangular fragments without requiring masks.
- */
 function splitFrame(frame: FragmentFrame, count: number): FragmentFrame[] {
   const pieces = [frame];
   while (pieces.length < count) {
@@ -55,7 +51,6 @@ function splitFrame(frame: FragmentFrame, count: number): FragmentFrame[] {
   return pieces;
 }
 
-/** Client-only sprite breakup shown whenever an entity is removed by the stream. */
 export function createDespawnExplosionSystem(worldContainer: Container) {
   const effectContainer = new Container();
   effectContainer.label = "despawnExplosions";
@@ -139,3 +134,4 @@ export function createDespawnExplosionSystem(worldContainer: Container) {
 
   return { explode, update, destroy };
 }
+

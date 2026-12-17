@@ -1,4 +1,3 @@
-//! Developer-only, process-isolated battle runner. No live game services.
 mod draft;
 mod simulation;
 
@@ -283,8 +282,6 @@ fn listen(workspace: &Path) -> Result<(PrivateSocket, UnixListener)> {
     Ok((guard, listener))
 }
 
-/// Run from the engine package directory, like the live engine dev task.
-/// The private socket is worktree-scoped.
 pub async fn run() -> Result<()> {
     let workspace = std::env::current_dir()?.join("../..").canonicalize()?;
     let root = workspace.join("packages/content/.battle-revisions");
@@ -354,3 +351,4 @@ mod tests {
         assert_eq!(runner.records.lock().unwrap().bytes, 0);
     }
 }
+

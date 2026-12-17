@@ -51,9 +51,7 @@ it.each(["button", "key"])("Colonize is an exclusive top-level action with its o
     await activate("colonize", "y");
     expect(highlighted(h)).toEqual(["colonize"]);
     const childRow = h.root.root.findAllByProps({ role: "status" }).find(node => text(node).startsWith("Colonize:"))!;
-    // The button is wrapped by AvailableAction; its parent is the host actions row.
     const topRow = actions(h)[0]!.parent!.parent!;
-    // Compare identities without asking failure formatting to serialize React fiber trees.
     expect(childRow.parent === topRow.parent).toBe(true);
     expect(topRow.parent!.children.indexOf(childRow)).toBe(topRow.parent!.children.indexOf(topRow) + 1);
     expect(text(childRow)).toContain("Select a neutral blue planet in range.");
@@ -175,7 +173,7 @@ it("registers the channel for panel and Stage progress, renders server values, a
   await h.setBuildProgress("1", 1);
   await h.tick(180_000);
   expect(completed).not.toHaveBeenCalled();
-  expect(highlighted(h)).toEqual([]); // Executing is not selected (DSGN-001.b).
+  expect(highlighted(h)).toEqual([]);
   expect(planet.owner_player_id).toBe("universe");
   expect(h.game.world.entities.includes(actor)).toBe(true);
   await h.dispatch(COLONIZE_STATUS_EVENT, { actorEntityId: "1", planetEntityId: "2", state: "cancelled", reason: Reason.OUT_OF_RANGE });
@@ -185,7 +183,7 @@ it("registers the channel for panel and Stage progress, renders server values, a
 
 it("shows the planet's colonizable hint only with a live player habitat in range", async () => {
   const { h, actor, planet } = await setup();
-  await h.select("2"); // Inspect a planet panel; no orders are issued from it.
+  await h.select("2");
   expect(text(h.root.root)).toContain("Colonizable: select your habitat in range");
   actor.pos = { x: 10_000, y: 10_000 };
   await h.refresh();
@@ -239,3 +237,4 @@ it("shows completion only on delivery of the confirmed lifecycle status", async 
   await h.dispatch(COLONIZE_STATUS_EVENT, { actorEntityId: "1", planetEntityId: "2", state: "completed" });
   expect(text(h.root.root)).toContain("Colonization completed (confirmed by server).");
 });
+

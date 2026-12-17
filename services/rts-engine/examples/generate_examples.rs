@@ -1,6 +1,3 @@
-// services/rts-engine/examples/generate_examples.rs
-// Generates example prost-encoded binaries for Snapshot and Delta
-// Output: ../../packages/schemas/testdata/{snapshot.bin, delta.bin}
 
 use std::{fs, io::Write, path::PathBuf};
 
@@ -8,18 +5,16 @@ use prost::Message;
 use rts_engine::pb::{Delta, Entity, EntityDelta, Snapshot, Vec2};
 
 fn main() -> anyhow::Result<()> {
-    // Resolve repo root relative to this file: services/rts-engine/examples/ -> repo root
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let repo_root = manifest_dir
-        .parent() // services/rts-engine
-        .and_then(|p| p.parent()) // services -> repo root
+        .parent()
+        .and_then(|p| p.parent())
         .expect("could not resolve repo root from CARGO_MANIFEST_DIR")
         .to_path_buf();
 
     let out_dir = repo_root.join("packages").join("schemas").join("testdata");
     fs::create_dir_all(&out_dir)?;
 
-    // Example snapshot: tick=42, two entities with positions/velocities
     let e1 = Entity {
         id: 1,
         entity_type_id: String::new(),
@@ -49,11 +44,9 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
 
-    // Encode with prost::Message
     let mut snapshot_buf = Vec::new();
     snapshot.encode(&mut snapshot_buf)?;
 
-    // Example delta: tick=43, update e1 pos and e2 vel
     let d1 = EntityDelta {
         id: 1,
         pos: Some(Vec2 { x: 11.0, y: 19.5 }),
@@ -86,7 +79,6 @@ fn main() -> anyhow::Result<()> {
     let mut delta_buf = Vec::new();
     delta.encode(&mut delta_buf)?;
 
-    // Write files
     let snapshot_path = out_dir.join("snapshot.bin");
     let delta_path = out_dir.join("delta.bin");
 
@@ -109,3 +101,4 @@ fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+

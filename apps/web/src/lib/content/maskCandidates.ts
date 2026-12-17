@@ -78,7 +78,6 @@ export async function writeMaskCandidateImage(entityId: string, requestId: strin
   await writeFile(candidateImagePath(entityId, requestId, part), image);
 }
 
-/** Resample a proposed transparent region to the target sprite's exact grid. */
 export async function alignMaskToSprite(image: Buffer, source: Buffer, width: number, height: number, allowEmpty = false): Promise<Buffer> {
   const [{ data: mask, info }, { data: sprite }] = await Promise.all([
     sharp(image).ensureAlpha().resize(width, height, { fit: "fill" }).raw().toBuffer({ resolveWithObject: true }),
@@ -98,7 +97,6 @@ export async function alignMaskToSprite(image: Buffer, source: Buffer, width: nu
   return sharp(mask, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
-/** Remove invariant coverage from a grayscale sprite before primary mask generation. */
 export async function cutOutInvariantRegions(spriteImage: Buffer, invariantMaskImage: Buffer): Promise<Buffer> {
   const [{ data: sprite, info }, { data: invariants, info: maskInfo }] = await Promise.all([
     sharp(spriteImage).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
@@ -116,7 +114,6 @@ export async function cutOutInvariantRegions(spriteImage: Buffer, invariantMaskI
   return sharp(sprite, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
 }
 
-/** Keep the upscaled sprite's colors only where the invariant mask selects them. */
 export async function copyInvariantColors(colorImage: Buffer, invariantMaskImage: Buffer): Promise<Buffer> {
   const [{ data: color, info }, { data: invariants, info: maskInfo }] = await Promise.all([
     sharp(colorImage).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
@@ -162,3 +159,4 @@ export async function publishMaskCandidate(sourcePath: string, requestId: string
   }, options);
   return content_reload;
 }
+

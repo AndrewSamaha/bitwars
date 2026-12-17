@@ -75,14 +75,12 @@ fn retry_delay_ticks(retry_after_ms: u64, tps: u32) -> u64 {
         .max(1)
 }
 
-/// A transient view derived from the entity inventory, never stored as a balance.
 #[derive(Clone, Debug)]
 struct CollectionLoad {
     resource_type: String,
     amount: f64,
 }
 
-/// Cargo is entirely available to explicit shipping and collection delivery.
 fn transferable_resource(entity: &pb::Entity, _def: &EntityTypeDef, resource: &str) -> f64 {
     resource_amount(entity, resource)
 }
@@ -171,7 +169,6 @@ fn gather_transport_inventory(entities: &mut [pb::Entity], actor_id: u64, node_i
     gathered
 }
 
-/// Delivery moves physical cargo and retains anything that does not fit.
 fn deliver_resources(actor: &mut pb::Entity, actor_def: &EntityTypeDef,
     recipient: &mut pb::Entity, recipient_def: &EntityTypeDef, resource_types: &[String]) {
     for resource in resource_types {
@@ -184,7 +181,6 @@ fn deliver_resources(actor: &mut pb::Entity, actor_def: &EntityTypeDef,
     }
 }
 
-/// Each resource uses its own inventory capacity; there is no separate shipment quota.
 fn load_transfer_resources(actor: &mut pb::Entity, donor: &mut pb::Entity, recipient: &pb::Entity,
     actor_def: &EntityTypeDef, donor_def: &EntityTypeDef, recipient_def: &EntityTypeDef, resources: &[String]) {
     for resource in resources {
@@ -267,7 +263,6 @@ fn repair_tick(repair: &RepairDef, dt: f32, missing_health: f32) -> (f32, HashMa
     (restored, costs)
 }
 
-/// Exactly one depot (with its linked storage when a hub), or remote carrier cargo.
 fn resource_donor_ids(
     entities: &[pb::Entity],
     content: Option<&ContentPack>,
@@ -496,7 +491,6 @@ mod wireless_collection_tests {
         entities[1].pos.as_mut().unwrap().x = 17000.0;
         set_resource_amount(&mut entities[1], "energy", 1000.0);
         assert_eq!(advance(&content, &mut entities, &node), (COLLECTOR_ACTIVITY_MOVING_TO_SOURCE, 0.0, None));
-        // The star is to the left; the receiving depot is to the right.
         assert!(entities[0].vel.unwrap().x < 0.0);
         assert_eq!(resource_amount(&entities[1], "energy"), 1000.0);
     }
@@ -868,7 +862,7 @@ mod transport_capacity_tests {
         assert!(claim_transport_slot(&node, &mut gathering));
         assert!(!claim_transport_slot(&node, &mut gathering));
         assert!(claim_transport_slot(&ResourceNodeSnapshot { id: 11, ..node.clone() }, &mut gathering));
-        gathering.clear(); // A full worker has started its delivery trip.
+        gathering.clear();
         assert!(claim_transport_slot(&node, &mut gathering));
     }
 
@@ -1423,7 +1417,6 @@ mod radiation_tests {
     }
 }
 
-/// Load spawn config from cfg.spawn_config_path. Exits the process if path is empty or load fails.
 fn load_spawn_config_or_exit(cfg: &GameConfig) -> SpawnConfig {
     if cfg.spawn_config_path.is_empty() {
         eprintln!("FATAL: SPAWN_CONFIG_PATH is not set. The engine requires a spawn config (config-based init only).");
@@ -1475,35 +1468,23 @@ pub struct Engine {
     build_progress_stamps: HashMap<u64, (String, f32, u64)>,
     previous_build_progress_owners: HashSet<String>,
     telemetry: Option<Telemetry>,
-    /// M6: Players that have already been given a spawn (idempotency).
     joined_players: HashSet<String>,
-    /// Transport collectors stay bound to one resource entity across delivery trips.
     transport_node_by_entity: HashMap<u64, u64>,
-    /// First tick spent waiting at a full resource entity; used for FIFO admission.
     transport_wait_since_tick_by_entity: HashMap<u64, u64>,
-    /// Fractional per-entity upkeep accumulated between whole-unit inventory debits.
-    /// Cumulative successful resource spending, published for economy diagnostics.
     resource_spend_total: HashMap<(String, String), f64>,
     resource_gain_total: HashMap<(String, String), f64>,
-    /// Per-collector runtime telemetry published through authoritative snapshots and deltas.
     collector_ui_state_by_entity: HashMap<u64, CollectorUiState>,
-    /// Next tick when a spacing-blocked collector may try gathering again.
     collection_retry_tick_by_entity: HashMap<u64, u64>,
-    /// Runtime-only destination retry deadlines; no countdown is sent to clients.
     solar_destination_retry_tick_by_entity: HashMap<u64, u64>,
-    /// Previous telemetry state used to emit sparse authoritative delta updates.
     prev_collector_ui_state_by_entity: HashMap<u64, CollectorUiState>,
-    /// Per-attacker continuous combat effects, streamed for presentation.
     combat_effect_ui_state_by_entity: HashMap<u64, CombatEffectUiState>,
     prev_combat_effect_ui_state_by_entity: HashMap<u64, CombatEffectUiState>,
-    /// Runtime-only cooldown tracking for autonomous combatants.
     combat: CombatSystem,
     raider_script: RaiderScript,
     scenario_runtime: scenario::ScenarioRuntime,
     loaded_scenario: Option<(scenario::Scenario, std::collections::BTreeMap<String, String>)>,
 }
 
-/// An accepted non-movement order must not inherit velocity from an idle combat return.
 fn cancel_idle_return_on_order(
     combat: &mut CombatSystem, entities: &mut [pb::Entity], entity_id: u64, is_move: bool,
 ) {
@@ -1731,8 +1712,6 @@ mod kinetic_engine_tests {
             &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(),
             0.0, 0.0, &HashMap::new(), &HashSet::new(),
         );
-        // Production helper used by the tick path; the test never assigns the
-        // witness list itself.
         apply_kinetic_sweep(&mut delta, outcome);
         let published = delta.kinetic_removals.iter().find(|removal| removal.entity_id == 2)
             .expect("the published delta carries the kinetic victim removal");
@@ -1774,7 +1753,6 @@ mod kinetic_engine_tests {
                 sandbox.step(tick as u32 + 1).unwrap();
                 assert_eq!(sandbox.entities, live.entities, "{cause}, step {tick}");
                 if cause == "kinetic" && tick == 0 {
-                    // Appended after integration: flight cannot start until step 1.
                     assert_eq!(sandbox.entities.last().unwrap().pos.unwrap().x, -400.0);
                 }
                 let events = sandbox.events_json();
@@ -1865,18 +1843,12 @@ mod kinetic_engine_tests {
         let victim_start = 900.0_f64;
         let hull_radius = f64::from(content.get("worker").unwrap().hull_radius);
         let shot_speed = 1_600.0_f64;
-        // Solve for the hull speed that places the interpolated impact two
-        // units outside the 1,000-unit max(sensor range, visibility range).
         let expected_impact = 1_002.0_f64;
         let offset = expected_impact - victim_start;
         let hull_speed = shot_speed * offset / (victim_start - hull_radius + offset);
         let mut state = state(vec![
             entity(1, "kinetic_fighter", "alice", 0.0, 0.0, 80.0),
             entity(2, "worker", "bob", victim_start as f32, 0.0, 10.0),
-            // Observer whose 10-unit sensor cannot see the victim at tick start
-            // (1,002 units away), but sits 900 units from the impact: only the
-            // victim's 1,000-unit visibility range, combined with max(), covers
-            // it. A min() or an undersized target range would omit carol.
             entity(3, "worker", "carol", 1_902.0, 0.0, 10.0),
         ]);
         state.entities[1].vel = Some(Vec2 { x: hull_speed as f32, y: 0.0 });
@@ -1953,7 +1925,6 @@ mod kinetic_engine_tests {
         assert_eq!(restored.generation.projectile_sequence, Some(1));
         assert!(restored.entities.iter().any(|entity| entity.id == live_id));
 
-        // The live shot still advances after restore through the tick helper.
         let started_at = restored.entities.iter().find(|entity| entity.id == live_id).unwrap().pos.unwrap().x;
         let mut spawns = Vec::new();
         let outcome = advance_tick(
@@ -1964,7 +1935,6 @@ mod kinetic_engine_tests {
         assert!(restored.entities.iter().find(|entity| entity.id == live_id)
             .unwrap().pos.unwrap().x > started_at);
 
-        // A new shot after restore must not reuse the saved live shot ID.
         let mut spawns = vec![live_shot(projectile_type, 0, 1, "alice", 12.0, 0.0, 0.0)];
         assign_projectile_ids(&mut restored, &mut spawns);
         assert_eq!(spawns[0].id, (1 << 63) | 1);
@@ -1984,7 +1954,6 @@ mod integration_tests {
         std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1/".to_string())
     }
 
-    /// Paths to spawn config and content pack (must exist when test runs from crate root).
     fn test_spawn_and_content_paths() -> (String, String) {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let spawn = manifest.join("config/spawn.yaml");
@@ -2059,11 +2028,8 @@ mod integration_tests {
             payload: Some(intent_envelope::Payload::Move(move_intent)),
         };
 
-        // M1: handle_envelope now activates the intent and emits
-        // RECEIVED, ACCEPTED, and IN_PROGRESS internally.
         engine.handle_envelope(envelope).await?;
 
-        // follow_targets should finish the intent (entity already at target)
         let finished =
             engine
                 .intents
@@ -2362,7 +2328,6 @@ mod integration_tests {
         Ok(())
     }
 
-
 }
 
 fn remove_zero_health_entities(entities: &mut Vec<pb::Entity>) -> Vec<u64> {
@@ -2393,7 +2358,6 @@ fn self_destruct_entity(entities: &mut Vec<pb::Entity>, player_id: &str, entity_
     Ok(())
 }
 
-/// A kinetic destruction plus the witness set that authorizes its delivery.
 struct KineticDestruction {
     destruction: crate::combat::CombatDestruction,
     attacker_witnessed_destruction: bool,
@@ -2406,8 +2370,6 @@ struct KineticSweep {
     dead: Vec<u64>,
 }
 
-/// Positions captured before integration, keyed by entity ID. A keyed map keeps
-/// a mid-tick spawn or removal from shifting a hull's start onto another entity.
 fn combat_motion_starts(
     entities: &[pb::Entity],
     clamped_moves: &HashMap<u64, crate::combat::ClampedMove>,
@@ -2421,8 +2383,6 @@ fn combat_motion_starts(
     }).collect()
 }
 
-/// Projectile IDs live in the reserved upper half of the ID space. The sequence
-/// is checkpointed so a restored live shot is never reused.
 fn assign_projectile_ids(state: &mut GameState, spawns: &mut [pb::Entity]) {
     if spawns.is_empty() {
         return;
@@ -2434,8 +2394,6 @@ fn assign_projectile_ids(state: &mut GameState, spawns: &mut [pb::Entity]) {
     }
 }
 
-/// Sweep live shots, publish witness-scoped removals, and remove casualties.
-/// Used verbatim by the tick path; `starts` must be captured before integration.
 fn sweep_kinetic_projectiles(
     state: &mut GameState,
     content: &ContentPack,
@@ -2490,9 +2448,6 @@ fn sweep_kinetic_projectiles(
     KineticSweep { removals, destructions, dead }
 }
 
-/// One kinetic tick: sweep, clear collector telemetry for casualties, assign
-/// projectile IDs, then append the new shots. Shared verbatim by the tick path
-/// and tests so spawn/removal sequencing cannot diverge.
 fn advance_kinetic_motion(
     state: &mut GameState,
     content: &ContentPack,
@@ -2512,16 +2467,12 @@ fn advance_kinetic_motion(
     sweep
 }
 
-/// Positions and clamped motions captured before integration. `swept` records
-/// whether any live projectile makes the sweep observable this tick.
 struct CombatMotion {
     swept: bool,
     starts: HashMap<u64, pb::Vec2>,
     clamped_moves: HashMap<u64, crate::combat::ClampedMove>,
 }
 
-/// Capture kinetic sweep inputs before integration mutates positions. Shared
-/// by the tick path and tests so a mid-tick spawn/removal cannot shift starts.
 fn begin_combat_motion(
     state: &GameState,
     content: Option<&ContentPack>,
@@ -2540,8 +2491,6 @@ fn begin_combat_motion(
     }
 }
 
-/// Sweep, remove casualties, assign IDs, and append spawns after integration.
-/// Shared verbatim by the tick path and tests.
 fn finish_combat_motion(
     state: &mut GameState,
     content: Option<&ContentPack>,
@@ -2563,19 +2512,14 @@ fn finish_combat_motion(
     }
 }
 
-/// Attach the sweep's witness-scoped removal list to the published delta.
 fn apply_kinetic_removals(delta: &mut pb::Delta, removals: Vec<pb::KineticRemoval>) {
     delta.kinetic_removals = removals;
 }
 
-/// Attach a completed kinetic sweep to the published delta. Shared verbatim by
-/// the tick path and its tests so a dropped or reordered removal list fails.
 fn apply_kinetic_sweep(delta: &mut pb::Delta, sweep: KineticSweep) {
     apply_kinetic_removals(delta, sweep.removals);
 }
 
-/// A removal-only delta is still an authoritative state change. Keep all
-/// other no-op delta suppression intact.
 fn should_publish_delta(delta: &pb::Delta) -> bool {
     !delta.updates.is_empty()
         || !delta.removed_entity_ids.is_empty()
@@ -2593,9 +2537,6 @@ fn should_publish_delta(delta: &pb::Delta) -> bool {
         || !delta.kinetic_removals.is_empty()
 }
 
-/// The attacker is a destruction-event recipient only when it witnessed the
-/// destruction: either impact-time sensor coverage or tick-start visibility of
-/// the victim. Unwitnessed kills still notify the victim.
 fn destruction_event_attacker<'a>(attacker_owner: &'a str, attacker_witnessed_destruction: bool) -> &'a str {
     if attacker_witnessed_destruction { attacker_owner } else { "" }
 }
@@ -2610,9 +2551,6 @@ fn gameplay_event_recipients(victim_owner: &str, attacker_owner: &str) -> Vec<St
     recipients
 }
 
-/// Recipients of one destruction event. Impact-time coverage is the precision
-/// layer; tick-start victim visibility is added by the sweep, and either
-/// admits the attacker.
 fn destruction_recipients(
     destruction: &crate::combat::CombatDestruction,
     attacker_witnessed_destruction: bool,
@@ -2622,8 +2560,6 @@ fn destruction_recipients(
     gameplay_event_recipients(&destruction.victim.owner_player_id, attacker_owner)
 }
 
-/// Build the gameplay event for one destruction. Shared by laser, kinetic, and
-/// radiation publication so attacker gating cannot diverge.
 fn combat_destruction_event(
     server_tick: u64,
     occurred_at_ms: i64,
@@ -2658,8 +2594,6 @@ fn combat_destruction_event(
     })
 }
 
-/// An `any` requirement reports one sufficient path rather than claiming that
-/// every alternative is mandatory.
 fn missing_build_technologies(requirement: &TechnologyRequirement, owned: &HashSet<String>) -> Vec<String> {
     match requirement {
         TechnologyRequirement::Technology(id) => {
@@ -2808,10 +2742,6 @@ fn gameplay_entity_ref(entity: &pb::Entity) -> GameplayEntityRef {
     }
 }
 
-/// What a checkpointed colonization channel must still satisfy to resume.
-///
-/// Returns the target planet and the progress saved with the snapshot. Content
-/// decides the option/target type; the live world decides ownership and health.
 fn restore_colonize(
     entry: &crate::io::redis::EntityActiveIntent,
     state: &GameState,
@@ -2828,9 +2758,6 @@ fn restore_colonize(
     Some((planet_id, progress))
 }
 
-/// Typed reason for dropping a checkpointed channel that cannot resume.
-/// Content removal or a retargeted option is CONTENT_CHANGED; anything else is
-/// a lost endpoint and therefore INTERRUPTED.
 fn colonize_drop_reason(
     entry: &crate::io::redis::EntityActiveIntent,
     state: &GameState,
@@ -2911,7 +2838,6 @@ impl Engine {
             info!(dataset = t.dataset(), "axiom telemetry enabled");
         }
 
-        // Restore the exact accepted manifest before consulting mutable disk content.
         let content_path = std::path::Path::new(&cfg.content_pack_path);
         let restored_revision = if cfg.restore_gamestate {
             let revision = redis.snapshot_content_revision().await?;
@@ -2938,7 +2864,6 @@ impl Engine {
             .unwrap_or_default();
 
         if cfg.restore_gamestate {
-            // ── Restore mode: load latest snapshot + replay intents since boundary ──
             info!(game_id = %cfg.game_id, "RESTORE_GAMESTATE_ON_RESTART=true; attempting restore");
 
             if let Some((mut state, boundary, snapshot_collector_states, mut snapshot_convoys, mut snapshot_moves, mut snapshot_sentries, mut snapshot_escorts, snapshot_collections, snapshot_combat_returns)) =
@@ -2951,7 +2876,6 @@ impl Engine {
                     "restored world from snapshot"
                 );
 
-                // Restore per-player sequence numbers and maintained collection orders.
                 let tracking = redis.read_all_tracking().await?;
                 let mut player_last_seq = HashMap::new();
                 for (pid, seq) in &tracking.player_seqs {
@@ -3049,9 +2973,6 @@ impl Engine {
                         ))
                     })
                     .collect();
-                // An in-flight colonization restores like a build/upgrade, but only
-                // against current content and the live world. Anything invalid is
-                // dropped with a typed rejection rather than resumed.
                 let restored_colonizes: Vec<_> = tracking
                     .active_intents
                     .iter()
@@ -3085,7 +3006,6 @@ impl Engine {
                     let actor = state.entities.iter().find(|entity| entity.id == entry.entity_id && entity.owner_player_id == entry.player_id)?;
                     Some((entry.clone(), route.clone(), actor.entity_type_id.clone()))
                 }).collect();
-                // Latest tracking may contain detachments after this checkpoint.
                 for order in &mut snapshot_convoys {
                     order.slots.retain(|slot| tracking.active_intents.iter().any(|entry|
                         entry.entity_id == slot.entity_id && entry.intent_kind == "convoy"
@@ -3093,8 +3013,6 @@ impl Engine {
                             && entry.client_cmd_id == format_uuid(&order.client_cmd_id)
                             && entry.player_id == order.player_id));
                 }
-                // Validate before computing restored_ids so malformed routes and
-                // invalid members lose stale tracking rather than ghost-reconnect.
                 snapshot_convoys = if let Some(content) = content.as_ref() {
                     snapshot_convoys.into_iter().filter_map(|order| convoy::recover_convoy(order, &state.entities, &content.entity_types)).collect()
                 } else { Vec::new() };
@@ -3135,12 +3053,9 @@ impl Engine {
                     }
                 }
 
-                // Start reading intents from the boundary so any intents that arrived
-                // after the snapshot are replayed during the first ticks.
                 let last_intent_id = boundary.clone();
 
                 migrate_legacy_neutral_owners(&mut state.entities);
-                // Restore joined players from player-owned entities only.
                 let joined_players: HashSet<String> = state
                     .entities
                     .iter()
@@ -3393,8 +3308,6 @@ impl Engine {
                     if let Some(entity) = engine.state.entities.iter_mut().find(|e| e.id == entry.entity_id) {
                         state::set_channel(entity, None);
                     }
-                    // A channel that no longer matches content or the world is
-                    // dropped with a typed reason instead of vanishing.
                     let (Ok(intent_id), Ok(client_cmd_id)) = (
                         Uuid::parse_str(&entry.intent_id),
                         Uuid::parse_str(&entry.client_cmd_id),
@@ -3465,10 +3378,8 @@ impl Engine {
             }
 
             warn!("no snapshot found in Redis; falling back to fresh world");
-            // Fall through to clean-start path
         }
 
-        // ── Clean-start mode (default): flush Redis and generate fresh world ──
         info!(game_id = %cfg.game_id, "clean start; flushing game streams");
         redis.flush_game_streams().await?;
 
@@ -3507,7 +3418,6 @@ impl Engine {
             cfg,
             redis,
             intents: IntentManager::new(entity_types, default_stop_radius, default_speed),
-            // Stream is empty after flush, so "0-0" is correct
             last_intent_id: "0-0".to_string(),
             player_last_seq: HashMap::new(),
             lifecycle_emitted: HashSet::new(),
@@ -3541,7 +3451,6 @@ impl Engine {
         Ok(engine)
     }
 
-    /// M6: Spawn for one player on join (idempotent), near a random planet.
     fn ensure_spawned(&mut self, player_id: &str) -> Result<()> {
         if self.scenario_runtime.scenario_id.is_some() {
             return Ok(());
@@ -3639,9 +3548,6 @@ impl Engine {
             return 0;
         };
 
-        // This is an explicit diagnostic command, so it intentionally bypasses
-        // the regular AI's `max_raiders` limit. The API and this guard keep an
-        // accidental request bounded.
         let count = requested.min(MAX_TERMINAL_RAIDER_SPAWN);
 
         let mut min_x = f32::INFINITY;
@@ -3709,7 +3615,6 @@ impl Engine {
         }
     }
 
-    /// M4: Resolve entity_type_id for the target entity of an intent.
     fn resolve_entity_type_id(&self, intent: &pb::Intent) -> String {
         let entity_id = match intent.kind.as_ref() {
             Some(pb::intent::Kind::Move(m)) => m.entity_id,
@@ -3769,7 +3674,6 @@ impl Engine {
         true
     }
 
-    /// Debit one depot atomically. Shortage pauses powered capabilities, never damages hulls.
     async fn maintain_depot_operations(&mut self, dt: f32) -> HashMap<u64, Vec<String>> {
         let Some(content) = self.content.clone() else {
             return HashMap::new();
@@ -3789,8 +3693,6 @@ impl Engine {
         HashMap::new()
     }
 
-    /// Upgrade and Colonize channels are entirely inactive: no passive
-    /// economy, collection, refinery, radiation, or autonomous combat effects.
     fn is_channeling(&self, entity_id: u64) -> bool {
         self.intents
             .active_intents()
@@ -3822,8 +3724,6 @@ impl Engine {
                 self.cancel_colonize(id, planet, reason).await;
             }
         }
-        // Progress is persisted in advance_builds' existing batch, not another
-        // per-tick Redis request. Snapshot progress remains the restore authority.
     }
 
     async fn complete_colonizes(&mut self) -> Vec<u64> {
@@ -3858,9 +3758,6 @@ impl Engine {
         consumed
     }
 
-    /// Advance active production and upgrade channels, charging their
-    /// content-defined resource rates. Builds spawn a product; upgrades
-    /// transform their source entity in place.
     async fn advance_builds(&mut self, dt: f32) {
         let Some(content) = self.content.clone() else {
             return;
@@ -3951,8 +3848,6 @@ impl Engine {
         {
             if !is_upgrade && self.state.entities.iter().find(|e| e.id == entity_id).and_then(|e| e.supply.as_ref()).is_some_and(|s| !s.operational) { continue; }
             let new_progress = (old_progress + dt / duration).min(1.0);
-            // Payment and progress are checkpointed in the same entity snapshot as stock.
-            // Cancellation/destruction after payment does not refund construction materials.
             let intent_id = self.intents.active_intents().get(&entity_id).unwrap().metadata.intent_id.clone();
             let source = self.action_donor_ids(entity_id, &player_id).first().copied();
             let Some(paid_now) = logistics::charge_construction(&mut self.state.entities, self.content.as_ref().unwrap(), source, entity_id, &costs, &intent_id, new_progress) else { continue; };
@@ -4080,8 +3975,6 @@ impl Engine {
         }
     }
 
-    /// Advance research channels. Research shares the construction spending
-    /// model but completion changes player state rather than spawning a unit.
     async fn advance_research(&mut self, dt: f32) {
         let Some(content) = self.content.clone() else {
             return;
@@ -4543,9 +4436,6 @@ impl Engine {
         damaged_entities
     }
 
-    /// Removes every entity whose authoritative health has reached zero.
-    /// Radiation resolves after autonomous combat, so it needs this separate
-    /// cleanup path to produce the same removal delta as combat deaths.
     fn remove_zero_health_entities(&mut self) -> Vec<u64> {
         let dead_entity_ids = remove_zero_health_entities(&mut self.state.entities);
         for entity_id in &dead_entity_ids {
@@ -4576,9 +4466,6 @@ impl Engine {
         }
     }
 
-    /// Advance autonomous combat and remove entities killed by it.
-    /// Returns killed IDs so the tick loop can cancel any active player intent
-    /// and update reconnect tracking before publishing the resulting delta.
     fn apply_autonomous_combat(
         &mut self,
         dt: f32,
@@ -4599,8 +4486,6 @@ impl Engine {
         let escort_leashes = self.intents.escort_combat_leashes(&self.state);
         let commanded_entity_ids: HashSet<u64> = self.intents.active_intents().keys()
             .filter(|id| !sentry_members.contains(id)).copied().collect();
-        // Move also represents convoy members. Sentry and escort keep their
-        // existing engagement/pursuit behavior instead of opportunistic fire.
         let moving_entity_ids: HashSet<u64> = self.intents.active_intents().iter()
             .filter(|(id, active)| !sentry_members.contains(id)
                 && matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Move(_))))
@@ -4633,8 +4518,6 @@ impl Engine {
         }
     }
 
-    /// Integrate hulls and existing projectiles over the same motion interval.
-    /// Newly fired shots start advancing on the next tick.
     async fn advance_combat_motion(&mut self, dt: f32, mut spawns: Vec<pb::Entity>) -> Result<KineticSweep> {
         let motion = begin_combat_motion(
             &self.state,
@@ -4659,9 +4542,6 @@ impl Engine {
         ))
     }
 
-    /// Publish a completed kinetic sweep's destruction events, then cancel the
-    /// intents of its casualties. The tick path calls this immediately after
-    /// `advance_combat_motion` so event ordering is unchanged.
     async fn finish_kinetic_sweep(&mut self, sweep: &KineticSweep) {
         self.emit_kinetic_destructions(sweep).await;
         if !sweep.dead.is_empty() {
@@ -4838,7 +4718,6 @@ impl Engine {
         }
     }
 
-    /// Follow a friendly recipient and complete a single delivery trip.
     async fn advance_deliveries(&mut self, dt: f32) {
         let mut deliveries: Vec<_> = self.intents.active_intents().iter()
             .filter_map(|(id, active)| match active.action.exec.as_ref() {
@@ -4898,7 +4777,6 @@ impl Engine {
         }
     }
 
-    /// Move repairers into range, charge their owner, and restore target health.
     async fn apply_repairs(&mut self, dt: f32) {
         let Some(content) = self.content.clone() else {
             return;
@@ -5314,7 +5192,6 @@ impl Engine {
             })
     }
 
-    /// Large f32 world coordinates cannot represent the last fraction of a capped approach step.
     fn reached_contact(pos: &pb::Vec2, target: &pb::Vec2, range: f32) -> bool {
         let scale = pos.x.abs().max(pos.y.abs()).max(target.x.abs()).max(target.y.abs()).max(1.0);
         let tolerance = 2.0 * f32::EPSILON * scale;
@@ -5386,8 +5263,6 @@ impl Engine {
         }
     }
 
-    /// Proximity collectors travel only to their source band, never to the receiving depot.
-    /// Wireless backpressure affects production, not the movement destination.
     fn advance_wireless_collection(
         entities: &mut [pb::Entity],
         content: &ContentPack,
@@ -5431,10 +5306,6 @@ impl Engine {
         if self.content.is_none() {
             return;
         }
-        // Collection only changes entity fields, so vector indexes remain valid
-        // until this call returns.
-        // The completed-tick observation pass refreshes discovery once for all
-        // players. Intent acceptance separately refreshes newly requested routes.
         let entity_by_id = collection_entity_index(&self.state.entities);
         let collection_depots = logistics::CollectionDepots::new(&self.state.entities, self.content.as_ref().unwrap());
         state::initialize_fixed_resource_deposits(
@@ -5450,8 +5321,6 @@ impl Engine {
                 _ => None,
             })
             .collect();
-        // Freeze the player-issued assignment for this tick. An empty type
-        // together with nearest_compatible is the explicit legacy auto mode.
         let collection_assignments: HashMap<u64, (String, bool)> = self
             .intents
             .active_intents()
@@ -5468,8 +5337,6 @@ impl Engine {
             .filter(|(_, active)| matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Upgrade(_) | pb::action_state::Exec::Colonize(_))))
             .map(|(id, _)| *id).collect();
         let mut collectors = self.build_collector_snapshots();
-        // Existing producers keep their spot. Waiting transport collectors go
-        // next in arrival order, then new arrivals in entity-ID order.
         collectors.sort_by_key(|collector| {
             let activity = self
                 .collector_ui_state_by_entity
@@ -5481,12 +5348,9 @@ impl Engine {
         let mut operating_collectors = HashSet::new();
         let mut gathering_by_node = HashMap::new();
         let nodes = self.build_resource_node_snapshots();
-        // A newly joined player (or a legacy checkpoint) has no completed-tick
-        // history yet. Bootstrap it once before collection indexes by owner.
         if collectors.iter().any(|collector| !self.state.discovered_entities.contains_key(&collector.owner_player_id)) {
             discovery::update(&mut self.state, self.content.as_ref().unwrap());
         }
-        // Share each player's discovered source list across all of their workers.
         let nodes_by_owner: HashMap<_, _> = self.state.discovered_entities.iter()
             .map(|(owner, known)| (owner.clone(), discovered_resource_nodes(&nodes, known))).collect();
         let refineries = self.build_depot_snapshots();
@@ -5527,8 +5391,6 @@ impl Engine {
                 collection_entity(&self.state.entities, collector.id, &entity_by_id)
                     .and_then(|entity| {
                         if let Some((resource, false)) = collection_assignments.get(&collector.id) {
-                            // An explicit order owns only its requested resource, even
-                            // when a previous order was delivering something else.
                             collection_load(entity, &def, [resource.as_str()])
                         } else {
                             collection_load(entity, &def, [previous_resource].into_iter()
@@ -5538,12 +5400,9 @@ impl Engine {
                     })
             };
 
-            // M8 (collect-intent model): autonomous collection only runs while
-            // a maintained Collect intent is active for this entity.
             if !collect_active_entities.contains(&collector.id) {
                 self.collection_retry_tick_by_entity.remove(&collector.id);
                 self.transport_wait_since_tick_by_entity.remove(&collector.id);
-                // Maintained transport owns its telemetry, including between retries.
                 if self.intents.active_intents().get(&collector.id).is_some_and(|active|
                     matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Deliver(state)) if state.donor_id != 0)) {
                     continue;
@@ -5597,7 +5456,6 @@ impl Engine {
                 continue;
             }
 
-            // Finish delivery trips before gathering again, including partial unloads.
             if let Some(ref carry) = load_snapshot {
                 let inventory_is_full = collection_entity(&self.state.entities, collector.id, &entity_by_id)
                     .is_some_and(|entity| resource_amount(entity, &carry.resource_type)
@@ -5658,7 +5516,6 @@ impl Engine {
                         self.set_collector_ui_state(collector.id, COLLECTOR_ACTIVITY_MOVING_TO_DROPOFF, &carry.resource_type, 0.0);
                         continue;
                     }
-                    // No valid refinery: hold position.
                     self.set_collector_ui_state(collector.id, "waiting_for_dropoff", &carry.resource_type, 0.0);
                     if let Some(entity) = collection_entity_mut(
                         &mut self.state.entities, collector.id, &entity_by_id,
@@ -5750,7 +5607,6 @@ impl Engine {
                 self.transport_wait_since_tick_by_entity.remove(&collector.id);
             }
 
-            // Proximity mode only when not engaged in transport mode for this tick.
             if handled_transport {
                 continue;
             }
@@ -5849,8 +5705,6 @@ impl Engine {
         let transformed: HashSet<_> = state::transform_depleted_resource_nodes(
             &mut self.state.entities, self.content.as_ref().unwrap(), Some(&self.spawn_config),
         ).into_iter().collect();
-        // Preserve partially loaded workers' delivery cycle when a food source
-        // changes type but keeps its entity ID.
         self.transport_node_by_entity.retain(|collector_id, node_id| {
             if !transformed.contains(node_id) { return true; }
             self.transport_wait_since_tick_by_entity.remove(collector_id);
@@ -5993,13 +5847,11 @@ impl Engine {
         states
     }
 
-    /// Run one tick (for tests). Does not wait for ticker.
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
         let snapshot_interval = (self.cfg.tps as u64) * self.cfg.snapshot_every_secs;
 
-        // M6: Process pending joins (spawn on join)
         self.process_pending_starts().await;
         self.process_pending_raider_spawns().await;
 
@@ -6211,7 +6063,6 @@ impl Engine {
 
         loop {
             ticker.tick().await;
-            // Reload is a tick-boundary control operation, including while paused.
             self.process_content_reload().await?;
             if !self.process_scenario_controls().await? { continue; }
             let raider_ai_spatial_index_enabled = self
@@ -6221,7 +6072,6 @@ impl Engine {
             let tick_started = tick_durations.as_ref().map(|_| Instant::now());
             let mut phase_started = tick_started;
 
-            // M6: Process pending joins (spawn on join)
             self.process_pending_starts().await;
             self.process_pending_raider_spawns().await;
             record_tick_phase(
@@ -6231,7 +6081,6 @@ impl Engine {
                 &mut phase_started,
             );
 
-            // Phase B: Ingest intents from Redis stream (tick-bounded)
             let batch_start = Instant::now();
             let mut cmds_this_tick: u32 = 0;
             let read_count = self.cfg.max_cmds_per_tick as usize;
@@ -6242,7 +6091,6 @@ impl Engine {
                 .await
             {
                 for (entry_id, bytes) in entries {
-                    // Tick-bounded ingress: respect max_cmds_per_tick
                     if cmds_this_tick >= self.cfg.max_cmds_per_tick {
                         warn!(
                             tick = self.state.tick,
@@ -6251,7 +6099,6 @@ impl Engine {
                         );
                         break;
                     }
-                    // Tick-bounded ingress: respect max_batch_ms
                     if self.cfg.max_batch_ms > 0
                         && batch_start.elapsed().as_millis() as u64 >= self.cfg.max_batch_ms
                     {
@@ -6268,7 +6115,6 @@ impl Engine {
                         warn!(error = ?err, "failed to handle intent payload from Redis");
                     }
                     cmds_this_tick += 1;
-                    // Advance cursor per-entry so unprocessed entries are re-read next tick
                     self.last_intent_id = entry_id;
                 }
             }
@@ -6279,10 +6125,6 @@ impl Engine {
                 &mut phase_started,
             );
 
-            // M1: No process_pending step. Intents are activated immediately
-            // inside handle_envelope via IntentManager::try_activate.
-
-            // Advance currently executing actions (e.g., Move) toward targets
             self.intents.prune_convoys();
             self.intents.prune_sentries();
             self.intents.prune_escorts();
@@ -6294,7 +6136,6 @@ impl Engine {
                 warn!(?error, "failed to persist Move route progress");
             }
             for (entity_id, metadata) in finished {
-                // M2: clear tracking before emitting lifecycle event
                 if let Err(err) = self.redis.clear_active_intent(entity_id).await {
                     warn!(error = ?err, entity_id, "failed to clear active intent tracking");
                 }
@@ -6442,7 +6283,6 @@ impl Engine {
                 discovery::observe(&mut self.state, content);
             }
 
-            // Delta
             let mut delta = compute_delta(
                 &self.prev_state,
                 &self.state,
@@ -6485,7 +6325,6 @@ impl Engine {
                 "delta_publish",
                 &mut phase_started,
             );
-            // Periodic snapshot
             if self.state.tick % snapshot_interval == 0 {
                 let boundary = self.last_delta_id.as_deref().unwrap_or("0-0");
                 let collector_states = self.collector_states_for_stream();
@@ -6525,7 +6364,6 @@ impl Engine {
                 &mut phase_started,
             );
 
-            // Log once per second
             if self.state.tick % (self.cfg.tps as u64) == 0 {
                 log_sample(&self.state);
             }
@@ -6634,11 +6472,10 @@ impl Engine {
     }
 
     async fn process_raw_intent(&mut self, bytes: &[u8]) -> Result<()> {
-        if bytes.is_empty() { return Ok(()); } // Stale world commands still advance the stream cursor.
+        if bytes.is_empty() { return Ok(()); }
         match pb::IntentEnvelope::decode(bytes) {
             Ok(envelope) => self.handle_envelope(envelope).await,
             Err(_) => {
-                // Legacy fallback to bare Intent
                 let intent = pb::Intent::decode(bytes)?;
                 self.handle_legacy_intent(intent).await
             }
@@ -6724,15 +6561,12 @@ impl Engine {
             return Err(anyhow!("protocol mismatch"));
         }
 
-        // Unlike legacy defaulting for other commands, Convoy never interprets
-        // an unknown policy as a destructive replacement.
         if matches!(&envelope.payload, Some(intent_envelope::Payload::Convoy(_)))
             && pb::IntentPolicy::try_from(envelope.policy).is_err() {
             self.emit_route_edit_event(&metadata, pb::LifecycleState::Rejected, pb::LifecycleReason::InvalidTarget).await?;
             bail!("invalid Convoy policy");
         }
 
-        // Check sequence before command lookup, retaining the legacy seq=0 policy.
         if let Some(reason) = intent::envelope_identity_rejection(client_seq, self.player_last_seq.get(&player_id).copied(), false) {
             self.emit_lifecycle_event(&metadata, pb::LifecycleState::Rejected, reason, accept_tick).await?;
             warn!(player_id = %player_id, client_seq, "dropping out-of-order intent");
@@ -6755,10 +6589,8 @@ impl Engine {
             return Err(anyhow!("duplicate command"));
         }
 
-        // Update seq tracking (only for non-zero seq values)
         if client_seq > 0 {
             self.player_last_seq.insert(player_id.clone(), client_seq);
-            // M2: persist to Redis so reconnect handshake can report last_processed_client_seq
             self.redis
                 .persist_player_seq(&player_id, client_seq)
                 .await?;
@@ -6792,7 +6624,6 @@ impl Engine {
                     self.emit_lifecycle_event(&metadata, pb::LifecycleState::Rejected, reason, accept_tick).await?;
                     return Err(anyhow!("invalid jettison cargo target"));
                 }
-                // CollectionLoad is derived from inventory on each update; no cargo balance is cached.
                 self.emit_lifecycle_event(&metadata, pb::LifecycleState::Accepted, pb::LifecycleReason::None, accept_tick).await?;
                 self.emit_lifecycle_event(&metadata, pb::LifecycleState::Finished, pb::LifecycleReason::None, accept_tick).await?;
                 return Ok(());
@@ -6806,7 +6637,6 @@ impl Engine {
                     self.emit_lifecycle_event(&metadata, pb::LifecycleState::Rejected, reason, accept_tick).await?;
                     return Err(anyhow!("invalid collection depot assignment"));
                 }
-                // A fresh explicit preference takes effect on the next collection pass.
                 self.solar_destination_retry_tick_by_entity.remove(&order.entity_id);
                 if let Some(state) = self.collector_ui_state_by_entity.get_mut(&order.entity_id) {
                     state.receiving_entity_id = None;
@@ -6883,7 +6713,6 @@ impl Engine {
                 }
             }
             Some(intent_envelope::Payload::Colonize(c)) => {
-                // Eligibility and the channel are authoritative engine transitions.
                 info!(entity_id = c.entity_id, intent_id = %format_uuid(&intent_id), player = %player_id, planet_entity_id = c.planet_entity_id, "accept intent=Colonize");
                 pb::Intent {
                     kind: Some(pb::intent::Kind::Colonize(c)),
@@ -6902,7 +6731,6 @@ impl Engine {
             }
         };
 
-        // M6: Ownership check — reject if entity not owned by issuing player.
         let entity_id = match payload_intent.kind.as_ref() {
             Some(pb::intent::Kind::Move(m)) => m.entity_id,
             Some(pb::intent::Kind::Attack(a)) => a.entity_id,
@@ -6987,10 +6815,6 @@ impl Engine {
             Some(_) => {}
         }
 
-        // Collection assignments are authoritative content IDs. Validate them
-        // here, not in the web route, because intents may arrive from replay,
-        // CLI, or another client. A missing source/refinery is deliberately
-        // not an error: the collector retains its order and waits.
         if let Some(pb::intent::Kind::Collect(collect)) = payload_intent.kind.as_ref() {
             let Some(content) = self.content.as_ref() else {
                 self.emit_collection_rejection(&metadata, collect, "collection_unavailable", 0, 0,
@@ -7038,8 +6862,6 @@ impl Engine {
             }
         }
 
-        // Production is entirely content-driven and always revalidated by the
-        // server; the client-side disabled button is only a convenience.
         if let Some(pb::intent::Kind::Build(build)) = payload_intent.kind.as_ref() {
             if let Err(failure) = check_build_preflight(
                 &self.state, self.content.as_ref(), &self.intents, build, &player_id, policy,
@@ -7262,7 +7084,6 @@ impl Engine {
             }
         }
 
-        // M4: Look up entity_type_id for per-type stat resolution.
         let entity_type_id = self.resolve_entity_type_id(&payload_intent);
         let (intent_kind, move_target, collect_assignment, construction) = match payload_intent.kind.as_ref() {
             Some(pb::intent::Kind::Move(m)) => (
@@ -7296,7 +7117,6 @@ impl Engine {
             Some(pb::intent::Kind::Colonize(_)) => ("colonize", None, None, None),
             None => ("unknown", None, None, None),
         };
-        // Persisted so an in-flight channel restores with its target intact.
         let colonize_target = match payload_intent.kind.as_ref() {
             Some(pb::intent::Kind::Colonize(colonize)) => Some(colonize.planet_entity_id),
             _ => None,
@@ -7336,7 +7156,6 @@ impl Engine {
                 }
             }
         }
-        // Commit the action and channel eligibility before any publication I/O.
         let outcome = self.intents.activate_in_world(
             &mut self.state.entities, payload_intent, metadata.clone(), &entity_type_id, false,
         );
@@ -7347,7 +7166,6 @@ impl Engine {
         }
 
         if outcome.rejected_busy {
-            // M1: APPEND / CLEAR_THEN_APPEND when entity is busy -> REJECTED(ENTITY_BUSY)
             if intent_kind == "build" {
                 if let Some((blueprint_id, location, _)) = &construction {
                     let build = pb::BuildIntent {
@@ -7390,7 +7208,6 @@ impl Engine {
             );
             self.collection_retry_tick_by_entity.remove(&entity_id);
             self.transport_wait_since_tick_by_entity.remove(&entity_id);
-            // M2: persist active intent to Redis for reconnect tracking
             self.redis
                 .persist_active_intent(
                     entity_id,
@@ -7406,7 +7223,6 @@ impl Engine {
             self.persist_changed_move_routes().await?;
             if let Some(transfer) = &transfer { self.redis.persist_transfer_route(entity_id, transfer).await?; }
             if let Some(resupply) = &resupply { self.redis.persist_resupply(entity_id, resupply).await?; }
-            // Emit ACCEPTED then immediately IN_PROGRESS (M1: no intermediate queue)
             self.emit_lifecycle_event(
                 &metadata,
                 pb::LifecycleState::Accepted,
@@ -7511,8 +7327,6 @@ impl Engine {
         self.publish_lifecycle_event(event).await
     }
 
-    /// Publish a typed colonization rejection/cancellation. The detail travels on
-    /// the lifecycle event so the client can explain the blocker without guessing.
     async fn emit_colonize_rejection(
         &mut self,
         metadata: &IntentMetadata,
@@ -7806,35 +7620,29 @@ mod colonize_restore_tests {
     fn invalid_checkpointed_channel_is_dropped_not_resumed() {
         let pack = content();
         let mut state = world(&pack, "planet_blue");
-        // The planet changed type out from under the channel.
         state.entities[1].entity_type_id = "planet_ice".into();
         assert!(restore_colonize(&tracking(), &state, &pack).is_none());
         assert_eq!(colonize_drop_reason(&tracking(), &state, &pack), pb::ColonizeRejectionReason::ContentChanged);
 
-        // The actor lost ownership.
         let state = world(&pack, "planet_blue");
         let mut lost = tracking();
         lost.player_id = "bob".into();
         assert!(restore_colonize(&lost, &state, &pack).is_none());
         assert_eq!(colonize_drop_reason(&lost, &state, &pack), pb::ColonizeRejectionReason::Interrupted);
 
-        // The actor died.
         let mut dead = world(&pack, "planet_blue");
         dead.entities[0].health = 0.0;
         assert!(restore_colonize(&tracking(), &dead, &pack).is_none());
         assert_eq!(colonize_drop_reason(&tracking(), &dead, &pack), pb::ColonizeRejectionReason::Interrupted);
 
-        // The planet died.
         let mut dead_planet = world(&pack, "planet_blue");
         dead_planet.entities[1].health = 0.0;
         assert!(restore_colonize(&tracking(), &dead_planet, &pack).is_none());
 
-        // Legacy saves spell the universe owner "neutral"; the channel still resumes.
         let mut legacy = world(&pack, "planet_blue");
         legacy.entities[1].owner_player_id = "neutral".into();
         assert_eq!(restore_colonize(&tracking(), &legacy, &pack), Some((9, 0.35)));
 
-        // A target that is already inhabited cannot resume either.
         assert!(restore_colonize(&tracking(), &world(&pack, "planet_blue_inhabitated"), &pack).is_none());
 
         let mut separated = world(&pack, "planet_blue");
@@ -7846,12 +7654,10 @@ mod colonize_restore_tests {
             assert!(restore_colonize(&tracking(), &empty, &pack).is_none());
         }
 
-        // A target that is no longer neutral cannot resume either.
         let mut claimed = world(&pack, "planet_blue");
         claimed.entities[1].owner_player_id = "bob".into();
         assert!(restore_colonize(&tracking(), &claimed, &pack).is_none());
 
-        // Corrupt progress resets nothing silently: the channel is dropped.
         let mut corrupt = tracking();
         corrupt.snapshot_progress = Some(f32::NAN);
         corrupt.progress = None;
@@ -7988,7 +7794,6 @@ mod delivery_tests {
         assert_eq!(resource_amount(&actor, "minerals"), 0.0);
         assert_eq!(resource_amount(&recipient, "minerals"), 50.0);
 
-        // Already-held cargo exceeds destination room, so loading must leave source stock intact.
         set_resource_amount(&mut actor, "food", 5.0);
         set_resource_amount(&mut donor, "food", 50.0);
         set_resource_amount(&mut recipient, "food", 0.0);
@@ -8035,3 +7840,4 @@ mod delivery_tests {
 #[cfg(test)]
 #[allow(unexpected_cfgs)]
 mod destination_chaining_bench;
+

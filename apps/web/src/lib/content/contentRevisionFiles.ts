@@ -1,4 +1,3 @@
-// Immutable filesystem capture and asset reads; no live publisher dependencies.
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -17,7 +16,6 @@ export type ContentManifest = {
   entities: Record<string, EntityRevision>;
 };
 
-/** The wire hash is over authored JSON, not YAML formatting or normalized engine defaults. */
 export function canonicalContentJson(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
   if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
@@ -96,7 +94,6 @@ async function capture(contentRoot: string, fallbackRoot?: string, limits?: Capt
     const files: Record<string, string> = {};
     const bytes: Record<string, Buffer> = {};
     const sourceRoot = path.join(contentRoot, "assets");
-    // Historical corvette art lives in public/assets, outside the authored content package.
     const limit = () => limits && Math.min(limits.assetBytes, remaining);
     const hasAuthoredIdle = await confinedRead(sourceRoot, `${id}/idle.png`, limit());
     const root = id === "corvette" && !hasAuthoredIdle && fallbackRoot ? fallbackRoot : sourceRoot;
@@ -154,7 +151,6 @@ async function publishDirectory(root: string, segments: string[], files: Record<
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 
-/** Capture twice before publishing any files: a concurrent external edit fails staging, never queues a torn candidate. */
 export async function stageContentRevision(options: { contentRoot?: string; fallbackRoot?: string; revisionRoot?: string; limits?: CaptureLimits } = {}) {
   const contentRoot = options.contentRoot ?? CONTENT_ROOT;
   const fallbackRoot = options.fallbackRoot ?? (options.contentRoot ? undefined : path.resolve(process.cwd(), "public/assets"));
@@ -178,7 +174,6 @@ export async function readImmutableContentAsset(entityId: string, assetHash: str
   return confinedRead(revisionRoot, path.join("bundles", entityId, assetHash, filename), limit);
 }
 
-/** Only serve an asset named by this exact retained manifest and matching its stored hash. */
 export async function readRevisionSprite(root: string, revision: string, entityId: string, limits: CaptureLimits) {
   if (!HASH.test(revision) || !ENTITY_ID.test(entityId)) return null;
   const stored = await confinedRead(root, path.join(revision, "manifest.json"), limits.manifestBytes);

@@ -36,7 +36,6 @@ async function requestUnlocked(options: ReloadOptions = {}): Promise<ReloadOpera
     operation.error = { stage: "staging", code: "staging_failed", message: error instanceof Error ? error.message : String(error) };
     operation.transitions.push({ status: "failed", at: Date.now() });
   }
-  // Recording and enqueueing are atomic. Pending queue entries are never silently discarded.
   const result = await redis.eval(`
     local op = cjson.decode(ARGV[2])
     if op.status == 'staged' and redis.call('LLEN', KEYS[3]) >= 100 then
@@ -77,7 +76,6 @@ export function mutateContentAndReload<T>(mutation: () => Promise<T>, options: R
   });
 }
 
-/** Keep whole-file editor reads, validation and writes in the same lane; rejected edits never publish. */
 export function mutateContentResponse(mutation: () => Promise<Response>, options: ReloadOptions = {}): Promise<Response> {
   return serializeContentMutation(async () => {
     const response = await mutation();
@@ -87,3 +85,4 @@ export function mutateContentResponse(mutation: () => Promise<Response>, options
     return new Response(JSON.stringify({ ...fields, content_reload }), { status: response.status, headers: response.headers });
   });
 }
+

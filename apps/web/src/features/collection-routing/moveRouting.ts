@@ -122,7 +122,6 @@ class MoveRouting implements MoveRouter {
       }
     }
     const id = ++this.serial;
-    // Node 20 and older browsers do not provide Promise.withResolvers.
     return new Promise(resolve => {
       this.pending.set(id, { request, resolve });
       try {
@@ -135,3 +134,4 @@ class MoveRouting implements MoveRouter {
 }
 
 export const moveRouting = new MoveRouting();
+

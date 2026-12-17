@@ -63,7 +63,7 @@ const WAIT_MS = 10_000;
 const RADIATION_RADIUS = 1_200;
 const SOLAR_SITE_RADIUS = 1_500;
 const HABITAT_SITE_RADIUS = 2_500;
-const SOLAR_SPAWN_OFFSET = 62; // worker hull 50 + solar collector hull 12
+const SOLAR_SPAWN_OFFSET = 62;
 
 function log(kind: string, data: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ kind, time_ms: Date.now(), ...data }));
@@ -107,7 +107,6 @@ async function call<T>(client: Client, name: string, args: Record<string, unknow
   return data<T>(await client.callTool({ name, arguments: args }));
 }
 
-/** High-level, LLM-free player actions built exclusively from the player MCP tools. */
 export class ScriptedPlayer {
   private constructor(
     private readonly client: Client,
@@ -163,7 +162,6 @@ export class ScriptedPlayer {
     } : { reason: "entity_missing", entity_id: entityId };
     if (command && command.lifecycle_state !== 6) return failure;
     try {
-      // Include a minute before the bot launched to tolerate modest clock skew.
       let cursor = `${Math.max(0, startedAtMs - 60_000)}-0`;
       const diagnosticDeadline = Date.now() + 10_000;
       for (let page = 0; page < 100; page++) {
@@ -390,7 +388,6 @@ function assertSafeTravel(from: Point, to: Point, sources: GameEntity[], label: 
   }
 }
 
-/** The scripted equivalent of docs/mcp-test.md, with no LLM decisions. */
 export async function runDiscoveryScenario(player: ScriptedPlayer): Promise<void> {
   let initial: Observation;
   while (true) {
@@ -575,3 +572,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   }
 }
+

@@ -88,7 +88,7 @@ export const spawnConfigSchema = z.object({
   const points = systems.planets.type_weights.points;
   const start = config.player_starts;
   if (start.inhabited_planet_type && config.loadouts.some(loadout => loadout[start.inhabited_planet_type!] !== 1)) issue("player_starts.inhabited_planet_type", "Inhabited starting planet must appear exactly once in every loadout");
-  if (!points.length) return; // The array schema already reports the missing table.
+  if (!points.length) return;
   const weight = (x: number) => {
     if (x <= points[0].exposure) return points[0].weights[start.planet_type] ?? 0;
     for (let i=1; i<points.length; i++) if (x <= points[i].exposure) {
@@ -139,8 +139,6 @@ export function validateSpawnContent(config: SpawnConfig, content: SpawnContent)
     if (Object.keys(config.starting_resources).length) {
       const recipient = config.starting_resources_recipient_type;
       if (loadout[recipient] !== 1) throw new Error("Starting resource recipient must appear exactly once");
-      // Grants above a supported capacity are clamped when applied; a positive
-      // grant to a recipient with no capacity for the resource is an error.
       for (const [resource, amount] of Object.entries(config.starting_resources)) if (amount > 0 && (types[recipient].max_capacity?.[resource] ?? 0) <= 0) throw new Error(`Starting resource recipient ${recipient} cannot hold ${resource}`);
     }
     if (!Object.entries(loadout).some(([id,n]) => n>0 && (types[id].speed ?? 0)>0 && types[id].collector?.collects?.includes("minerals"))) throw new Error("Loadout needs a mobile mineral collector");
@@ -157,7 +155,6 @@ export function parseSpawnConfig(yaml: unknown, content?: SpawnContent) {
   if (typeof yaml !== "string") throw new Error("Provide spawn configuration YAML");
   const document = parseDocument(yaml);
   if (document.errors.length) throw new Error(document.errors.map(error => error.message).join("; "));
-  // YAML numeric 0 and quoted "0" are distinct YAML keys but collide in JS.
   function uniqueKeys(value: unknown) {
     if (value instanceof Map) {
       const seen = new Set<string>();
@@ -175,7 +172,6 @@ export function parseSpawnConfig(yaml: unknown, content?: SpawnContent) {
   return result.data;
 }
 
-/** Entity references appear in both values and map keys; resource IDs are untouched. */
 export function renameSpawnEntity(config: SpawnConfig, oldId: string, newId: string): SpawnConfig {
   const rename = (value: string) => value === oldId ? newId : value;
   const keys = <T>(map: Record<string,T>) => Object.fromEntries(Object.entries(map).map(([k,v]) => [rename(k),v]));
@@ -248,7 +244,6 @@ const fieldHelp: Record<string, string> = {
   max_additional_systems: "Maximum tentative expansion attempts per relevant eligibility revision; failed systems are discarded.",
 };
 
-/** Generate the Monaco schema with documentation for every configured field. */
 export function spawnJsonSchema() {
   const schema = z.toJSONSchema(spawnConfigSchema, { target: "draft-7" });
   function document(node: unknown) {
@@ -267,3 +262,4 @@ export function spawnJsonSchema() {
   document(schema);
   return schema;
 }
+

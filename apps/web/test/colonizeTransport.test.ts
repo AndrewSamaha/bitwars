@@ -63,8 +63,6 @@ it("delivers owner-scoped engine colonization progress through the SSE batch int
     expect(store.getSnapshot()).toEqual({ 1: {
       blueprint_id: "planet_blue_inhabitated", progress: 0.45, progress_updated_at_unix_ms: 1000,
     } });
-    // Server completion/cancellation clears the progress row in the same transport;
-    // neither a progress row nor its removal is a completion lifecycle event.
     await send({ ...batch, server_tick: 121, states: [] });
     expect(store.getSnapshot()).toEqual({});
     expect(frames).toHaveLength(2);
@@ -74,3 +72,4 @@ it("delivers owner-scoped engine colonization progress through the SSE batch int
     store.removeSource(source);
   }
 });
+

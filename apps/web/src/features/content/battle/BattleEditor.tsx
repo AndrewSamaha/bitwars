@@ -16,8 +16,6 @@ const FIELD = "rounded border border-slate-600 bg-slate-950 px-2 py-1.5 text-sm"
 const EMPTY_UNITS: Catalog["units"] = [];
 type Working = { catalog: Catalog; draft: Draft; baseline: string };
 
-// Same-document Back/Forward can unmount this route without a beforeunload event.
-// Keep only the dirty draft in this tab's module; named setups are the durable store.
 let unsavedInTab: Working | null = null;
 
 export default function BattleEditor() {
@@ -82,7 +80,6 @@ export default function BattleEditor() {
 
   useEffect(() => {
     let mounted = true;
-    // Strict Mode's discarded mount must not start a second capture.
     queueMicrotask(() => { if (mounted && !unsavedInTab && !catalogOperation.current) void loadCatalog(undefined, true); });
     try { setSetups(readSetups()); }
     catch (error) { setAlert((error as Error).message); }
@@ -349,3 +346,4 @@ export default function BattleEditor() {
     </div>
   </main>;
 }
+

@@ -1,5 +1,3 @@
-//! Redis-free colonization transitions. Only active channels are stepped; conversion
-//! is deferred until all damage for the tick has resolved.
 use std::collections::HashMap;
 
 use super::{intent::IntentManager, state, ContentPack};
@@ -58,7 +56,6 @@ pub(super) fn preflight<'a>(
     let target = target.ok_or(Reason::TargetMissing)?;
     target_eligible(target, &option.entity_type_id, content)?;
     let (a, b) = actor.pos.zip(target.pos).ok_or(Reason::OutOfRange)?;
-    // Widen before squaring, so large coordinates cannot overflow to infinity.
     let dx = f64::from(a.x) - f64::from(b.x);
     let dy = f64::from(a.y) - f64::from(b.y);
     let distance = dx * dx + dy * dy;
@@ -74,8 +71,6 @@ pub(super) enum Step {
     Cancel(u64, u64, Reason),
 }
 
-/// Reuse collection's index while its vector positions are still valid. Jobs
-/// and effects scale with active channels, not with the number of world entities.
 pub(super) fn step(
     entities: &[pb::Entity],
     content: &ContentPack,
@@ -106,8 +101,6 @@ pub(super) fn step(
         match preflight(actor, target, &active.metadata.player_id, content) {
             Ok(option) => {
                 if dt.is_finite() && dt > 0.0 {
-                    // Quantize to simulation steps rather than accumulating f32
-                    // error for thousands of ticks. Checkpoints retain this fraction.
                     let steps = (f64::from(option.duration_seconds) / f64::from(dt))
                         .ceil()
                         .max(1.0);
@@ -130,8 +123,6 @@ pub(super) fn step(
     effects
 }
 
-/// Complete one candidate after damage resolution. Revalidate immediately, so
-/// two claims on one planet cannot duplicate stock. No destruction path is used.
 pub(super) fn complete(
     entities: &mut Vec<pb::Entity>,
     content: &ContentPack,
@@ -176,8 +167,6 @@ pub(super) fn complete(
         credit(planet, &entry.resource_type, entry.amount);
     }
     entities.remove(actor_index);
-    // Completion-only cleanup: converted sources are no longer collection
-    // nodes, and the consumed depot must not remain a sticky assignment.
     for entity in entities {
         if let Some(supply) = entity.supply.as_mut() {
             if supply.depot_id == actor_id || supply.depot_id == planet_id {
@@ -203,8 +192,6 @@ pub(super) fn progress_update(
     }
 }
 
-/// Restore-time reconciliation only: a checkpoint's derived marker must never
-/// keep an entity inactive when no valid active channel was reconstructed.
 pub(super) fn restore_activity(entities: &mut [pb::Entity], intents: &IntentManager) {
     for entity in entities {
         let kind = intents.active_intents().get(&entity.id).and_then(|active| {
@@ -238,8 +225,6 @@ pub(super) struct Completion {
     pub rejection: Option<Reason>,
 }
 
-/// Call only after the tick's death resolution. Effects describe lifecycle and
-/// non-destructive removal, never a combat/despawn effect.
 pub(super) fn complete_ready(
     entities: &mut Vec<pb::Entity>,
     content: &ContentPack,
@@ -283,7 +268,6 @@ pub(super) fn complete_ready(
     effects
 }
 
-/// Consumption is metadata on an actual removal, never a new source of entity IDs.
 pub(super) fn append_consumption(delta: &mut pb::Delta, consumed: &[u64]) {
     delta.non_destructive_removed_entity_ids.extend(
         consumed
@@ -319,7 +303,6 @@ pub(super) fn interruption_event(
     Some(event)
 }
 
-/// Prepare the shipped lifecycle payload and dedupe before any publication I/O.
 pub(super) fn lifecycle_event(
     emitted: &mut std::collections::HashSet<(Vec<u8>, pb::LifecycleState)>,
     metadata: &super::intent::IntentMetadata,
@@ -472,8 +455,6 @@ mod tests {
         let (pack, world, _) = fixture();
         let actor = &world.entities[0];
         let planet = &world.entities[1];
-        // A helper item (not a closure) keeps each call's borrow independent, so
-        // the cloned fixtures can be mutated between checks.
         fn check(
             pack: &ContentPack,
             actor: Option<&pb::Entity>,
@@ -957,7 +938,7 @@ mod tests {
             .map(|e| e.actor_id)
             .collect();
         append_consumption(&mut delta, &consumed);
-        append_consumption(&mut delta, &[777]); // Never reveal an ID absent from actual removals.
+        append_consumption(&mut delta, &[777]);
         let delta = pb::Delta::decode(delta.encode_to_vec().as_slice()).unwrap();
         assert_eq!(delta.removed_entity_ids, vec![4]);
         assert_eq!(delta.non_destructive_removed_entity_ids, vec![4]);
@@ -1173,8 +1154,6 @@ mod tests {
                 assert!(world.entities[0].supply.as_ref().unwrap().operational);
                 assert!(matches!(intents.active_intents()[&4].action.exec,
                     Some(pb::action_state::Exec::Build(_))));
-                // Acceptance does not pay; the unchanged construction payment
-                // path charges the new action, once, on its first tick.
                 assert_eq!(world.entities[0].resources, entities_before[0].resources);
                 let source = logistics::funding_source(&world.entities, &pack, 4, "alice");
                 let costs = &pack.get(blueprint).unwrap().build_cost;
@@ -1217,7 +1196,6 @@ mod tests {
             assert!(super::super::check_build_preflight(
                 &world, Some(&pack), &intents, &build, "alice", policy,
             ).is_err());
-            // A busy-policy request never gets access to protected channel cargo.
             let funding = logistics::ActionFunding::for_activation(
                 &world.entities, &pack, &intents, 4, "alice", policy,
             );
@@ -1348,7 +1326,6 @@ mod tests {
             let offset = slot.offset.unwrap();
             let entity_type = world.entities.iter().find(|e| e.id == slot.entity_id)
                 .unwrap().entity_type_id.clone();
-            // This is the production transition used by Convoy, Sentry and Escort.
             let outcome = intents.activate_in_world(
                 &mut world.entities,
                 pb::Intent { kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
@@ -1508,7 +1485,6 @@ mod tests {
             .map(|e| (e.id, e.pos.unwrap()))
             .collect();
         let sensors = discovery::ImpactSensors::new(&world, &pack, &starts, &Default::default());
-        // No other source belongs to Alice; impact-time sensor coverage is empty.
         let impact = crate::combat::Impact {
             fraction: 1.0,
             position: (1000.0, 0.0),
@@ -1519,7 +1495,6 @@ mod tests {
     #[test]
     fn colonization_respects_fog_memory() {
         let (mut pack, mut world, mut intents) = fixture();
-        // Make the observer fixture's sensor just large enough for the initial sighting.
         pack.entity_types
             .get_mut("scout")
             .unwrap()
@@ -1619,3 +1594,4 @@ mod tests {
         );
     }
 }
+

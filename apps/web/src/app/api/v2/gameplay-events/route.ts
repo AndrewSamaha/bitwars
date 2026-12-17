@@ -7,11 +7,6 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_CURSOR = "0-0";
 
-/**
- * Returns durable gameplay history for the authenticated player after a Redis
- * Stream cursor. Clients should persist `next_cursor` and use it after a
- * reconnect instead of attempting a state replay.
- */
 export async function GET(request: NextRequest) {
   const { auth, res } = await requireAuthOr401();
   if (res) return res;
@@ -28,3 +23,4 @@ export async function GET(request: NextRequest) {
     has_more: result.hasMore,
   });
 }
+

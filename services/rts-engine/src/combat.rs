@@ -1,5 +1,3 @@
-//! Deterministic, server-authoritative combat. Lasers and dismantling deal
-//! damage on the firing tick; kinetic shots deal damage on swept collision.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,7 +9,6 @@ use crate::spawn_config::is_system_owner;
 #[derive(Default)]
 pub struct CombatSystem {
     next_attack_tick: HashMap<(u64, String), u64>,
-    // Only idle Approach pursuits own a return position. Orders own their own movement.
     return_positions: HashMap<u64, Vec2>,
 }
 
@@ -36,9 +33,7 @@ impl CombatSystem {
     }
 }
 
-
 pub struct CombatTick {
-    /// Acquired targets, including pursuit and weapon cooldown waiting.
     pub engagements: HashMap<u64, u64>,
     pub dead_entity_ids: Vec<u64>,
     pub laser_shots: Vec<LaserShot>,
@@ -60,8 +55,6 @@ pub struct Dismantling {
     pub attack_id: String,
 }
 
-/// Attribution for a combat death. When simultaneous attacks destroy a
-/// target, the highest-damage contributor wins; ties use the lower ID.
 pub struct CombatDestruction {
     pub victim: Entity,
     pub attacker_id: u64,
@@ -89,7 +82,6 @@ pub(crate) enum ShotEnd {
     Wall,
 }
 
-/// Symmetric closed rectangle, optionally inset by a hull radius.
 #[derive(Clone, Copy)]
 pub(crate) struct CombatRect {
     pub(crate) x: f64,
@@ -111,9 +103,6 @@ impl CombatRect {
     }
 }
 
-/// A Move step clamped to its stop boundary before the rest of the tick.
-/// `fraction` is the share of the tick spent covering the segment; the hull is
-/// stationary at `stop` for the remainder.
 #[derive(Clone, Copy)]
 pub(crate) struct ClampedMove {
     pub(crate) start: Vec2,
@@ -130,10 +119,6 @@ struct DamageContribution {
     largest_hit: f32,
 }
 
-/// Deterministic per-shot aim deviation in `[-1, 1)`.
-///
-/// Hashing the tick, combatants, and weapon ID keeps spread replayable after a
-/// checkpoint restore without persisting generator state.
 fn shot_aim_error(attacker_id: u64, target_id: u64, tick: u64, attack_id: &str) -> f64 {
     let mut seed = attacker_id
         .wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -150,8 +135,6 @@ fn shot_aim_error(attacker_id: u64, target_id: u64, tick: u64, attack_id: &str) 
 }
 
 impl CombatSystem {
-    /// Drives entities with combat profiles and returns entity IDs that died
-    /// this tick. Target ties are intentionally resolved by entity ID.
     pub fn tick(
         &mut self,
         entities: &mut [Entity],
@@ -162,8 +145,6 @@ impl CombatSystem {
         self.tick_with_player_orders(entities, content, tick, dt, &HashSet::new())
     }
 
-    /// As [`Self::tick`], except that active player orders suppress autonomous
-    /// combat for the commanded entity until its intent completes or is replaced.
     pub fn tick_with_player_orders(
         &mut self,
         entities: &mut [Entity],
@@ -197,7 +178,6 @@ impl CombatSystem {
             scripted_targets, scripted_entity_ids, &HashMap::new())
     }
 
-    /// Escort combat stays within a content-defined radius of a moving leader.
     pub fn tick_with_escort_leashes(
         &mut self, entities: &mut [Entity], content: &ContentPack, tick: u64, dt: f32,
         commanded_entity_ids: &HashSet<u64>, scripted_targets: &HashMap<u64, u64>,
@@ -207,7 +187,6 @@ impl CombatSystem {
             scripted_targets, scripted_entity_ids, leashes, &HashSet::new(), &HashSet::new())
     }
 
-    /// Ordered movement owns position and velocity; combat may only fire ranged weapons.
     pub fn tick_with_ordered_movement(
         &mut self, entities: &mut [Entity], content: &ContentPack, tick: u64, dt: f32,
         commanded_entity_ids: &HashSet<u64>, scripted_targets: &HashMap<u64, u64>,
@@ -224,7 +203,6 @@ impl CombatSystem {
                 engagements: HashMap::new(),
             };
         }
-        // Discard anchors for entities removed by other systems (e.g. radiation).
         if !self.return_positions.is_empty() {
             let entity_ids: HashSet<_> = entities.iter().map(|entity| entity.id).collect();
             self.return_positions.retain(|id, _| entity_ids.contains(id));
@@ -365,8 +343,6 @@ impl CombatSystem {
                         continue;
                     }
                 }
-                // Neutrals have no player-issued movement to preserve. Player
-                // units resume their current intent after hostiles leave range.
                 if is_system_owner(&attacker.owner_player_id)
                     && !ordered_movement
                     && !scripted_entity_ids.contains(&attacker.id)
@@ -450,7 +426,6 @@ impl CombatSystem {
                                 y: (uy * f64::from(projectile.speed)) as f32,
                             }),
                             health: 1.0,
-                            // Ownership stays in the server checkpoint, not on the visible entity.
                             projectile: Some(ProjectileState {
                                 attacker_id: attacker.id,
                                 attacker_entity_type_id: attacker.entity_type_id.clone(),
@@ -504,9 +479,6 @@ impl CombatSystem {
             if speed * dt >= remaining {
                 pos.x = target.x - direction_x * max_range;
                 pos.y = target.y - direction_y * max_range;
-                // Rounding at large world coordinates can put this point just
-                // outside weapon range, causing every tick to snap here without
-                // ever attacking. If needed, inset by a few coordinate ULPs.
                 if squared_distance(pos.x, pos.y, target.x, target.y) > max_range * max_range {
                     let coordinate_scale = target.x.abs().max(target.y.abs()).max(max_range);
                     let inset_range = (max_range - 4.0 * f32::EPSILON * coordinate_scale).max(0.0);
@@ -636,9 +608,6 @@ impl Motion {
     }
 }
 
-/// A hull's center path over one simulation tick. Ordinary movement is a
-/// single linear segment; a clamped Move covers its segment first and then
-/// stays on the stop boundary for the rest of the tick.
 #[derive(Clone, Copy)]
 struct HullPath {
     start: (f64, f64),
@@ -694,12 +663,9 @@ struct KineticHit {
     attacker_id: u64,
     attacker_entity_type_id: String,
     attacker_owner_player_id: String,
-    /// Victim hull center at the moment health reaches zero.
     impact: Impact,
 }
 
-/// Earliest tick fraction where a projectile reaches a moving hull. Both the
-/// shot and hull are clipped to the shot's remaining travel `limit`.
 fn first_projectile_contact(
     path: HullPath,
     (shot_x, shot_y): (f64, f64),
@@ -741,20 +707,10 @@ fn first_projectile_contact(
     best
 }
 
-/// Grid candidate rectangle padding. A hull that contacts the shot sits within
-/// `hull_radius` of the shot path, so its per-axis start offset is at most the
-/// corresponding displacement. The per-axis (L∞) bound was already sufficient
-/// for inclusion: no diagonal-only miss exists, because a contact point within
-/// `R` of the shot rectangle implies the hull start is within `R + max(|Δx|,
-/// |Δy|)` in both axes. The Euclidean length is kept as an explicit safety
-/// margin; `sweep_query_rect_pads_with_the_euclidean_bound` pins the value that
-/// the sweep actually uses so a revert cannot silently narrow the query.
 fn candidate_pad(max_radius: f64, max_dx: f64, max_dy: f64) -> f64 {
     max_radius + max_dx.hypot(max_dy)
 }
 
-/// Candidate query rectangle for the grid fast path. Shared with the sweep so
-/// the call-site pad and the tested pad cannot diverge.
 fn sweep_query_rect(
     (x, y): (f64, f64),
     (end_x, end_y): (f64, f64),
@@ -770,10 +726,6 @@ fn sweep_query_rect(
     )
 }
 
-/// Resolve existing shots against the same movement interval as the hulls.
-/// `starts` is keyed by entity ID so a mid-tick spawn or removal cannot shift
-/// hull positions onto the wrong entity. Newly spawned shots wait for the next
-/// tick.
 pub(crate) fn advance_projectiles(
     entities: &mut [Entity],
     starts: &HashMap<u64, Vec2>,
@@ -874,8 +826,6 @@ fn sweep_projectiles<const BOUNDED: bool>(
         let compare = |a: &(f64, u64, usize, HullPath), b: &(f64, u64, usize, HullPath)| {
             a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1))
         };
-        // Index hull start points. Full-tick displacement keeps hulls that
-        // enter the projectile rectangle during the clipped interval eligible.
         let pad = candidate_pad(max_radius, max_displacement.0, max_displacement.1);
         let rect = sweep_query_rect(
             (x, y), (end_x, end_y), max_radius, max_displacement);
@@ -885,7 +835,6 @@ fn sweep_projectiles<const BOUNDED: bool>(
             grid.in_rect(rect.0, rect.1, rect.2, rect.3)
                 .filter_map(|i| candidate(&targets[i])).min_by(compare)
         } else {
-            // Wide custom-content sweeps should not visit thousands of empty cells.
             targets.iter().filter_map(candidate).min_by(compare)
         };
         let terminal = if let Some((fraction, victim_id, victim_index, path)) = hit {
@@ -934,8 +883,6 @@ fn sweep_projectiles<const BOUNDED: bool>(
         }
     }
 
-    // Kinetic damage lands in impact order. The hit that drives health to zero
-    // owns the destruction, so witnesses use that hit's time and position.
     hits.sort_by(|a, b| {
         a.fraction.total_cmp(&b.fraction)
             .then_with(|| a.projectile_id.cmp(&b.projectile_id))
@@ -965,8 +912,6 @@ fn sweep_projectiles<const BOUNDED: bool>(
     ProjectileTick { terminations, destructions }
 }
 
-/// Entry fraction in `[0, 1]` for a point moving by `delta` from `offset`
-/// (relative to a stationary circle) that reaches the circle.
 fn circle_entry((x, y): (f64, f64), (dx, dy): (f64, f64), radius: f64) -> Option<f64> {
     let outside = x * x + y * y - radius * radius;
     if outside <= 0.0 {
@@ -1129,7 +1074,6 @@ mod tests {
     fn test_shot(x: f32, y: f32, range: f64) -> Entity {
         Entity {
             id: 10,
-            // Sweep mechanics do not consult the projectile type definition.
             entity_type_id: "test_projectile".into(),
             pos: Some(Vec2 { x, y }),
             vel: Some(Vec2 { x: 80.0, y: 0.0 }),
@@ -1201,7 +1145,7 @@ mod tests {
         let mut pack = content();
         pack.entity_types.get_mut("worker").unwrap().hull_radius = 50.0;
         let mut target = entity(2, "worker", "enemy", 60.0, 10.0);
-        target.pos.as_mut().unwrap().y = 51.0; // Post-snap stop boundary.
+        target.pos.as_mut().unwrap().y = 51.0;
         let starts = HashMap::from([(2, Vec2 { x: 60.0, y: 31.0 })]);
         let clamped = HashMap::from([(2, ClampedMove {
             start: Vec2 { x: 60.0, y: 31.0 },
@@ -1214,8 +1158,6 @@ mod tests {
         assert_eq!(hit.destructions[0].victim.id, 2);
         assert!(hit.destructions[0].impact.unwrap().fraction < 0.5);
 
-        // Without the pre-snap trajectory the hull appears stationary at y=51
-        // and the same shot expires beyond it without a hit.
         let stationary_starts = HashMap::from([(2, Vec2 { x: 60.0, y: 51.0 })]);
         let mut entities = [test_shot(0.0, 0.0, 80.0), target];
         let missed = advance_projectiles(&mut entities, &stationary_starts, &HashMap::new(), &pack, 1.0);
@@ -1241,8 +1183,6 @@ mod tests {
         assert_eq!(hit.destructions[0].victim.id, 2);
         assert!((hit.destructions[0].impact.unwrap().fraction - 0.4).abs() < 1e-6);
 
-        // Linear interpolation over the whole tick would still be moving
-        // upward at x=40 and would miss the 8-unit hull.
         let mut entities = [test_shot(0.0, 0.0, 80.0), target];
         let missed = advance_projectiles(&mut entities, &starts, &HashMap::new(), &pack, 1.0);
         assert!(missed.destructions.is_empty());
@@ -1281,9 +1221,6 @@ mod tests {
         pack.entity_types.get_mut("worker").unwrap().hull_radius = 20.0;
         let target = entity(2, "worker", "enemy", 40.0, 10.0);
         let removed = entity(3, "worker", "enemy", 500.0, 10.0);
-        // Positions were captured from the tick-start world. Entity 3 is then
-        // removed and entity 99 spawns on the shot path before the sweep,
-        // shifting every index. A start-less spawn must not be swept.
         let starts = HashMap::from([
             (2, target.pos.unwrap()),
             (3, removed.pos.unwrap()),
@@ -1301,8 +1238,6 @@ mod tests {
 
     #[test]
     fn sweep_query_rect_pads_with_the_euclidean_bound() {
-        // The sweep computes the candidate rectangle through this helper, so a
-        // revert to the former per-axis pad changes the pinned value.
         let rect = sweep_query_rect((0.0, 0.0), (80.0, 0.0), 10.0, (-160.0, -200.0));
         let pad = 10.0 + 160.0_f64.hypot(200.0);
         assert_eq!(rect, (
@@ -1311,8 +1246,6 @@ mod tests {
             (80.0 + pad) as f32,
             pad as f32,
         ));
-        // A point that only the Euclidean pad admits: y = -250 is outside the
-        // former L∞ rectangle (radius 10 + 200 = 210) but inside this one.
         assert!(-250.0 >= f64::from(rect.1));
         assert!(-250.0 < -(10.0 + 200.0));
     }
@@ -1321,10 +1254,6 @@ mod tests {
     fn diagonal_hull_displacement_hits_on_the_grid_fast_path() {
         let mut pack = content();
         pack.entity_types.get_mut("worker").unwrap().hull_radius = 10.0;
-        // Hit detection on the grid fast path. Candidate inclusion also held
-        // under the former per-axis pad; the requested diagonal-only miss is
-        // geometrically impossible, so this covers the padded fast path while
-        // `sweep_query_rect_pads_with_the_euclidean_bound` pins the pad value.
         let mut target = entity(2, "worker", "enemy", -40.0, 10.0);
         target.pos = Some(Vec2 { x: -40.0, y: -100.0 });
         let start = Vec2 { x: 120.0, y: 100.0 };
@@ -1595,7 +1524,6 @@ mod tests {
         let mut combat = CombatSystem::default();
         combat.tick(&mut entities, &pack, 0, 1.0);
         assert_eq!(combat.return_positions[&1].x, 0.0);
-        // The accepted Move reaches its destination before combat checks active intents.
         combat.cancel_return(1);
         entities[0].pos.as_mut().unwrap().x = 10.0;
         entities[0].vel.as_mut().unwrap().x = 0.0;
@@ -1643,16 +1571,11 @@ mod tests {
                 &HashMap::from([(1, (Vec2 { x:anchor_x, y:0.0 },20.0))]))
         };
         assert_eq!(run(&mut combat,&mut entities,0,0.0).laser_shots.len(),1);
-        // A moving leader can pull the guard out of its combat boundary even
-        // though the enemy remains next to it. Returning is then owned by Escort.
         assert!(run(&mut combat,&mut entities,1,100.0).engagements.is_empty());
-        // Re-entry within the cooldown does not grant another shot.
         let reentered=run(&mut combat,&mut entities,1,0.0);
         assert_eq!(reentered.engagements.get(&1),Some(&2));
         assert!(reentered.laser_shots.is_empty());
         assert_eq!(run(&mut combat,&mut entities,2,0.0).laser_shots.len(),1);
-        // Enemy is still inside the guard's own acquisition range, but outside
-        // the leader-centered leash, so it cannot lure the guard away.
         entities[1].pos.as_mut().unwrap().x=25.0;
         assert!(run(&mut combat,&mut entities,3,0.0).engagements.is_empty());
     }
@@ -1771,8 +1694,6 @@ mod tests {
                 entities[0].pos.as_mut().unwrap().y = -6904.713;
                 entities[1].pos.as_mut().unwrap().y = -6904.713 + 150.0 * angle.sin();
                 let mut combat = CombatSystem::default();
-                // A one-second step reaches the stopping point. Subsequent ticks
-                // must attack rather than repeatedly snap to an out-of-range point.
                 for tick in 0..4 {
                     combat.tick(&mut entities, &pack, tick, 1.0);
                 }
@@ -1905,7 +1826,6 @@ mod tests {
         assert_eq!(entities[0], before);
         assert!(moving_tick(&mut combat, &mut entities, &pack, 1).laser_shots.is_empty());
         assert_eq!(entities[0], before);
-        // Finishing/replacing Move cannot reset the weapon cooldown.
         assert_eq!(combat.tick(&mut entities, &pack, 2, 1.0).laser_shots.len(), 1);
         entities[0].vel = before.vel;
         assert!(moving_tick(&mut combat, &mut entities, &pack, 3).laser_shots.is_empty());
@@ -2004,3 +1924,4 @@ mod tests {
         assert_eq!(entities[1].health, 20.0);
     }
 }
+

@@ -99,7 +99,6 @@ export default function BalanceEditor() {
       });
     return () => controller.abort();
   }, []);
-  // Protect reload/closing a tab as well as explicit draft replacements.
   useEffect(() => {
     if (!dirty && !entityDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -455,3 +454,4 @@ export default function BalanceEditor() {
     </main>
   );
 }
+

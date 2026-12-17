@@ -4,20 +4,17 @@ import React, { useEffect, useState } from "react";
 import { intentQueue, type PerEntityState } from "@/features/intent-queue/intentQueueManager";
 import { useHUD } from "@/features/hud/components/HUDContext";
 
-/** Authoritative active orders and remaining waypoints, with pending edit previews. */
 export default function IntentQueuePanel() {
   const { selectors } = useHUD();
   const { selectedEntities } = selectors;
   const [, forceRerender] = useState(0);
 
-  // Subscribe to intentQueue state changes
   useEffect(() => {
     return intentQueue.subscribe(() => {
       forceRerender((n) => (n + 1) % 1_000_000);
     });
   }, []);
 
-  // Gather queue states for selected entities
   const entries: Array<{ entityId: string; state: PerEntityState }> = [];
   for (const id of selectedEntities) {
     const state = intentQueue.getEntityState(Number(id));
@@ -38,7 +35,6 @@ export default function IntentQueuePanel() {
           <div key={entityId}>
             <div className="text-muted-foreground mb-1">entity {entityId}</div>
 
-            {/* Server active */}
             {state.active && (
               <div className="flex items-start gap-1 ml-2">
                 <span className="text-green-400 shrink-0">&gt;</span>
@@ -81,7 +77,6 @@ export default function IntentQueuePanel() {
               </div>
             )}
 
-            {/* Server waypoints and pending command previews */}
             {intentQueue.getWaypoints(Number(entityId)).filter((point) => !point.active || point.pending).map((point, idx) => (
               <div key={idx} className="flex items-start gap-1 ml-2 text-muted-foreground">
                 <span className="shrink-0">{idx + 1}.</span>
@@ -103,3 +98,4 @@ export default function IntentQueuePanel() {
     </div>
   );
 }
+

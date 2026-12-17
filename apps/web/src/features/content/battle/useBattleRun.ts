@@ -54,7 +54,6 @@ export function useBattleRun(restore: (draft: Draft, error?: string) => void) {
     try {
       let status: Status;
       for (;;) {
-        // Older dev browsers do not implement Promise.withResolvers.
         await new Promise<void>(resolve => {
           const timer = setTimeout(() => {
             signal.removeEventListener("abort", abort);
@@ -132,3 +131,4 @@ export function useBattleRun(restore: (draft: Draft, error?: string) => void) {
 
   return { view, go, reset, retry };
 }
+

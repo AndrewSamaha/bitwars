@@ -1,4 +1,3 @@
-/** Server-owned route display, pending command previews, and ordered submissions. */
 import { v7 as uuidv7 } from "uuid";
 import { dispatchCommandFeedback, COLLECT_COMMAND_EVENT, type CollectCommandDetail } from "@/features/gamestate/events";
 import type { Assignment, TravelPlan } from "@/features/collection-routing/planner";
@@ -17,8 +16,6 @@ export type MoveRouter = {
   cancel(entityId: number): void;
   reset(): void;
 };
-
-// ── Types ──────────────────────────────────────────────────────────────────
 
 export type IntentPolicyName = "REPLACE_ACTIVE" | "APPEND" | "CLEAR_THEN_APPEND";
 
@@ -77,7 +74,6 @@ export type ActiveIntentKind = "escort" | "sentry" | "convoy" | "move" | "collec
 export type ActiveIntentInfo = {
   clientCmdId: string;
   entityId: number;
-  /** Collect intents keep an entity busy but do not have a location to render. */
   kind: ActiveIntentKind;
   target?: { x: number; y: number };
   route?: MoveRouteSummary;
@@ -88,8 +84,8 @@ export type ActiveIntentInfo = {
   colonizePlanetEntityId?: number;
   transfer?: { donorId: number; targetId: number; resourceTypeIds: string[] };
   resupply?: { depotId: number; targetAmounts: Record<string, number> };
-  intentId?: string;      // server-assigned, set on ACCEPTED
-  serverTick?: string;    // set on ACCEPTED
+  intentId?: string;
+  serverTick?: string;
 };
 
 export type QueuedOrder =
@@ -202,8 +198,6 @@ export type SendIntentParams =
 type SendCallback = (params: SendIntentParams) => Promise<void>;
 type StateChangeListener = () => void;
 
-// ── M2: Reconnect handshake response shape ─────────────────────────────────
-
 export type ReconnectHandshake = {
   sentry_orders?: SentryOrderPayload[];
   convoys?: ConvoyOrderPayload[];
@@ -211,8 +205,8 @@ export type ReconnectHandshake = {
   run_id?: string;
   server_tick: number;
   protocol_version: number;
-  content_version: string;          // M4: xxh3 hex hash of server content pack
-  player_id?: string;               // M7: current player id (for resource ledger)
+  content_version: string;
+  player_id?: string;
   last_processed_client_seq: number;
   active_intents: Array<{
     entity_id: number;
@@ -240,15 +234,10 @@ export type ReconnectHandshake = {
   }>;
 };
 
-// ── Lifecycle state / reason numeric values (matches proto enum) ───────────
-
 const LIFECYCLE_STATE_ACCEPTED   = 2;
 const LIFECYCLE_STATE_FINISHED   = 5;
 const LIFECYCLE_STATE_CANCELED   = 6;
 const LIFECYCLE_STATE_REJECTED   = 7;
-
-
-// ── Manager ────────────────────────────────────────────────────────────────
 
 export class IntentQueueManager {
   private escortOrders = new Map<string, EscortOrderPayload>();
@@ -299,9 +288,6 @@ export class IntentQueueManager {
     this.notify();
   }
 
-  // ── Wiring ─────────────────────────────────────────────────────────────
-
-  /** Provide the callback that actually POSTs an intent to the server. */
   setSendCallback(cb: SendCallback) {
     this.sendCallback = cb;
   }
@@ -313,15 +299,11 @@ export class IntentQueueManager {
     this.moveRouter = router;
   }
 
-  /** Subscribe to state changes (for React re-renders). Returns unsubscribe. */
   subscribe(listener: StateChangeListener): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
 
-  // ── Public API ─────────────────────────────────────────────────────────
-
-  /** Convoy supports finite append only, never Ctrl/Meta clear-then-append. */
   handleConvoyCommand(entityIds: number[], target: { x: number; y: number }, modifiers = { shift: false, ctrl: false }) {
     this.handleFormationDestination("Convoy", entityIds, target, modifiers);
   }
@@ -373,7 +355,6 @@ export class IntentQueueManager {
     this.persist(); this.notify();
   }
 
-  /** Keep group identity bound to its full selected membership when editing. */
   handleSentryCommand(entityIds: number[], target: { x: number; y: number }, modifiers: { shift: boolean; ctrl: boolean }) {
     this.handleFormationDestination("Sentry", entityIds, target, modifiers);
   }
@@ -461,7 +442,6 @@ export class IntentQueueManager {
     this.persist(); this.notify();
   }
 
-  /** Send each Move (including planned intermediate legs) as one server-owned route mutation. */
   handleMoveCommand(entityId: number, target: { x: number; y: number },
     modifiers: { shift: boolean; ctrl: boolean }, via?: Array<{ x: number; y: number }>) {
     const existing = this.getOrCreate(entityId);
@@ -488,10 +468,6 @@ export class IntentQueueManager {
     this.persist(); this.notify();
   }
 
-  /**
-   * Send a maintained Collect intent immediately.
-   * Collect does not participate in the local waypoint queue.
-   */
   handleCollectCommand(
     entityId: number,
     assignment: { resourceTypeId?: string; nearestCompatible: boolean },
@@ -524,7 +500,6 @@ export class IntentQueueManager {
     this.persist();
   }
 
-  /** Assignment is a setting: leave active work and queued moves intact. */
   handleAssignCommand(entityId: number, targetId: number) {
     const clientCmdId = uuidv7();
     this.clientSeq++;
@@ -545,7 +520,6 @@ export class IntentQueueManager {
       clientSeq: this.clientSeq, policy: "REPLACE_ACTIVE" });
   }
 
-  /** Discard cargo without changing active work, assignments, or local queues. */
   handleJettisonCargoCommand(entityId: number) {
     const clientCmdId = uuidv7();
     this.clientSeq++;
@@ -593,7 +567,6 @@ export class IntentQueueManager {
     this.persist(); this.notify();
   }
 
-  /** Deliver currently held resources in one trip. */
   handleDeliverCommand(entityId: number, targetId: number, resourceTypeIds: string[], donorId?: number) {
     const clientCmdId = uuidv7();
     const state = this.getOrCreate(entityId);
@@ -609,7 +582,6 @@ export class IntentQueueManager {
       clientCmdId, clientSeq: this.clientSeq, policy: "REPLACE_ACTIVE" });
   }
 
-  /** Start repairing a selected friendly target immediately. */
   handleRepairCommand(entityId: number, targetId: number) {
     const clientCmdId = uuidv7();
     const state = this.getOrCreate(entityId);
@@ -631,7 +603,6 @@ export class IntentQueueManager {
     });
   }
 
-  /** Start a content-defined production action immediately. */
   handleBuildCommand(entityId: number, blueprintId: string, append = false) {
     if (append && this.deferOrder(entityId, { kind: "Build", blueprintId })) return;
     const clientCmdId = uuidv7();
@@ -654,7 +625,6 @@ export class IntentQueueManager {
     });
   }
 
-  /** Submit only an intent: never transform entities or transfer inventory locally. */
   handleColonizeCommand(entityId: number, planetEntityId: number) {
     const clientCmdId = uuidv7();
     this.clientSeq++;
@@ -674,7 +644,6 @@ export class IntentQueueManager {
     return this.cmdToColonizePlanet.get(clientCmdId);
   }
 
-  /** Start an in-place, content-defined upgrade immediately. */
   handleUpgradeCommand(entityId: number, targetEntityTypeId: string) {
     const clientCmdId = uuidv7();
     this.clientSeq += 1;
@@ -696,7 +665,6 @@ export class IntentQueueManager {
     });
   }
 
-  /** Start research at a content-defined research-capable entity. */
   handleResearchCommand(entityId: number, technologyId: string) {
     const clientCmdId = uuidv7();
     this.clientSeq += 1;
@@ -710,7 +678,6 @@ export class IntentQueueManager {
     void this.submit({ kind: "Research", entityId, technologyId, clientCmdId, clientSeq: this.clientSeq, policy: "REPLACE_ACTIVE" });
   }
 
-  /** Rehydrate authoritative action/route state; never replay local waypoints. */
   async reconcileWithServer(retryStale = true): Promise<ReconnectHandshake | null> {
     const generation = this.worldGeneration;
     const revision = this.stateRevision;
@@ -729,8 +696,6 @@ export class IntentQueueManager {
     const serverByEntity = new Map(handshake.active_intents.map((item) => [item.entity_id, item]));
     for (const id of new Set([...this.entities.keys()].map(Number).concat([...serverByEntity.keys()]))) {
       const state = this.getOrCreate(id);
-      // An HTTP request may have enqueued a command that the engine has not
-      // ingested yet. Keep its optimistic root until lifecycle/route delivery.
       if (state.active && this.pendingCommands.has(state.active.clientCmdId)) continue;
       const item = serverByEntity.get(id);
       if (!item) {
@@ -769,7 +734,6 @@ export class IntentQueueManager {
     return handshake;
   }
 
-  /** Apply owner-filtered snapshot/delta routes, preserving newer local commands. */
   applyMoveOrders(orders: MoveOrderPayload[], removals: MoveOrderRemovalPayload[] = [], replace = false) {
     this.stateRevision++;
     if (replace) {
@@ -874,7 +838,6 @@ export class IntentQueueManager {
   dismissMigrationNotice() { this.migrationNotice = null; this.persist(); this.notify(); }
   whenSubmitted() { return this.submissionTail; }
 
-  /** All command kinds share the same sequence-ordered HTTP submission chain. */
   private submit(params: SendIntentParams): Promise<void> {
     if (params.kind === "Assign") this.collectionRouter?.reassign(params.entityId, params.targetId);
     else if (params.kind === "JettisonCargo") this.collectionRouter?.cargoChanged(params.entityId);
@@ -912,15 +875,12 @@ export class IntentQueueManager {
           }
         }
         this.persist(); this.notify();
-        // Acceptance may have happened before the HTTP connection failed.
         void this.reconcileWithServer();
       }
     };
     this.submissionTail = this.submissionTail.then(send, send);
     return this.submissionTail;
   }
-
-  // ── Accessors ──────────────────────────────────────────────────────────
 
   getEntityState(entityId: number): PerEntityState {
     return this.getOrCreate(entityId);
@@ -943,7 +903,6 @@ export class IntentQueueManager {
     return this.cmdToKind.get(clientCmdId) ?? null;
   }
 
-  /** Entity IDs with an active order or pending waypoint preview. */
   getActiveEntityIds(): number[] {
     const ids: number[] = [];
     for (const [key, state] of this.entities) {
@@ -954,7 +913,6 @@ export class IntentQueueManager {
     return ids;
   }
 
-  /** Remaining authoritative destinations plus unsatisfied edit previews. */
   getWaypoints(entityId: number): Array<{ x: number; y: number; active: boolean; pending: boolean }> {
     const state = this.entities.get(String(entityId));
     if (!state) return [];
@@ -989,8 +947,6 @@ export class IntentQueueManager {
     return out;
   }
 
-  // ── Internal ───────────────────────────────────────────────────────────
-
   private getOrCreate(entityId: number): PerEntityState {
     const key = String(entityId);
     let state = this.entities.get(key);
@@ -1009,8 +965,6 @@ export class IntentQueueManager {
     travelPlan?: TravelPlan,
   ) {
     const state = this.getOrCreate(entityId);
-    // Collection replaces the move plan; subsequent Move edits are validated
-    // by the server against this maintained order.
     if (policy === "REPLACE_ACTIVE" || policy === "CLEAR_THEN_APPEND") {
       state.pendingMoves = [];
       state.queuedOrders = []; state.queuedAfter = undefined;
@@ -1040,7 +994,7 @@ export class IntentQueueManager {
 
   private notify() {
     for (const listener of this.listeners) {
-      try { listener(); } catch { /* ignore */ }
+      try { listener(); } catch {  }
     }
   }
 
@@ -1050,12 +1004,10 @@ export class IntentQueueManager {
         clientSeq: this.clientSeq, runId: this.runId,
         entities: Object.fromEntries([...this.entities].map(([id, state]) =>
           [id, { active: state.active?.kind === "sentry" || state.active?.kind === "convoy"
-            // Confirmed group routes are hydrated from the server, not duplicated
-            // into browser storage once per member (O(m*w) serialization).
             ? { ...state.active, route: undefined, sentry: undefined, convoy: undefined } : state.active,
             pendingMoves: [], queuedOrders: state.queuedOrders, queuedAfter: state.queuedAfter, collectionRoutingHold: state.collectionRoutingHold }])) };
       localStorage.setItem(this.storageKey, JSON.stringify(data));
-    } catch { /* SSR guard / quota exceeded */ }
+    } catch {  }
   }
 
   private restore() {
@@ -1082,11 +1034,10 @@ export class IntentQueueManager {
         }
       }
       this.persist();
-    } catch { /* Ignore corrupt browser storage; reconnect restores server state. */ }
+    } catch {  }
   }
 
 }
 
-// ── Module singleton (like `game` in world.ts) ────────────────────────────
-
 export const intentQueue = new IntentQueueManager();
+

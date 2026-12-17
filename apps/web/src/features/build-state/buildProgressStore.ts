@@ -60,7 +60,6 @@ function sameStates(left: BuildStateById, right: BuildStateById): boolean {
   );
 }
 
-/** One polling request for the union of IDs required by all mounted consumers. */
 export class BuildProgressStore {
   private sources = new Map<symbol, Set<string>>();
   private listeners = new Set<() => void>();
@@ -186,7 +185,6 @@ export class BuildProgressStore {
         this.publish(states);
       }
     } catch {
-      // Keep the last known progress through transient request failures.
     } finally {
       this.inFlight = false;
     }
@@ -194,3 +192,4 @@ export class BuildProgressStore {
 }
 
 export const buildProgressStore = new BuildProgressStore();
+

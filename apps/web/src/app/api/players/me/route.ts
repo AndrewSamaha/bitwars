@@ -1,4 +1,3 @@
-// app/api/players/me/route.ts
 import { NextResponse } from 'next/server';
 import { getPlayerById } from '@/features/users/queries/read/getPlayerById';
 import { PlayerSchema } from '@/features/users/schema/player/player';
@@ -9,7 +8,6 @@ import { getEnv } from '@/lib/utils';
 
 const DEFAULT_GAME_ID = 'demo-001';
 
-/** Build resource_ledger map for one player from decoded snapshot (M7). */
 function getResourceLedgerForPlayer(
   snapshot: { playerLedgers?: Array<{ playerId: string; resources: Array<{ resourceType: string; amount: bigint; spendTotal?: number }> }> },
   playerId: string
@@ -38,7 +36,7 @@ function getResourceSpendTotalsForPlayer(
 
 export async function GET() {
   const { auth, res } = await requireAuthOr401();
-  if (res) return res; // 401 when not authenticated
+  if (res) return res;
 
   try {
     const playerId = auth?.playerId as string | undefined;
@@ -52,7 +50,6 @@ export async function GET() {
 
     const payload = parse.data as Record<string, unknown>;
 
-    // Attach aggregate inventory and economy totals for reporting; gameplay spends entity inventories.
     try {
       const GAME_ID = getEnv('GAME_ID', DEFAULT_GAME_ID);
       const snapshotKey = `snapshot:${GAME_ID}`;
@@ -65,7 +62,6 @@ export async function GET() {
         if (Object.keys(resource_spend_totals).length > 0) payload.resource_spend_totals = resource_spend_totals;
       }
     } catch {
-      // Snapshot missing or decode error: omit resource_ledger
     }
 
     return NextResponse.json(payload, { status: 200 });
@@ -73,3 +69,4 @@ export async function GET() {
     return NextResponse.json(null, { status: 401 });
   }
 }
+

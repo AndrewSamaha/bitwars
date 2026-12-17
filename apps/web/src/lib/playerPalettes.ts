@@ -1,4 +1,3 @@
-/** Curated player colors, shared by the sprite preview and game renderer. */
 export const PLAYER_PALETTES = [
   { id: "ember", name: "Ember", primary: "#ef5b45", secondary: "#ffd166" },
   { id: "tide", name: "Tide", primary: "#36b5e5", secondary: "#f4c95d" },
@@ -12,7 +11,6 @@ export const PLAYER_PALETTES = [
 
 export type PlayerPalette = (typeof PLAYER_PALETTES)[number];
 
-/** Stable assignment so all clients render an owner the same way. */
 export function paletteForOwner(ownerId: string): PlayerPalette {
   let hash = 2166136261;
   for (let index = 0; index < ownerId.length; index += 1) {
@@ -20,3 +18,4 @@ export function paletteForOwner(ownerId: string): PlayerPalette {
   }
   return PLAYER_PALETTES[(hash >>> 0) % PLAYER_PALETTES.length]!;
 }
+

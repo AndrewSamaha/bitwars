@@ -28,14 +28,13 @@ describe("fog memory", () => {
     expect(live.pos.x).toBe(10);
     expect(remembered.pos.x).toBe(0);
 
-    // A silent stall cannot keep extrapolating the last velocity forever.
     game.tick(4_000);
     game.tick(60_000);
     expect(live.pos.x).toBe(10);
 
-    // Frames spent disconnected advance the clock without advancing ships.
     gameConnection.health(true, 60_000);
     game.tick(60_100);
     expect(live.pos.x).toBeCloseTo(11);
   });
 });
+

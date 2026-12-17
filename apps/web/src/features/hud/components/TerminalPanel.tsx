@@ -18,7 +18,6 @@ import { useBoot } from "@/features/gamestate/components/BootContext";
 
 const SHOW_STREAM_COUNTER = false;
 
-// Running flags may overlap; completion always wins over a stale running flag.
 function activeBootSummary(milestones: ReturnType<typeof useBoot>["milestones"]) {
   const outstanding = milestones.filter(item => !item.done);
   const running = outstanding.filter(item => item.running);
@@ -33,7 +32,6 @@ export default function TerminalPanel() {
   const { status, login, logout, effectivePlayerId, actingAsId, su, exitSu } = useSession();
   const { state: { messageLog }, selectors, actions, refs } = useHUD();
   const { currentCommand, commandHistory } = selectors;
-  // Temporary presentation only: persisted HUD layout and draft remain untouched.
   const isTerminalOpen = boot.busy || selectors.isTerminalOpen;
   const isTerminalWide = selectors.isTerminalWide;
   const { terminalRef, inputRef } = refs;
@@ -45,14 +43,12 @@ export default function TerminalPanel() {
 
   const milestoneStatus = boot.milestones.map(item => `${item.label}:${item.done}:${item.running}`).join("|");
 
-  // Scroll on meaningful progress changes, never on spinner frames.
   useEffect(() => {
     if (terminalRef.current) {
       terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
     }
   }, [commandHistory, terminalRef, boot.busy, boot.error, milestoneStatus]);
 
-  // Focus input when terminal opens
   useEffect(() => {
     if (isTerminalOpen && !boot.busy && inputRef.current) {
       inputRef.current.focus();
@@ -72,7 +68,6 @@ export default function TerminalPanel() {
       setCommandRunning(true);
       try {
         if (status === "logged-out") {
-          // Must run inside the form submit gesture, before the login request awaits.
           void audio.unlock();
           actions.pushCommandHistory({ command: `BitWars login: ${cmd}`, output: "" });
           await login(cmd);
@@ -119,7 +114,6 @@ export default function TerminalPanel() {
           ? boot.error ?? [...boot.milestones.filter(item => item.done).map(item => `${item.label}: complete`), activeBootSummary(boot.milestones)].filter(Boolean).join(". ")
           : boot.ready ? "Battlefield ready." : status === "logged-out" ? "Login ready." : ""}
       </div>
-      {/* Toggle Button */}
       <Button
         disabled={boot.busy}
         onClick={() => actions.toggleTerminal()}
@@ -146,11 +140,8 @@ export default function TerminalPanel() {
         </Button>
       )}
 
-
-      {/* Terminal Window */}
       {isTerminalOpen && (
         <div className="h-full bg-opacity-95 border border-border rounded-lg shadow-2xl flex flex-col">
-          {/* Terminal Header */}
           <div className="flex items-center justify-between gap-2 p-3 border-b border-border bg-muted/50 rounded-t-lg">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-primary" />
@@ -160,7 +151,6 @@ export default function TerminalPanel() {
             </div>
           </div>
 
-          {/* Terminal Content */}
           <div
             ref={terminalRef}
             onClick={handleTerminalClick}
@@ -184,7 +174,6 @@ export default function TerminalPanel() {
 
             {boot.busy && <BootTranscript />}
 
-            {/* Current Input Line */}
             <form onSubmit={handleCommand} className={boot.busy ? "hidden" : "flex"}>
               <span className="text-blue-400">{status === "logged-out" ? "BitWars login: " : `${player?.name ?? "user"}@bitwars:~$ `}</span>
               <Input
@@ -226,10 +215,8 @@ export default function TerminalPanel() {
         </div>
       )}
 
-      {/* Collapsed Terminal Icon */}
       {!isTerminalOpen && (
         <div className="h-12 w-12 bg-card border border-border rounded-lg flex items-center justify-center shadow-lg">
-          {/* <Terminal className="w-5 h-5 text-primary" /> */}
         </div>
       )}
     </div>
@@ -256,3 +243,4 @@ function BootTranscript() {
     {boot.error && <div className="text-red-300">{boot.error} <button type="button" className="underline" onClick={boot.retry}>Retry</button></div>}
   </div>;
 }
+

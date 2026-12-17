@@ -54,7 +54,6 @@ export function createSseChannel(options?: { heartbeatMs?: number; log?: (...arg
     signal.addEventListener("abort", handler);
   };
 
-  // Start heartbeat
   heartbeatTimer = setInterval(() => {
     void safeWrite(sseFormat({ comment: "ping" }));
   }, heartbeatMs);
@@ -68,3 +67,4 @@ export function createSseChannel(options?: { heartbeatMs?: number; log?: (...arg
 
   return { readable: transform.readable, write, writeComment, close, attachAbortSignal, headers, isClosed: () => closed };
 }
+

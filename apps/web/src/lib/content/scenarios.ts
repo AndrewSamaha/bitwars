@@ -36,7 +36,6 @@ export async function saveScenario(yaml: string, createOnly = false) {
   const scenario = parseScenario(yaml);
   await mkdir(directory, { recursive: true });
   const destination = path.join(directory, `${scenario.id}.yaml`);
-  // Exclusive bookmark creation protects an existing scenario from being overwritten.
   if (createOnly) await writeFile(destination, yaml, { flag: "wx" });
   else {
     const { rename, unlink } = await import("node:fs/promises");
@@ -59,7 +58,6 @@ export async function scenarioResult(requestId: string) {
   if (result.ok && result.result?.yaml && !result.result.saved_id) {
     try { result.result.saved_id = await saveScenario(result.result.yaml, true); }
     catch (error) {
-      // Concurrent retrievals of one capture may both try to create its file.
       const id = parseScenario(result.result.yaml).id;
       if ((error as NodeJS.ErrnoException).code === "EEXIST" && await readScenario(id) === result.result.yaml) result.result.saved_id = id;
       else { result.ok = false; result.error = `Bookmark was captured but could not be saved: ${String(error)}`; }
@@ -83,3 +81,4 @@ export async function scenarioCommand(command: Record<string, unknown>, playerId
   }
   return { request_id: requestId, pending: true };
 }
+

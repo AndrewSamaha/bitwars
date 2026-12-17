@@ -16,8 +16,6 @@ impl RaiderAiSpatialIndexMode {
         match self {
             Self::Enabled => true,
             Self::Disabled => false,
-            // Start with the indexed implementation and switch modes only at
-            // telemetry-window boundaries so each Axiom summary is pure.
             Self::Alternating => {
                 let block_ticks = RAIDER_AI_SPATIAL_INDEX_EXPERIMENT_BLOCK_SECS
                     * u64::from(tps.max(1));
@@ -31,7 +29,6 @@ impl RaiderAiSpatialIndexMode {
 pub struct GameConfig {
     pub game_id: String,
     pub tps: u32,
-    /// Solar destination search/switch interval in simulation milliseconds.
     pub solar_destination_retry_ms: u64,
     pub force_min: f32,
     pub force_max: f32,
@@ -43,24 +40,11 @@ pub struct GameConfig {
     pub redis_url: String,
     pub default_stop_radius: f32,
     pub default_entity_speed: f32,
-    /// M1: Maximum number of intents ingested per tick (backpressure).
-    /// The default preserves the previous per-second allowance at 20 TPS.
     pub max_cmds_per_tick: u32,
-    /// M1: Maximum milliseconds spent processing intents per tick (0 = unlimited).
-    /// The default preserves the previous per-second allowance at 20 TPS.
     pub max_batch_ms: u64,
-    /// Chooses the player-target lookup used by raider AI. Alternating mode
-    /// changes implementation every telemetry window for controlled A/B runs.
     pub raider_ai_spatial_index_mode: RaiderAiSpatialIndexMode,
-    /// When true, attempt to restore game state from the latest Redis snapshot
-    /// on startup instead of generating a fresh world. When false (default),
-    /// flush all Redis streams for this game and start clean.
     pub restore_gamestate: bool,
-    /// M4: Path to the content pack YAML file. When set, entity type definitions
-    /// are loaded from this file. Required for spawn-on-join (entity stats).
     pub content_pack_path: String,
-    /// Path to spawn config YAML (procedural spawn settings, loadouts, neutrals). Required:
-    /// engine uses config-based init only and exits if this is missing or invalid.
     pub spawn_config_path: String,
 }
 
@@ -124,9 +108,6 @@ impl GameConfig {
             }
         }
         if let Ok(v) = std::env::var("RAIDER_AI_SPATIAL_INDEX_ENABLED") {
-            // Preserve the original boolean toggle while accepting `alternate`
-            // from early experiment configuration. `..._MODE` below remains the
-            // canonical setting and overrides this value when present.
             cfg.raider_ai_spatial_index_mode = match v.trim().to_lowercase().as_str() {
                 "alternate" | "alternating" => RaiderAiSpatialIndexMode::Alternating,
                 "0" | "false" | "no" | "off" => RaiderAiSpatialIndexMode::Disabled,
@@ -182,8 +163,6 @@ mod tests {
 
     #[test]
     fn legacy_spatial_index_env_accepts_alternate() {
-        // Keep the spelling used by the initial experiment configuration
-        // working while callers migrate to RAIDER_AI_SPATIAL_INDEX_MODE.
         std::env::set_var("RAIDER_AI_SPATIAL_INDEX_ENABLED", "alternate");
         std::env::remove_var("RAIDER_AI_SPATIAL_INDEX_MODE");
 
@@ -195,3 +174,4 @@ mod tests {
         std::env::remove_var("RAIDER_AI_SPATIAL_INDEX_ENABLED");
     }
 }
+

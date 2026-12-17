@@ -26,16 +26,12 @@ function ids(path: "entities" | "technologies"): Promise<string[]> {
 
 const configureYaml: BeforeMount = (monaco) => {
   if (yamlConfigured) return;
-  // monaco-worker-manager passes legacy moduleId/createData options. Recent
-  // Monaco expects an initialized Worker instead, so adapt this plugin locally.
   const yamlMonaco = {
     ...monaco,
     editor: {
       ...monaco.editor,
       createWebWorker<T extends object>(options: editor.IWebWorkerOptions) {
         const worker = new Worker(new URL("./monacoYaml.worker.ts", import.meta.url), { type: "module" });
-        // monaco-worker-manager consumes the first message to install its
-        // initializer. The second supplies the language-service configuration.
         worker.postMessage(null);
         worker.postMessage(options.createData);
         return monaco.editor.createWebWorker<T>({ ...options, worker } as editor.IWebWorkerOptions);
@@ -61,7 +57,6 @@ const configureYaml: BeforeMount = (monaco) => {
       uri: "bitwars://schemas/spawn.schema.json",
     }],
     disableAdditionalProperties: true,
-    // Schema-based help below also works without a YAML language-service worker.
     hover: false,
     completion: false,
     validate: true,
@@ -270,3 +265,4 @@ export default function YamlEditor({ id, value, onChange, kind = "entity", field
     value={value}
   />;
 }
+

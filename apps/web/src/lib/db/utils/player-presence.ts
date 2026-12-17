@@ -4,7 +4,6 @@ import { redis } from "@/lib/db/connection";
 const REFRESH_MS = 10_000;
 const LEASE_MS = 30_000;
 
-/** Track SSE connections, while counting multiple connections from one player only once. */
 export async function trackPlayerConnection(gameId: string, playerId: string): Promise<() => Promise<void>> {
   const key = `rts:match:${gameId}:connected_player_leases`;
   const member = `${playerId}:${randomUUID()}`;
@@ -27,3 +26,4 @@ export async function trackPlayerConnection(gameId: string, playerId: string): P
     await redis.zrem(key, member);
   };
 }
+

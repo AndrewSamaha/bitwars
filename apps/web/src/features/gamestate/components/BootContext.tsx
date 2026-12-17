@@ -61,9 +61,6 @@ export function BootProvider({ children }: { children: React.ReactNode }) {
     connection === "live" &&
     content.status === "synchronized";
   const busy = status === "logging-in" || (status === "active" && !ready);
-  // Identity changes start a fresh boot, even when the transport singleton was live.
-  // Reset before committing children for a new identity. A mount effect here
-  // would race a child that synchronously acknowledges cached definitions.
   if (identity !== effectivePlayerId) {
     setIdentity(effectivePlayerId);
     setDefinitions(false);
@@ -169,3 +166,4 @@ export function useBoot() {
   if (!value) throw new Error("BootProvider required");
   return value;
 }
+

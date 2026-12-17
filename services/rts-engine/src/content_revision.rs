@@ -1,4 +1,3 @@
-//! Immutable authored manifests shared with the editor publisher.
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -7,7 +6,6 @@ use sha2::{Digest, Sha256};
 use crate::content::ContentPack;
 
 pub const ASSET_FILES: &[&str] = &["idle.png", "gray.png", "primary.png", "invariants.png", "invariant-colors.png", "player-colors.json"];
-/// Bumped when retained definitions need interpretation changes on load.
 pub const MANIFEST_FORMAT_VERSION: u32 = 2;
 
 pub fn valid_id(id: &str) -> bool {
@@ -19,7 +17,6 @@ pub fn valid_hash(hash: &str) -> bool {
 }
 pub fn hash_bytes(bytes: &[u8]) -> String { hex::encode(Sha256::digest(bytes)) }
 
-/// ECMAScript number spelling matters: serde otherwise writes 1.0 where JS writes 1.
 pub fn canonical_json(value: &Value) -> Result<String> {
     fn append(value: &Value, out: &mut String) -> Result<()> {
         match value {
@@ -100,10 +97,6 @@ pub fn revision_root(content_path: &Path) -> PathBuf {
     content_path.parent().unwrap_or(Path::new(".")).join(".revisions")
 }
 
-/// v1 manifests predate authored `projectile.entity_type_id`. They were all
-/// produced by the engine's former hardcoded projectile type, so inject that
-/// value and recompute the affected definition hashes. Pinned revisions must
-/// stay loadable (ADR 002).
 fn migrate_v1_definitions(manifest: &mut Manifest, revision: &str) -> Result<()> {
     anyhow::ensure!(manifest.format_version == 1, "unsupported manifest format {}", manifest.format_version);
     let mut definitions = std::mem::take(&mut manifest.definitions);
@@ -119,7 +112,6 @@ fn migrate_v1_definitions(manifest: &mut Manifest, revision: &str) -> Result<()>
     Ok(())
 }
 impl Revision {
-    /// Snapshot authored YAML and allowed asset bytes before computing any hashes.
     pub fn bootstrap(content_path: &Path) -> Result<Self> {
         let yaml = std::fs::read(content_path)?;
         let mut definitions: Value = serde_yaml::from_slice(&yaml)?;
@@ -144,7 +136,6 @@ impl Revision {
             for filename in ASSET_FILES {
                 let path = entity_assets.join(filename);
                 match std::fs::read(&path) {
-                    // Assets must be regular files confined to the authored bundle root.
                     Ok(bytes) => {
                         let resolved = std::fs::canonicalize(&path)?;
                         let allowed_root = if id == "corvette" && entity_assets == fallback {
@@ -338,3 +329,4 @@ mod tests {
         std::fs::remove_dir_all(temp).unwrap();
     }
 }
+

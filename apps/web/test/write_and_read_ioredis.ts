@@ -1,7 +1,3 @@
-// apps/web/test/write_and_read_ioredis.ts
-// Same as write_and_read_redis.ts but implemented with ioredis. Writes
-// a known-good snapshot and delta under a separate GAME_ID and reads
-// them back, comparing bytes and decoding.
 
 import Redis, { Command } from "ioredis";
 import fs from "node:fs";
@@ -19,7 +15,6 @@ function getEnv(name: string, fallback: string): string {
 }
 
 async function main() {
-  // Load env
   const envCandidates = [
     path.resolve(process.cwd(), ".env"),
     path.resolve(process.cwd(), ".env.local"),
@@ -42,7 +37,6 @@ async function main() {
   const useResp2 = process.argv.includes("--resp2");
   if (useResp2) {
     try {
-      // Force RESP2
       const res = await redis.sendCommand(new Command("HELLO", ["2"] as any));
       console.log("[ioredis] HELLO 2:", res);
     } catch (e) {
@@ -54,7 +48,6 @@ async function main() {
   const keySnapshotMeta = `snapshot_meta:${TEST_GAME_ID}`;
   const streamEvents = `rts:match:${TEST_GAME_ID}:events`;
 
-  // Build messages
   const snapshot = create(SnapshotSchema, {
     tick: 100n,
     entities: [
@@ -76,7 +69,6 @@ async function main() {
 
   console.log("[ioredis] writing snapshot+delta", { TEST_GAME_ID, REDIS_URL });
 
-  // Write snapshot and meta
   await redis.set(keySnapshot, snapshotBytes);
   const exists = await redis.exists(keySnapshot);
   console.log("[ioredis] snapshot EXISTS=", exists);
@@ -87,7 +79,6 @@ async function main() {
     updated_at_ms: nowMs,
   });
 
-  // Write delta to stream
   const eventsRecord = create(EventsStreamRecordSchema, {
     record: { case: "delta", value: delta },
   });
@@ -96,7 +87,6 @@ async function main() {
   const xaddId = await redis.xadd(streamEvents, "*", "data", eventsBytes);
   console.log("[ioredis] XADD id=", xaddId);
 
-  // Read back snapshot
   const snapRes = await redis.getBuffer(keySnapshot);
   if (!snapRes) {
     console.error("[ioredis] failed to read back snapshot bytes");
@@ -113,14 +103,12 @@ async function main() {
     console.log("[ioredis] snapshot decoded:", { tick: snapDecoded.tick, entities: snapDecoded.entities.length });
   }
 
-  // Read back last delta via XRANGE COUNT 1
   const xr = await redis.xrangeBuffer(streamEvents, "-", "+", "COUNT", 1);
   if (!xr || xr.length === 0) {
     console.error("[ioredis] no XRANGE entries returned");
   } else {
     const entry = xr[xr.length - 1];
     const fields = entry[1] as Array<[Buffer, Buffer]> | Buffer[];
-    // ioredis returns pairs [[field, value], ...] when using Buffer helpers
     let data: Buffer | undefined;
     if (Array.isArray(fields) && fields.length > 0) {
       if (Array.isArray(fields[0])) {
@@ -129,7 +117,6 @@ async function main() {
           if (Buffer.isBuffer(f) && f.toString() === "data" && Buffer.isBuffer(v)) { data = v; break; }
         }
       } else {
-        // Rare case: [field, value, ...]
         const flat = fields as Buffer[];
         for (let i = 0; i + 1 < flat.length; i += 2) {
           if (flat[i].toString() === "data") { data = flat[i + 1]; break; }
@@ -166,3 +153,4 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+

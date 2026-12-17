@@ -1,12 +1,9 @@
-//! Formation geometry and movement shared by group orders. The caller owns
-//! membership, phases, route progression, persistence and lifecycle events.
 use crate::pb;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum FormationCommand {
     Assemble,
     TravelTo(pb::Vec2),
-    /// Leave anchor, positions and velocities untouched while combat owns motion.
     Suspended,
 }
 
@@ -25,8 +22,6 @@ pub(super) struct FormationLayout {
     pub slots: Vec<pb::ConvoySlot>,
 }
 
-/// Capture a deterministic centroid and hull-spaced grid from authoritative
-/// positions. Validation of ownership and command eligibility belongs to orders.
 pub(super) fn formation_layout(
     entities: &[pb::Entity],
     member_ids: &[u64],
@@ -71,8 +66,6 @@ pub(super) fn formation_layout(
     })
 }
 
-/// Structural membership validation shared by checkpoint adapters. Orders retain
-/// their own root identity, route, phase and malformed-offset policies.
 pub(super) fn valid_slot_membership(slots: &[pb::ConvoySlot]) -> bool {
     !slots.is_empty()
         && slots.len() <= 256
@@ -111,7 +104,6 @@ pub(super) fn retain_live_slots(
     });
 }
 
-/// Fixed world-axis grid centered on occupied slots, independent of selection order.
 pub(super) fn formation_slots(mut ids: Vec<u64>, spacing: f32) -> Vec<pb::ConvoySlot> {
     if ids.is_empty() {
         return Vec::new();
@@ -135,17 +127,12 @@ pub(super) fn formation_slots(mut ids: Vec<u64>, spacing: f32) -> Vec<pb::Convoy
         .collect()
 }
 
-/// Borrows the order's checkpointed state directly; no second copy of anchor or
-/// offsets can diverge during suspension, regrouping, or checkpoint recovery.
 pub(super) struct FormationMover<'a> {
     pub anchor: &'a mut pb::Vec2,
     pub slots: &'a [pb::ConvoySlot],
 }
 
 impl FormationMover<'_> {
-    /// Called after ordinary physics for exact, undamped group movement. Orders
-    /// suppress their members' ordinary movement before integration. Suspended
-    /// orders instead leave combat's motion alone and do not advance the anchor.
     pub fn step(
         &mut self,
         entities: &mut [pb::Entity],
@@ -159,8 +146,6 @@ impl FormationMover<'_> {
         if self.slots.is_empty() || !finite(*self.anchor) || !dt.is_finite() || dt < 0.0 {
             return FormationProgress::Unavailable;
         }
-        // Missing/dead members must be pruned by the owning order. Never treat
-        // a missing member as ready, or partially move an invalid formation.
         if self.slots.iter().any(|slot| {
             !slot.offset.is_some_and(finite)
                 || !entities.iter().any(|entity| {
@@ -234,7 +219,6 @@ impl FormationMover<'_> {
     }
 }
 
-/// Tracking targets change only at route transitions, not while the anchor moves.
 pub(super) fn sync_member_targets(
     actions: &mut std::collections::HashMap<u64, super::intent::ActiveIntent>,
     slots: &[pb::ConvoySlot],
@@ -515,3 +499,4 @@ mod tests {
     }
 
 }
+

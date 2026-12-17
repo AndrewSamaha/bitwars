@@ -36,17 +36,12 @@ export async function bootstrapAndCatchUp(
     return undefined;
   }
 
-  // The snapshot boundary is also the correct cursor when there are no gap
-  // events. Returning undefined would make the caller use `$`, creating a
-  // race where a just-spawned player's first delta is skipped.
   lastId = boundaryId || "0-0";
 
   try {
     const snapshot = decodeSnapshotBinary(snapshotBuf);
     const runtimeValue = await redis.get(`rts:match:${gameId}:runtime`);
     const runtime = runtimeValue ? JSON.parse(runtimeValue) : {};
-    // A reset can publish its runtime before the replacement checkpoint arrives.
-    // Do not label the previous run's world or observations with the new run.
     if (meta?.run_id && runtime.run_id && meta.run_id !== runtime.run_id) return undefined;
     const payload = { ...mapSnapshotToJson(snapshot, visibility?.playerId), run_id: meta?.run_id || runtime.run_id || "", paused: !!runtime.paused, scenario_id: runtime.scenario_id ?? null };
     const visiblePayload = visibility ? visibility.filterSnapshot(payload) : payload;
@@ -69,8 +64,7 @@ export async function bootstrapAndCatchUp(
     logger.error("v2/bootstrap:snapshot:error", { GAME_ID: gameId, error: (e as any)?.message || String(e) });
   }
 
-  // Gap catch-up after boundary
-  let nextStart = `(${boundaryId || "0-0"}`; // exclusive
+  let nextStart = `(${boundaryId || "0-0"}`;
   logger.info("v2/bootstrap:gap:start", { GAME_ID: gameId, from: nextStart, stream: streamEvents, batchCount: XRANGE_BATCH_COUNT });
   let firstGapLogged = false;
   let firstEmitCount = 0;
@@ -96,9 +90,10 @@ export async function bootstrapAndCatchUp(
       lastId = id;
     }
     nextStart = `(${entries[entries.length - 1]!.id}`;
-    if (entries.length < XRANGE_BATCH_COUNT) break; // drained
+    if (entries.length < XRANGE_BATCH_COUNT) break;
   }
   logger.info("v2/bootstrap:gap:complete", { GAME_ID: gameId, lastId: lastId || null });
 
   return lastId;
 }
+

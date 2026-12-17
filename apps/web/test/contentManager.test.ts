@@ -12,7 +12,6 @@ function content(revision: string): ContentData {
     entities: { ship: { definition_hash: revision, asset_hash: null, files: {} } } };
 }
 function deferred<T>() {
-  // The repository's Node 20 runtime does not implement Promise.withResolvers.
   let resolve!: (value: T | PromiseLike<T>) => void;
   const promise = new Promise<T>((accept) => { resolve = accept; });
   return { promise, resolve };
@@ -200,3 +199,4 @@ it("reports loading before acknowledgement, omits empty reload IDs, and heartbea
   unregister();
   await vi.advanceTimersByTimeAsync(0);
 });
+

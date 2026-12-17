@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_GAME_ID = "demo-001";
 
-/** Returns active build progress for the authenticated player's requested entities. */
 export async function GET(request: Request) {
   try {
     const { auth, res } = await requireAuthOr401();
@@ -43,7 +42,6 @@ export async function GET(request: Request) {
           progress: Number(entry.progress ?? 0),
         };
       } catch {
-        // Ignore malformed tracking entries.
       }
     }
 
@@ -52,3 +50,4 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error?.message ?? String(error) }, { status: 500 });
   }
 }
+

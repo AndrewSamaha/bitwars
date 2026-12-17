@@ -6,8 +6,6 @@ use crate::content::EntityTypeDef;
 use crate::engine::state::GameState;
 use crate::pb;
 
-/// Pure envelope gate, shared by ingress and service-free command regressions.
-/// Legacy seq=0 skips ordering only; duplicate command IDs still cannot mutate twice.
 pub(super) fn envelope_identity_rejection(client_seq: u64, last_seq: Option<u64>, duplicate: bool) -> Option<pb::LifecycleReason> {
     if client_seq > 0 && last_seq.is_some_and(|last| client_seq <= last) {
         Some(pb::LifecycleReason::OutOfOrder)
@@ -20,7 +18,6 @@ pub(super) fn envelope_identity_rejection(client_seq: u64, last_seq: Option<u64>
 
 #[derive(Clone)]
 pub struct IntentMetadata {
-    /// Entity associated with lifecycle events (zero only for shared-command roots).
     pub entity_id: u64,
     pub intent_id: Vec<u8>,
     pub client_cmd_id: Vec<u8>,
@@ -35,21 +32,12 @@ pub struct ActiveIntent {
     pub metadata: IntentMetadata,
 }
 
-/// Result of claiming an active action slot. Move route edits use a separate path.
 pub struct ActivationOutcome {
-    /// Intents that were canceled by this activation (REPLACE_ACTIVE preemption).
     pub canceled: Vec<(u64, IntentMetadata, Option<pb::ColonizeRejectionDetail>)>,
-    /// The intent was started: (entity_id, metadata). None if rejected.
     pub started: Option<(u64, IntentMetadata)>,
-    /// True if the intent was rejected because the entity already has an active intent
-    /// and the policy does not allow preemption (APPEND / CLEAR_THEN_APPEND when busy).
     pub rejected_busy: bool,
 }
 
-/// One active action per entity, with server-owned routes for ordinary Move.
-///
-/// Integrate with Engine by calling `try_activate` during intent ingestion,
-/// then `follow_targets` before `integrate()` each tick.
 pub struct IntentManager {
     pub(super) current_action: HashMap<u64, ActiveIntent>,
     pub convoys: Vec<pb::ConvoyOrderState>,
@@ -57,8 +45,6 @@ pub struct IntentManager {
     pub(super) unpublished_convoys: std::collections::HashSet<Vec<u8>>,
     pub(super) published_convoys: HashMap<Vec<u8>, String>,
     pub(super) persisted_convoys: HashMap<Vec<u8>, pb::ConvoyOrderState>,
-    // Possible external presence survives lost replies and live-root retirement.
-    // These contain identities only, never a second authoritative route.
     pub(super) convoy_persistence_roots: std::collections::HashSet<Vec<u8>>,
     pub(super) convoy_publication_roots: HashMap<Vec<u8>, String>,
     pub(super) escorts: Vec<pb::EscortOrderState>,
@@ -71,9 +57,7 @@ pub struct IntentManager {
     pub(super) move_route_last_cmd: HashMap<u64, Vec<u8>>,
     pub(super) move_routes: HashMap<u64, pb::NavigationRoute>,
     pub(super) changed_move_routes: std::collections::HashSet<u64>,
-    /// Move steps clamped to their stop boundary this tick, for projectile sweeps.
     clamped_move_motions: HashMap<u64, crate::combat::ClampedMove>,
-    /// M4: per-entity-type definitions for speed/stop_radius lookups.
     pub(super) entity_types: HashMap<String, EntityTypeDef>,
     default_stop_radius: f32,
     pub(super) default_speed: f32,
@@ -111,7 +95,6 @@ impl IntentManager {
         }
     }
 
-    /// Resolve stop_radius for a given entity type (fallback to default).
     fn resolve_stop_radius(&self, entity_type_id: &str) -> f32 {
         if entity_type_id.is_empty() {
             return self.default_stop_radius;
@@ -122,7 +105,6 @@ impl IntentManager {
             .unwrap_or(self.default_stop_radius)
     }
 
-    /// Resolve speed for a given entity type (fallback to default).
     fn resolve_speed(&self, entity_type_id: &str) -> f32 {
         if entity_type_id.is_empty() {
             return self.default_speed;
@@ -148,13 +130,6 @@ impl IntentManager {
         }
     }
 
-    /// Try to activate an intent for the target entity.
-    ///
-    /// Activation rules (edits of an active Move route are handled separately):
-    /// - `REPLACE_ACTIVE` (or unspecified): cancel current intent (if any), start new.
-    /// - `APPEND` / `CLEAR_THEN_APPEND`: reject with `ENTITY_BUSY` if entity already
-    ///   has an active intent. Client should not send these while entity is busy.
-    /// - Any policy when entity is idle: start immediately.
     pub fn try_activate(
         &mut self,
         intent: pb::Intent,
@@ -164,8 +139,6 @@ impl IntentManager {
         self.try_activate_with_role(intent, metadata, entity_type_id, false)
     }
 
-    /// Group members hold a Move action for lifecycle tracking, but their
-    /// formation or escort order owns movement instead of an individual route.
     pub(super) fn try_activate_group_member(
         &mut self,
         intent: pb::Intent,
@@ -175,8 +148,6 @@ impl IntentManager {
         self.try_activate_with_role(intent, metadata, entity_type_id, true)
     }
 
-    /// Commit derived passive-system eligibility with the action slot, before
-    /// callers perform any persistence or lifecycle publication.
     pub(super) fn activate_in_world(
         &mut self,
         entities: &mut [pb::Entity],
@@ -229,7 +200,6 @@ impl IntentManager {
             };
         }
 
-        // Construct and validate the entire route before replacing any active order.
         let move_route = if !group_member {
             if let Some(pb::intent::Kind::Move(mov)) = intent.kind.as_ref() {
                 match mov.target.and_then(|target| pb::NavigationRoute::move_via(&mov.via, target).ok()) {
@@ -251,7 +221,6 @@ impl IntentManager {
 
         match metadata.policy {
             pb::IntentPolicy::Unspecified | pb::IntentPolicy::ReplaceActive => {
-                // Cancel current if present, then start new
                 if let Some(active) = self.current_action.remove(&entity_id) {
                     log_cancel(&active.metadata, entity_id, "replace_active");
                     let detail = match active.action.exec {
@@ -268,7 +237,6 @@ impl IntentManager {
             pb::IntentPolicy::Append | pb::IntentPolicy::ClearThenAppend => {}
         }
 
-        // Group actions use the shared formation mover, not individual routes.
         self.move_routes.remove(&entity_id);
         self.move_route_last_cmd.remove(&entity_id);
         if let Some(route) = move_route {
@@ -276,7 +244,6 @@ impl IntentManager {
             self.move_routes.insert(entity_id, route);
             self.changed_move_routes.insert(entity_id);
         }
-        // Start the intent (M4: per-entity-type stop_radius)
         let stop_radius = self.resolve_stop_radius(entity_type_id);
         let mut action = make_action_state_from_intent(intent, stop_radius);
         if let (Some(route), Some(pb::action_state::Exec::Move(mov))) =
@@ -298,14 +265,6 @@ impl IntentManager {
         }
     }
 
-    /// Advances current move actions by `dt` at a given `speed`.
-    ///
-    /// Applies overshoot clamping: if an entity's next step would carry it
-    /// past the `stop_radius` boundary, the entity is snapped to the boundary
-    /// and velocity is zeroed.  This prevents the classic oscillation pattern
-    /// where a fast entity ping-pongs past the target.
-    ///
-    /// Returns metadata for intents that transitioned to FINISHED.
     pub fn follow_targets(
         &mut self,
         state: &mut GameState,
@@ -322,7 +281,6 @@ impl IntentManager {
         members.extend(self.escort_member_ids());
         for (eid, active) in self.current_action.iter_mut() {
             if members.contains(eid) {
-                // Convoy positions are advanced as a group after ordinary physics.
                 if let Some(entity) = find_entity_mut(state, *eid) {
                     entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
                 }
@@ -342,7 +300,6 @@ impl IntentManager {
                     };
                     let stop_r = mt.stop_radius;
                     if let Some(entity) = find_entity_mut(state, *eid) {
-                        // M4: per-entity-type speed (inlined to avoid borrow conflict)
                         let speed = if entity.entity_type_id.is_empty() {
                             self.default_speed
                         } else {
@@ -369,9 +326,6 @@ impl IntentManager {
                             let effective_dist = dist - stop_r;
                             let step = speed * dt;
                             if step >= effective_dist {
-                                // Overshoot prevention: snap to stop boundary
-                                // and arrive immediately.  Without this clamp a
-                                // fast entity would ping-pong past the target.
                                 let previous = *pos;
                                 pos.x = to.x - dir_x * stop_r;
                                 pos.y = to.y - dir_y * stop_r;
@@ -398,9 +352,6 @@ impl IntentManager {
                         finished.push(*eid);
                     }
                 }
-                // Colonization is a channel owned by the engine's channel
-                // advance. It never moves and must never be finished here, so
-                // it is deliberately absent from `finished`.
                 Some(pb::action_state::Exec::Colonize(_)) => {}
                 _ => {}
             }
@@ -433,19 +384,14 @@ impl IntentManager {
         notifications
     }
 
-    /// Read-only view of active intents (M1: no server-side queues).
     pub fn active_intents(&self) -> &HashMap<u64, ActiveIntent> {
         &self.current_action
     }
 
-    /// Move steps clamped during the most recent [`Self::follow_targets`].
     pub(crate) fn clamped_move_motions(&self) -> &HashMap<u64, crate::combat::ClampedMove> {
         &self.clamped_move_motions
     }
 
-    /// Return the maintained collection assignment for an entity, if it is
-    /// currently collecting. Used by the engine to apply reassignment rules
-    /// before REPLACE_ACTIVE removes the old action.
     pub fn active_collect_assignment(&self, entity_id: u64) -> Option<(String, bool)> {
         let active = self.current_action.get(&entity_id)?;
         match active.action.exec.as_ref()? {
@@ -456,8 +402,6 @@ impl IntentManager {
         }
     }
 
-    /// Mutable active actions for authoritative systems that advance channels
-    /// such as construction.
     pub fn active_intents_mut(&mut self) -> &mut HashMap<u64, ActiveIntent> {
         &mut self.current_action
     }
@@ -476,7 +420,6 @@ impl IntentManager {
         orders
     }
 
-    /// Finish a non-movement action after its authoritative system completes it.
     pub fn finish(&mut self, entity_id: u64) -> Option<IntentMetadata> {
         self.move_routes.remove(&entity_id);
         self.move_route_last_cmd.remove(&entity_id);
@@ -682,8 +625,6 @@ mod tests {
         make_metadata_for(0, intent_id_byte, policy)
     }
 
-    /// Production fills `entity_id` from the envelope target before activation, so
-    /// tests that assert on finished metadata must supply the acting entity.
     fn make_metadata_for(entity_id: u64, intent_id_byte: u8, policy: pb::IntentPolicy) -> IntentMetadata {
         IntentMetadata {
             entity_id,
@@ -701,7 +642,6 @@ mod tests {
         let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
         let entity_id = 7_u64;
 
-        // First, activate an intent
         let first_intent = make_move_intent(entity_id, (10.0, 5.0));
         let first_meta = make_metadata(1, pb::IntentPolicy::ReplaceActive);
         let outcome = manager.try_activate(first_intent, first_meta.clone(), "");
@@ -709,7 +649,6 @@ mod tests {
         assert!(outcome.canceled.is_empty());
         assert!(!outcome.rejected_busy);
 
-        // Now replace it
         let second_intent = make_move_intent(entity_id, (20.0, -4.0));
         let second_meta = make_metadata(2, pb::IntentPolicy::ReplaceActive);
         let outcome = manager.try_activate(second_intent, second_meta, "");
@@ -725,13 +664,11 @@ mod tests {
         let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
         let entity_id = 3_u64;
 
-        // Activate first intent
         let first = make_move_intent(entity_id, (1.0, 1.0));
         let first_meta = make_metadata(1, pb::IntentPolicy::ReplaceActive);
         let outcome = manager.try_activate(first, first_meta, "");
         assert!(outcome.started.is_some());
 
-        // Try APPEND while busy -> should be rejected
         let second = make_move_intent(entity_id, (2.0, 2.0));
         let second_meta = make_metadata(2, pb::IntentPolicy::Append);
         let outcome = manager.try_activate(second, second_meta, "");
@@ -748,12 +685,10 @@ mod tests {
         let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
         let entity_id = 3_u64;
 
-        // Activate first intent
         let first = make_move_intent(entity_id, (1.0, 1.0));
         let first_meta = make_metadata(1, pb::IntentPolicy::ReplaceActive);
         manager.try_activate(first, first_meta, "");
 
-        // Try CLEAR_THEN_APPEND while busy -> should be rejected
         let second = make_move_intent(entity_id, (5.0, 5.0));
         let second_meta = make_metadata(2, pb::IntentPolicy::ClearThenAppend);
         let outcome = manager.try_activate(second, second_meta, "");
@@ -766,7 +701,6 @@ mod tests {
         let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
         let entity_id = 5_u64;
 
-        // Entity has no active intent; APPEND should start immediately
         let intent = make_move_intent(entity_id, (10.0, 10.0));
         let meta = make_metadata(1, pb::IntentPolicy::Append);
         let outcome = manager.try_activate(intent, meta, "");
@@ -782,12 +716,10 @@ mod tests {
         let metadata = make_metadata(3, pb::IntentPolicy::ReplaceActive);
         let move_intent = make_move_intent(entity_id, (0.0, 0.0));
 
-        // Activate immediately (no queue)
         let outcome = manager.try_activate(move_intent, metadata.clone(), "");
         assert!(outcome.started.is_some());
         assert_eq!(outcome.started.as_ref().unwrap().0, entity_id);
 
-        // Entity is already at (0,0), target is (0,0) -> should finish immediately
         let mut state = GameState { discovered_entities: Default::default(), generation: Default::default(),
             tick: 0,
             entities: vec![pb::Entity {
@@ -938,9 +870,6 @@ mod tests {
         assert_eq!(state.planet_entity_id, 9);
         assert_eq!(state.progress, 0.0);
 
-        // The seam owns no channel timing: eligibility, range revalidation, and
-        // completion land with the engine integration task. Advancing ticks must
-        // not finish or panic on the placeholder action.
         let mut state = GameState {
             discovered_entities: Default::default(),
             generation: Default::default(),
@@ -960,9 +889,6 @@ mod tests {
         assert!(manager.active_intents().contains_key(&4));
     }
 
-    /// The channel owns no move route, so `follow_targets` must never treat it
-    /// as an arrived Move: it survives every tick and only the conversion path
-    /// (engine integration) may finish it with a lifecycle completion.
     #[test]
     fn colonize_channel_survives_many_ticks_without_finishing() {
         let mut manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
@@ -998,7 +924,6 @@ mod tests {
                 "colonize must not finish through follow_targets on tick {tick}"
             );
             assert!(manager.active_intents().contains_key(&4));
-            // The placeholder channel does not move its actor either.
             assert_eq!(state.entities[0].pos, Some(pb::Vec2 { x: 0.0, y: 0.0 }));
         }
         assert_eq!(
@@ -1008,11 +933,10 @@ mod tests {
                 progress: 0.0,
             }))
         );
-        // Only the engine's explicit completion path finishes the channel, and
-        // the intent it reports is the colonize one.
         let metadata = manager.finish(4).expect("explicit completion removes the channel");
         assert_eq!(metadata.entity_id, 4, "finished channel reports its acting habitat");
         assert_eq!(metadata.intent_id, vec![4_u8; 16]);
         assert!(manager.active_intents().is_empty());
     }
 }
+

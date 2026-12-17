@@ -43,7 +43,6 @@ beforeEach(() => {
 });
 afterEach(() => { stop?.(); stop = undefined; vi.unstubAllGlobals(); });
 
-// Re-import the browser-lifetime singletons after installing the test world and Worker.
 async function setup() {
   const { intentQueue } = await import("../src/features/intent-queue/intentQueueManager");
   const { moveRouting } = await import("../src/features/collection-routing/moveRouting");
@@ -206,3 +205,4 @@ it("sends a manual escape Move through the intent queue when no initial safe edg
   await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
   expect(send.mock.calls[0]![0]).toMatchObject({ kind: "Move", target: { x: -2200, y: 0 }, via: [], policy: "REPLACE_ACTIVE" });
 });
+

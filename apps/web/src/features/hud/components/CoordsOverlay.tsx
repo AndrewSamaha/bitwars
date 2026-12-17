@@ -4,10 +4,6 @@ import { useEffect, useState } from "react";
 import { useHUD } from "@/features/hud/components/HUDContext";
 import { CELL_SIZE } from "@/features/pixijs/utils/proceduralBackground";
 
-/**
- * M5.1: Shows grid (cell) coordinates at the center of the screen.
- * Same cell size as the procedural Voronoi background.
- */
 export function CoordsOverlay() {
   const { selectors } = useHUD();
   const { app, camera } = selectors;
@@ -41,3 +37,4 @@ export function CoordsOverlay() {
     </div>
   );
 }
+

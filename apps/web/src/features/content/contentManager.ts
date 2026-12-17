@@ -1,12 +1,7 @@
 import { v4 as uuid } from "uuid";
 
-/** Live definitions and renderer acknowledgements share one revision lifecycle. */
-
-// ── Types ──────────────────────────────────────────────────────────────────
-
 export type EntityTypeDef = {
   colonizes?: { entity_type_id: string; duration_seconds: number; range: number };
-  /** Client behavior when an entity of this type leaves sensor coverage. */
   fog_memory: "retain_last_known" | "forget_when_hidden";
   speed: number;
   stop_radius: number;
@@ -28,89 +23,60 @@ export type EntityTypeDef = {
       projectile?: { entity_type_id: string; speed: number; max_travel_distance: number; error_radians?: number };
     }>;
   };
-  /** Client-only sprite presentation settings. */
   visual?: {
     scale?: number;
-    /** Clockwise offset from the asset's native right-facing direction. */
     rotate_deg?: number;
   };
-  /** Draw order within the game world; higher values render in front. */
   z_index?: number;
-  /** Whether hover indicators and entity detail UI should be suppressed. */
   suppress_hover?: boolean;
-  /** Resources required to produce one instance of this entity type. */
   build_cost?: Record<string, number>;
-  /** Physical depot stock or carrier cargo capacity, per resource. */
   max_capacity?: Record<string, number>;
-  /** Spendable inventory granted once at creation, never on restore or content reload. */
   initial_resources?: Record<string, number>;
-  /** Regrows spendable stock up to max_capacity; empty inventories do not regrow. */
   inventory_regeneration?: Record<string, {
     model: "hill";
     max_rate_per_second: number;
     half_saturation_fraction: number;
     exponent: number;
   }>;
-  /** Enables local spending from this physical stockpile. */
   depot?: boolean;
-  /** Local service radius; depot inventories never merge. */
   depot_range?: number;
-  /** Resources this storage depot shares with same-owner hubs in their service radius. */
   shareable_with_hub?: string[];
-  /** @deprecated Ignored by depot logistics. */
   resource_reserves?: Record<string, number>;
-  /** @deprecated Ignored. Use depot and depot_range. */
   resource_sharing?: {
-    /** @deprecated Ignored; use depot_range. */
     range: number;
-    /** @deprecated Ignored; local producers credit their associated depot. */
     wireless_receives?: string[];
-    /** @deprecated All policy fields are ignored; ship physical cargo between depots. */
     resources?: Record<string, {
-      /** @deprecated Ignored. */
       priority: number;
-      /** @deprecated Ignored. */
       overflow_priority?: number | null;
-      /** @deprecated Ignored. */
       refill_below: number;
-      /** @deprecated Ignored. */
       fill_to: number;
-      /** @deprecated Ignored. */
       reserve: number;
     }>;
   };
-  /** Per-resource upkeep charged to the owner, in units per minute. */
   maintenance_cost_per_minute?: Record<string, number>;
   repair?: {
     range: number;
     cost_per_min: Record<string, number>;
     efficiency: number;
   };
-  /** Optional circular sensor available to any entity type. */
   sensor?: {
     cost_per_minute?: Record<string, number>;
     range: number;
   };
-  /** Target-side detection range used to extend player sensor coverage. */
   visibility_range?: number;
-  /** Content-defined production options offered by this entity type. */
   builds?: Array<{
     entity_type_id: string;
     duration_seconds?: number;
-    /** @deprecated Duration fallback for legacy content only; costs are paid upfront. */
     spend_rates?: Record<string, number>;
   }>;
-  /** Content-defined in-place transformations offered by this entity type. */
   upgrades?: Array<{
     entity_type_id: string;
     duration_seconds?: number;
-    /** @deprecated Duration fallback for legacy content only; costs are paid upfront. */
     spend_rates?: Record<string, number>;
   }>;
   requires_technologies?: TechnologyRequirement;
   researches?: string[];
   collector?: {
-    /** Units per second collected into inventory; zero disables transport collection. */
     transport_rate_per_second?: number;
     vfx?: "solar_proximity" | "mineral_transport";
     collects?: string[];
@@ -118,7 +84,6 @@ export type EntityTypeDef = {
   resource_node?: {
     resource_type: string;
     collection_mode: "transport" | "proximity";
-    /** @deprecated Legacy fallback; configure resource_amounts in spawn.yaml. */
     amount?: number;
   };
   radiation_sources?: Array<{
@@ -153,7 +118,6 @@ export type TechnologyDef = {
   effects?: Array<{ target: string; operation: "add" | "multiply" | "set" | "cap"; value: number }>;
 };
 
-/** M7: Resource type definition for HUD display (name, order). */
 export type ResourceTypeDef = {
   display_name: string;
   order?: number;
@@ -272,7 +236,6 @@ export class ContentManager {
     return this.data?.resource_types?.[resourceTypeId];
   }
 
-  /** Exact accepted revision fetch; obsolete requests may finish but cannot commit. */
   validateAndSync(revision: string, advertisement: Advertisement = {}): Promise<boolean> {
     if (!revision) return Promise.resolve(false);
     if (advertisement.activated_tick !== undefined && advertisement.activated_tick < this.advertisedTick) {
@@ -326,7 +289,6 @@ export class ContentManager {
     }
   }
 
-  /** Initial gate load; remains loading until the mounted renderer acknowledges. */
   loadBundle(data: ContentData): void {
     assertContentData(data);
     ++this.generation;
@@ -339,7 +301,6 @@ export class ContentManager {
     void this.applyRenderers(data, this.generation);
   }
 
-  /** A renderer must stage off-screen and check isCurrent before its atomic swap. */
   registerRenderer(renderer: Renderer): () => void {
     this.renderers.add(renderer);
     if (this.data) {
@@ -399,7 +360,6 @@ export class ContentManager {
       } catch { this.clientId = uuid(); }
     }
     const report = { client_id: this.clientId, ...this.state };
-    // Preserve lifecycle ordering at the diagnostics endpoint, even on slow links.
     this.reportQueue = this.reportQueue.then(async () => {
       const response = await fetch("/api/v2/content/report", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(report), keepalive: true });
@@ -414,7 +374,7 @@ export class ContentManager {
   private persistToStorage(): void {
     try {
       if (typeof localStorage !== "undefined" && this.data) localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
-    } catch { /* Storage is optional; the accepted revision remains authoritative. */ }
+    } catch {  }
   }
 
   private restoreFromStorage(): void {
@@ -426,10 +386,9 @@ export class ContentManager {
       assertContentData(parsed);
       this.data = parsed;
       this.state = { ...this.state, definitions_revision: parsed.content_revision };
-    } catch { /* Ignore legacy or corrupt cached content. */ }
+    } catch {  }
   }
 }
 
-// ── Module singleton ───────────────────────────────────────────────────────
-
 export const contentManager = new ContentManager();
+

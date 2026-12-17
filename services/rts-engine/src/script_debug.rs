@@ -1,4 +1,3 @@
-//! Bounded, read-only Lua inspection, reusable for any scripting owner.
 use mlua::{Table, Value};
 use serde_json::{json, Value as Json};
 use std::collections::HashSet;
@@ -34,7 +33,6 @@ fn encode(value: Value, depth: usize, budget: &mut usize, truncated: &mut bool,
         Value::Table(table) => {
             let pointer = table.to_pointer() as usize;
             if !seen.insert(pointer) { return json!({"omitted": "cycle"}); }
-            // Entry pairs preserve Lua's distinct numeric and string keys.
             let mut entries = Vec::new();
             for pair in table.pairs::<Value, Value>() {
                 if *budget < 2 { *truncated = true; break; }
@@ -68,3 +66,4 @@ mod tests {
         assert!(result.to_string().len() < 1000);
     }
 }
+

@@ -24,7 +24,6 @@ export type PolicyDecision = {
   skip_reason?: string;
 };
 
-/** Small stable PRNG: same seed and calls produce the same sequence on every run. */
 export class SeededRandom {
   private state: number;
 
@@ -107,3 +106,4 @@ export class DeterministicPolicy {
     return Math.floor(this.random.next() * (maxJitterMs + 1));
   }
 }
+

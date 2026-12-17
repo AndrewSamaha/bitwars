@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Immutable behavioral correction regression, runnable on either reviewed source.
-// Embedded tests call only seams present before the correction. Scratch engine
-// sources avoid edits to tracked files; the web fixture is removed in finally.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +27,6 @@ let result = 0;
 try {
   writeFileSync(webPath, webTest, { flag: "wx" });
   result |= run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run", `test/tesselateConvoyCorrection.${process.pid}.test.ts`]);
-  // Copy source/build inputs only, never environment files, checkouts or secrets.
   for (const path of ["Cargo.toml", "Cargo.lock", "services/rts-engine/Cargo.toml",
     "services/rts-engine/build.rs", "services/rts-engine/src", "services/rts-engine/scripts",
     "services/rts-engine/config", "services/rts-engine/crates/sim/Cargo.toml",
@@ -51,3 +47,4 @@ try {
   rmSync(scratch, { recursive: true, force: true });
 }
 process.exitCode = result === 0 ? 0 : 1;
+

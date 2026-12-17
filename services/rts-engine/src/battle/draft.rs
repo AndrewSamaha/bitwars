@@ -175,7 +175,6 @@ impl Draft {
             ensure!(!variant.name.trim().is_empty() && variant.name.chars().count() <= 64 && !variant.name.chars().any(char::is_control),
                 "Variant names must be 1–64 characters without control characters.");
             let def = variant.apply(pack).with_context(|| format!("Variant '{}':", variant.name))?;
-            // Authored keys cannot contain a colon. Keep the stable weapon IDs unchanged.
             let key = format!("battle:{index}");
             pack.entity_types.insert(key.clone(), def);
             variants.insert(&variant.id, (&variant.type_id, key));
@@ -212,7 +211,6 @@ impl Draft {
 }
 
 pub(super) fn load_revision(root: &Path, revision: &str) -> Result<Revision> {
-    // Keep in sync with Next's BATTLE_REVISION_LIMITS.
     const MIB: usize = 1024 * 1024;
     Revision::load_bounded(root, revision, MIB / 2, 2 * MIB, 16 * MIB).map_err(|error| anyhow::anyhow!(
         "Revision {revision} is unavailable: {error:#}. Restore its manifest and bundles in the sandbox revision directory, or open another setup."
@@ -243,3 +241,4 @@ pub(super) fn catalog(root: &Path, revision: &str) -> Result<Vec<u8>> {
     }).collect();
     Ok(serde_json::to_vec(&serde_json::json!({"revision": revision.pack.content_hash, "units": units}))?)
 }
+

@@ -21,7 +21,6 @@ export function createHoverIndicator() {
   return hoverIndicator;
 }
 
-/** Draw a top semicircle health meter in the hovered entity's local space. */
 export function drawHealthArc(graphics: Graphics, health: number, maxHealth: number) {
   const fraction = maxHealth > 0 ? Math.min(1, Math.max(0, health / maxHealth)) : 0;
   graphics.clear();
@@ -43,7 +42,6 @@ export function drawHealthArc(graphics: Graphics, health: number, maxHealth: num
   }
 }
 
-/** Draw a clockwise build-progress ring outside the health meter. */
 export function drawBuildArc(graphics: Graphics, progress: number) {
   const fraction = Math.min(1, Math.max(0, progress));
   graphics.clear();
@@ -72,3 +70,4 @@ export function createHoverIndicatorSprite(texture: Texture) {
   sprite.visible = false;
   return sprite;
 }
+

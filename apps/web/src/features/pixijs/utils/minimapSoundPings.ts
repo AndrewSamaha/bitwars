@@ -4,7 +4,6 @@ import { COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT,
 type Position = { x: number; y: number };
 const ENTITY_SOUND_EVENTS = [COLONIZE_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT];
 
-/** Use the same semantic events as AudioEventBridge; the laser origin is its firing source. */
 export function subscribeToMinimapSoundPings(notify: (position: Position, entityId?: number | string) => void): () => void {
   const onEntitySound = (event: Event) => {
     const entity = (event as CustomEvent<Entity>).detail;
@@ -25,3 +24,4 @@ export function subscribeToMinimapSoundPings(notify: (position: Position, entity
     window.removeEventListener("bitwars:laser-shot", onLaserShot);
   };
 }
+

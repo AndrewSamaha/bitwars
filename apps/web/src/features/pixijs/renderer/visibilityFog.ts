@@ -1,4 +1,3 @@
-/** Channels share the engine's upgrade-style inactivity in presentation, too. */
 export function isInactiveChannel(kind: string | undefined): boolean {
   const normalized = kind?.toLowerCase();
   return normalized === "upgrade" || normalized === "colonize";
@@ -39,3 +38,4 @@ export function getOwnedSensorSources(
       : [];
   });
 }
+

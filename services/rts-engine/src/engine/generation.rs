@@ -1,4 +1,3 @@
-//! Procedural neutral populations and transactional player starts.
 use super::state::{
     initialize_resource_deposits, neutral_entity, next_unit_id as next_id, on_player_spawn,
     sample_normal_position, set_resource_amount, GameState,
@@ -21,7 +20,6 @@ pub struct GenerationState {
     pub version: u32,
     pub starts: BTreeMap<String, StartReservation>,
     pub pending: BTreeMap<String, PendingStart>,
-    // Persistent world-entity allocation in the reserved upper half of the u64 ID space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile_sequence: Option<u64>,
 }
@@ -253,7 +251,6 @@ pub fn generate_world(
     config: &SpawnConfig,
     rng: &mut impl Rng,
 ) {
-    // Sources precede every classified body; fields retain configuration order.
     for sources in [true, false] {
         for field in &config.global_neutral_fields {
             if config.exposure.sources.contains_key(&field.entity_type_id) != sources {
@@ -384,7 +381,6 @@ fn usable_mineral(
     else {
         return false;
     };
-    // Collection uses center distances; the destination node permits harvesting contact.
     (0..16).any(|i| {
         let angle = i as f32 * std::f32::consts::TAU / 16.0;
         let r = source
@@ -474,7 +470,6 @@ fn candidate(
             let mut trial = entities.to_vec();
             if let Some(id) = &start.inhabited_planet_type {
                 let radius = hull(content, id);
-                // Test the replacement hull without treating the old planet as an obstacle.
                 if !trial.iter().filter(|e| e.id != planet.id && e.health > 0.0).all(|e| {
                     distance(pos(planet), pos(e)) >= radius + hull(content, &e.entity_type_id)
                 }) || !radiation_safe(
@@ -486,8 +481,6 @@ fn candidate(
                     continue;
                 }
                 let index = trial.iter().position(|e| e.id == planet.id)?;
-                // Join-time grants keep their existing stock policy; the shared
-                // replacement only handles identity, health, motion and inventory initialization.
                 super::state::convert_planet_in_place(&mut trial[index], id, owner, content);
             }
             if !trial
@@ -547,8 +540,6 @@ fn candidate(
                 let e = &trial[i];
                 let p = pos(e);
                 let radius = hull(content, &e.entity_type_id);
-                // The legacy sampler has a bounded fallback; reject rather than
-                // accepting that fallback if it breaks the configured spacing.
                 let spacing_safe = e.owner_player_id != owner
                     || trial[..i]
                         .iter()
@@ -572,7 +563,6 @@ fn candidate(
             if !valid {
                 continue;
             }
-            // The staged loadout must not block the promised mineral approach.
             let has_approach = trial[before..]
                 .iter()
                 .filter(|e| {
@@ -703,7 +693,6 @@ fn expansion_origin(
     along -= w;
     [lo[0], hi[1] - along]
 }
-/// Transactional: failed attempts leave the supplied state completely unchanged.
 pub fn spawn_player(
     state: &mut GameState,
     content: &ContentPack,
@@ -806,8 +795,6 @@ pub fn spawn_player(
         );
     Ok(())
 }
-/// Quantized eligibility revision prevents ordinary ticks/food regeneration from
-/// continuously retrying failed expansion. Relevant threshold/cell changes retry.
 pub fn start_revision(state: &GameState, config: &SpawnConfig) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -1120,8 +1107,6 @@ mod tests {
                 }
             } else {
                 assert_eq!(selected, &original);
-                // The legacy recipient holds less than the default grant, so the
-                // grant is capped per resource instead of rejecting the start.
                 let habitat = state
                     .entities
                     .iter()
@@ -1135,7 +1120,6 @@ mod tests {
                         (*configured as f64).min(capacity)
                     );
                 }
-                // The default grant exceeds habitat storage, exercising the clamp.
                 assert!(config
                     .starting_resources
                     .iter()
@@ -1367,3 +1351,4 @@ mod tests {
         assert_ne!(revision, start_revision(&state, &config));
     }
 }
+

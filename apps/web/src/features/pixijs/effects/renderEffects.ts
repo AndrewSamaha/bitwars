@@ -49,7 +49,6 @@ function drawEffect(graphics: Graphics, container: Container, effect: RenderEffe
   }
 }
 
-/** Draws particle flows in a world-level overlay above every entity. */
 export function reconcileWorldParticleFlowEffects(
   container: Container,
   entities: Iterable<Entity>,
@@ -78,7 +77,6 @@ export function reconcileWorldParticleFlowEffects(
   }
 }
 
-/** Reconciles all visual-only effects for one live entity. */
 export function reconcileEntityRenderEffects(
   container: Container,
   entity: Entity,
@@ -106,3 +104,4 @@ export function reconcileEntityRenderEffects(
     drawEffect(graphics, container, effect, nowMs);
   }
 }
+

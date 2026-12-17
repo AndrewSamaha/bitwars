@@ -3,7 +3,6 @@ import { game, type Entity } from "@/features/gamestate/world";
 import React, { useSyncExternalStore } from "react";
 import { collectionRouting } from "@/features/collection-routing/collectionRouting";
 
-/** Keep collection destinations distinct from the depot that funds operations. */
 export function CollectionAssignment({ entity, tooltip = false }: { entity: Entity; tooltip?: boolean }) {
   useSyncExternalStore(contentManager.subscribe, contentManager.getContentVersion, () => "");
   const routingStatus = useSyncExternalStore(collectionRouting.subscribe,
@@ -51,3 +50,4 @@ export function CollectionAssignment({ entity, tooltip = false }: { entity: Enti
     {(routingStatus || state?.activity === "routing_blocked") && <span role="status" className="font-mono text-amber-400">{routeText}</span>}
   </>;
 }
+

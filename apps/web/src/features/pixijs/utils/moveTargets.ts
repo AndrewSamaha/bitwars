@@ -1,6 +1,5 @@
 export type MoveTarget = { x: number; y: number };
 
-/** Assign nearby grid slots far enough apart for every selected hull. */
 export function spreadMoveTargets(target: MoveTarget, hullRadii: number[]): MoveTarget[] {
   const largestRadius = Math.max(0, ...hullRadii.map((radius) => Number.isFinite(radius) ? radius : 0));
   if (hullRadii.length < 2 || largestRadius === 0) return hullRadii.map(() => target);
@@ -18,3 +17,4 @@ export function spreadMoveTargets(target: MoveTarget, hullRadii: number[]): Move
   }
   return slots;
 }
+

@@ -8,7 +8,6 @@ export async function POST() {
     try {
       await finishPlayerLogout(auth.playerId);
     } catch {
-      // Cookie removal remains authoritative if Redis is temporarily unavailable.
     }
   }
 
@@ -24,3 +23,4 @@ export async function POST() {
   });
   return response;
 }
+

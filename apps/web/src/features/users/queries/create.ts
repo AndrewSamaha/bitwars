@@ -7,9 +7,9 @@ import { Command } from "ioredis";
 export async function createPlayer(player: Player) {
   const key = playerKey(player.id);
   const playerDoc = playerToPlayerDoc(player);
-  // ioredis: use RedisJSON via raw command
   await redis.sendCommand(
     new Command('JSON.SET', [key, '$', JSON.stringify(playerDoc)])
   );
   return playerDoc;
 }
+

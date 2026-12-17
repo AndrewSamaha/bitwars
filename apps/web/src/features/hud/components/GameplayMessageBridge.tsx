@@ -6,7 +6,6 @@ import { useHUD } from "./HUDContext";
 import { subscribeGameplayMessages } from "../gameplayMessages";
 import { formatMessage } from "../messages";
 
-/** Semantic presentation events reach the Terminal even when audio is unavailable. */
 export default function GameplayMessageBridge() {
   const { effectivePlayerId } = useSession();
   const { actions: { pushMessageLog } } = useHUD();
@@ -18,3 +17,4 @@ export default function GameplayMessageBridge() {
   }, [effectivePlayerId, pushMessageLog]);
   return null;
 }
+

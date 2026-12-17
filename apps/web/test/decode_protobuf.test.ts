@@ -17,13 +17,10 @@ describe("protobuf decode compatibility with prost", () => {
   it("decodes snapshot.bin", async () => {
     const bin = await readFixture("snapshot.bin");
     const snap = fromBinary(SnapshotSchema, bin);
-    // Basic shape assertions
     expect(typeof snap.tick === "bigint").toBe(true);
     expect(Array.isArray(snap.entities)).toBe(true);
-    // From generator data: tick=42, entities length 2
     expect(snap.tick).toBe(42n);
     expect(snap.entities.length).toBe(2);
-    // Spot check fields
     const e1 = snap.entities[0]!;
     expect(e1.id).toBe(1n);
     expect(e1.pos?.x).toBeCloseTo(10.0);
@@ -35,7 +32,6 @@ describe("protobuf decode compatibility with prost", () => {
     const delta = fromBinary(DeltaSchema, bin);
     expect(typeof delta.tick === "bigint").toBe(true);
     expect(Array.isArray(delta.updates)).toBe(true);
-    // From generator data: tick=43, updates length 2
     expect(delta.tick).toBe(43n);
     expect(delta.updates.length).toBe(2);
     const u1 = delta.updates[0]!;
@@ -44,3 +40,4 @@ describe("protobuf decode compatibility with prost", () => {
     expect(u1.pos?.y).toBeCloseTo(19.5);
   });
 });
+

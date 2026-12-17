@@ -5,7 +5,6 @@ import type { MessageInput } from "./messages";
 type Detection = Extract<MessageInput, { label: string }>;
 type Laser = Extract<MessageInput, { kind: "laser-fired" }>;
 
-/** One immediate entry, then counted batches. Critical lifecycle alerts never share a throttle. */
 export function subscribeGameplayMessages(target: EventTarget, publish: (input: MessageInput) => void) {
   const cleanups: (() => void)[] = [];
   const listen = (name: string, handler: (event: Event) => void) => {
@@ -63,9 +62,9 @@ export function subscribeGameplayMessages(target: EventTarget, publish: (input: 
       const known = game.world.entities.find(entity => String(entity.id) === entityId);
       return { entityId, label: `${known?.entity_type_id?.replaceAll("_", " ") ?? "Entity"} #${entityId}` };
     };
-    // Capture labels now, before entities can change or disappear during a batch.
     laser({ kind: "laser-fired", origin: { ...detail.origin }, target: { ...detail.target },
       attacker: mention(detail.attackerId), targetEntity: mention(detail.targetId) });
   });
   return () => { for (const cleanup of cleanups) cleanup(); };
 }
+

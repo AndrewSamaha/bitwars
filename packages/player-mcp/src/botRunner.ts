@@ -121,7 +121,7 @@ function readScenarioResult(path: string, expectedUsername: string): ScenarioRes
           if (result.username !== expectedUsername || typeof result.success !== "boolean") return undefined;
           return result;
         }
-      } catch { /* Other stdout records need not be JSON. */ }
+      } catch {  }
     }
     return undefined;
   } finally {
@@ -135,7 +135,7 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
     if (process.platform !== "win32") process.kill(-child.pid, signal);
     else child.kill(signal);
   } catch {
-    try { child.kill(signal); } catch { /* The process has already exited. */ }
+    try { child.kill(signal); } catch {  }
   }
 }
 
@@ -229,7 +229,7 @@ async function runBot(config: Config, index: number, live: Set<ChildProcess>, in
 
 export async function runBotRunner(config: Config): Promise<boolean> {
   mkdirSync(dirname(config.outputDir), { recursive: true });
-  mkdirSync(config.outputDir); // Fail on a reused tag/directory; never overwrite earlier evidence.
+  mkdirSync(config.outputDir);
   const startedAt = Date.now();
   const controller = new AbortController();
   const live = new Set<ChildProcess>();
@@ -299,3 +299,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
   }
 }
+

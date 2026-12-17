@@ -4,7 +4,6 @@ import { readAcceptedContent } from "@/lib/content/contentReloadStatus";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Returns one coherent accepted revision, never a staged candidate. */
 export async function GET(request: Request) {
   const revision = new URL(request.url).searchParams.get("revision") ?? undefined;
   if (revision !== undefined && !/^[a-f0-9]{64}$/.test(revision)) {
@@ -18,3 +17,4 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to read accepted content" }, { status: 500 });
   }
 }
+

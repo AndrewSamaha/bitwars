@@ -7,7 +7,6 @@ const fixture = vi.hoisted(() => ({ pushMessageLog: vi.fn(), player: "p1" as str
 vi.mock("@/features/gamestate/world", () => ({ game: { world: { get entities() { return fixture.entities; } } } }));
 vi.mock("@/features/hud/components/HUDContext", () => ({ useHUD: () => ({ actions: fixture }) }));
 vi.mock("@/features/users/components/identity/SessionContext", () => ({ useSession: () => ({ effectivePlayerId: fixture.player }) }));
-// Any accidental dependency on audio fails, including muted/unregistered/unavailable playback.
 vi.mock("@/features/audio/audioManager", () => { throw new Error("Audio unavailable"); });
 import GameplayMessageBridge from "@/features/hud/components/GameplayMessageBridge";
 let root: ReactTestRenderer;
@@ -127,3 +126,4 @@ it("logs server-confirmed colonization once with the surviving planet as its foc
   expect(fixture.pushMessageLog.mock.calls[0]![0]).toMatchObject({ kind: "colonize-completed", title: "Colonization completed", focusEntityId: "8" });
   expect(messageEntityLinks(fixture.pushMessageLog.mock.calls[0]![0])).toEqual([expect.objectContaining({ entityId: "8" })]);
 });
+

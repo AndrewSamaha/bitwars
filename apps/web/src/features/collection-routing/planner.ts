@@ -51,7 +51,6 @@ export type MovePlanRequest = Pick<PlanRequest, "playerId" | "entities" | "defin
 export type MovePlanResult = { kind: "planned"; via: Point[] } | { kind: "blocked"; reason: string };
 type Point = { x: number; y: number };
 type Hazard = Point & { inner: number; outer: number };
-// Shared with refresh eligibility so threshold crossings use identical tolerance.
 export const cargoFits = (room: number, cargo: number) => room > 0 && room + 1e-9 >= cargo;
 const MARGIN = 100;
 const MIN_CORRIDOR_WIDTH = 1500;
@@ -66,7 +65,6 @@ function distanceToSegment(point: Point, start: Point, end: Point): number {
   return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
 }
 
-/** Include remembered hazards: losing sensor coverage never makes a segment safe. */
 function hazardsFor(request: Pick<PlanRequest, "entities" | "definitions">, worker: RouteEntity): Hazard[] {
   const shielding = request.definitions[worker.entity_type_id ?? ""]?.radiation_shielding;
   return request.entities.flatMap(entity => entity.id === worker.id ? [] :
@@ -91,7 +89,6 @@ function safeSegment(a: Point, b: Point, hazards: Hazard[]): boolean {
   });
 }
 
-/** The same radiation graph serves transport trips and one-off Move legs. */
 class WaypointRouter {
   private cacheKey = "";
   private points: RouteEntity[] = [];
@@ -159,9 +156,6 @@ export class MovePlanner {
       const radius = distance(request.start, hazard);
       return radius >= hazard.inner && radius <= hazard.outer;
     });
-    // For the preferred first Move leg out of a padded damaging annulus,
-    // require monotonically increasing distance from every containing hazard.
-    // Safe cores and fully shielded sources do not qualify as exposure.
     const outward = (end: Point) => exposed.length > 0 && exposed.every(hazard =>
       distance(end, hazard) > distance(request.start, hazard)
       && (request.start.x - hazard.x) * (end.x - request.start.x)
@@ -170,10 +164,6 @@ export class MovePlanner {
       || (outward(end) && safeSegment(end, end, hazards)
         && safeSegment(request.start, end, hazards.filter(hazard => !exposed.includes(hazard))));
     const ids = this.router.route(request.start, request.target, points, hazards, initialSegment);
-    // Prefer a safe onward route, but never let network/stretch/hop limits trap
-    // an exposed unit ordered outside every containing annulus (including across
-    // a center), or monotonically outward. The direct fallback may increase
-    // exposure, cross other hazards, or end before fully escaping.
     const escapes = exposed.length > 0 && exposed.every(hazard => {
       const radius = distance(request.target, hazard);
       return radius > hazard.outer || radius < hazard.inner;
@@ -184,7 +174,6 @@ export class MovePlanner {
   }
 }
 
-/** Worker-owned cache; only graph/profile changes rebuild waypoint edges. */
 export class CollectionPlanner {
   private router = new WaypointRouter();
 
@@ -263,9 +252,6 @@ export class CollectionPlanner {
     const currentRoom = currentDepot ? Math.max(0, remaining(currentDepot)) : 0;
     const available = group.filter(entity => remaining(entity) > 0).sort(nearest);
     if (currentDepot) {
-      // An accepted delivery must not chase openings too small for its remainder.
-      // Keep the current endpoint in the candidate list so its geometry is still
-      // validated, and allow other endpoints if that route becomes invalid.
       const delivering = initialToDepot && !!sourceCargo;
       const alternatives = available.filter(entity => entity.id !== currentDepot.id);
       const preferred = delivering && !cargoFits(currentRoom, sourceCargo.amount)
@@ -276,8 +262,6 @@ export class CollectionPlanner {
         && (delivering || currentRoom > 0)) available.push(currentDepot);
       available.push(...alternatives.filter(entity => !preferred.includes(entity)));
     }
-    // Keep a full compatible endpoint as a waiting fallback if no open depot has
-    // a safe route. This never replaces a usable candidate with a full one.
     if (anchor) {
       const waiting = current && current.sourceEntityId === source.id
         ? group.find(entity => entity.id === current.depotEntityId) : undefined;
@@ -304,8 +288,6 @@ export class CollectionPlanner {
         if (markers.every(point => point !== undefined) && initial.every(point => point !== undefined)) {
           const recurring = [depot, ...markers as RouteEntity[], source];
           const approach = [worker, ...initial as RouteEntity[], current.initialToDepot ? depot : source];
-          // No server route cursor is published. Prove every possible next leg safe
-          // rather than guessing which initial/recurring waypoint remains active.
           const targets = [source, depot, ...markers as RouteEntity[], ...initial as RouteEntity[]];
           const safe = points.length === 0 || (recurring.every((point, index) =>
             index === 0 || safeSegment(recurring[index - 1]!.pos, point.pos, hazards))
@@ -314,11 +296,9 @@ export class CollectionPlanner {
           if (safe) return { kind: "retained" };
         }
       }
-      // Without a local waypoint network, preserve ordinary direct travel and its risks.
       if (points.length === 0) return { kind: "planned", travelPlan: {
         sourceEntityId: source.id, depotEntityId: depot.id, waypointIds: [], initialWaypointIds: [], initialToDepot,
       } };
-      // The shared router caches edges for this waypoint network and radiation profile.
       const route = this.router.route(depot.pos, source.pos, points, hazards);
       if (route === null) {
         routeFailure ??= blocked("no_safe_recurring_route", "No radiation-safe route between depot and source within 1.5x direct distance. Reposition nearby owned waypoints.", source.id, depot.id);
@@ -335,3 +315,4 @@ export class CollectionPlanner {
   }
 
 }
+

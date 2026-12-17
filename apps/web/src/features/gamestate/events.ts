@@ -1,7 +1,6 @@
 import type { Entity } from "./world";
 import type { CommandFeedback } from "@/features/hud/messages";
 
-/** Emitted after the client ECS has incorporated an authoritative state update. */
 export const GAMESTATE_UPDATED_EVENT = "bitwars:gamestate-updated";
 export const LASER_SHOT_EVENT = "bitwars:laser-shot";
 export const ENTITY_EXPLODED_EVENT = "bitwars:entity-exploded";
@@ -90,7 +89,6 @@ export function dispatchGameStateUpdated(entityIds?: string[]) {
   );
 }
 
-/** Emitted when an authoritative removal should be presented as an entity explosion. */
 export function dispatchEntityExploded(entity: Entity) {
   window.dispatchEvent(new CustomEvent<Entity>(ENTITY_EXPLODED_EVENT, { detail: entity }));
 }
@@ -107,13 +105,11 @@ export function dispatchEntityRadiationDamage(entity: Entity) {
   window.dispatchEvent(new CustomEvent<Entity>(ENTITY_RADIATION_DAMAGE_EVENT, { detail: entity }));
 }
 
-/** Emitted when a non-owned entity enters this client's sensor coverage. */
 export function dispatchEntityDetected(entity: Entity) {
   if (!entity.pos) return;
   window.dispatchEvent(new CustomEvent<Entity>(ENTITY_DETECTED_EVENT, { detail: entity }));
 }
 
-/** Emitted when this client's build intent has completed. */
 export function dispatchBuildCompleted(entity: Entity) {
   if (!entity.pos) return;
   window.dispatchEvent(new CustomEvent<Entity>(BUILD_COMPLETED_EVENT, { detail: entity }));
@@ -153,7 +149,6 @@ export function dispatchTransferEndpointLost(carrierEntityId: string) {
   window.dispatchEvent(new CustomEvent(TRANSFER_ENDPOINT_LOST_EVENT, { detail: { carrierEntityId } }));
 }
 
-/** IDs remain decimal strings across the SSE and presentation boundaries. */
 export type LaserShotDetail = {
   origin: { x: number; y: number };
   target: { x: number; y: number };
@@ -167,7 +162,6 @@ export function laserEntityId(value: unknown): string | undefined {
   return value;
 }
 
-/** Convert the existing laser_shot SSE payload without inferring entities from positions. */
 export function dispatchLaserShot(payload: {
   type?: string; origin?: LaserShotDetail["origin"]; target?: LaserShotDetail["target"];
   attacker_id?: unknown; target_id?: unknown;
@@ -191,7 +185,7 @@ export function dispatchColonizeStatus(detail: ColonizeStatusDetail) {
   window.dispatchEvent(new CustomEvent<ColonizeStatusDetail>(COLONIZE_STATUS_EVENT, { detail }));
 }
 
-/** The focus target is the surviving planet, never the consumed habitat. */
 export function dispatchColonizeCompleted(planet: Entity) {
   window.dispatchEvent(new CustomEvent<Entity>(COLONIZE_COMPLETED_EVENT, { detail: planet }));
 }
+

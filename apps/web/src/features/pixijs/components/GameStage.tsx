@@ -50,17 +50,13 @@ import {
   getViewportWorldAABB,
 } from "@/features/pixijs/utils/proceduralBackground";
 
-/** World units per second when panning with WASD / arrows */
 const PAN_SPEED = 400;
-/** Camera scale bounds for mouse-wheel and trackpad zoom. */
 const MIN_ZOOM = 0.010;
 const MAX_ZOOM = 2;
 const ZOOM_SENSITIVITY = 0.0015;
 
-/** M6: Tint for entities not owned by the current player */
 const NON_OWNED_TINT = 0x66_66_66;
 const REMEMBERED_TINT = 0x8a_93_a3;
-/** M6: Minimap dot colors by ownership */
 const MINIMAP_MY_COLOR = 0x44_aa_ff;
 const MINIMAP_HOSTILE_COLOR = 0xef_44_44;
 const MINIMAP_NEUTRAL_COLOR = 0x88_88_88;
@@ -107,15 +103,8 @@ export default function GameStage() {
     selectors,
     refs: { inputRef },
   } = useHUD();
-  // Keep latest selectors in a ref so event handlers see current selection/action.
-  // Layout timing matters: a committed HUD action must be visible to the next
-  // input event, never one render behind it.
   const latestSelectorsRef = useRef(selectors);
-  // Pin clicks to the destination mode and ordered selection they began with.
-  // Reconcile only action/selection changes, not hover updates from the renderer.
   const destinationActivationRef = useRef<DestinationActivation | null>(null);
-  // A pending HUD clear that Stage requested. A render that still reports the old mode
-  // while it is set is the pre-commit state of that clear, not a fresh re-arm.
   const destinationDismissPendingRef = useRef<DestinationActivation | null>(null);
   useLayoutEffect(() => {
     latestSelectorsRef.current = selectors;
@@ -123,8 +112,6 @@ export default function GameStage() {
   const { selectedAction, selectedEntities, actionRevision } = selectors;
   useLayoutEffect(() => {
     if (!isDestinationMode(selectedAction)) {
-      // Any real dismissal (ours or the HUD's) ends the activation; a later
-      // re-arm starts clean.
       destinationDismissPendingRef.current = null;
       destinationActivationRef.current = null;
       return;
@@ -132,20 +119,14 @@ export default function GameStage() {
     if (destinationDismissPendingRef.current?.revision === actionRevision) return;
     destinationDismissPendingRef.current = null;
     const current = destinationActivationRef.current;
-    // An empty Shift box can rebuild an equal ordered array; that is not a change.
     if (current?.revision === actionRevision && current.mode === selectedAction && sameOrderedIds(current.ids, selectedEntities)) return;
-    // A different ordered selection, or a destination re-armed after another action, is a
-    // fresh activation: it never inherits the previous chain or click.
     destinationActivationRef.current = { revision: actionRevision, mode: selectedAction, ids: [...selectedEntities], chain: false };
   }, [selectedAction, selectedEntities, actionRevision]);
-  // M6: Current player id for ownership gating and visuals (ref so initWorld closure sees latest)
   const myPlayerIdRef = useRef<string | null>(null);
   myPlayerIdRef.current = effectivePlayerId;
-  // M5.1: Pan keys currently held (KeyW, KeyA, ...); ticker reads this and applies pan
   const panKeysRef = useRef<Set<PanCode>>(new Set());
 
   useEffect(() => {
-    // Observe readiness until the first snapshot is applied
     let poll = window.setInterval(() => {
       if (game.ready) {
         setReady(true);
@@ -153,7 +134,6 @@ export default function GameStage() {
       }
     }, 100);
 
-    // Wire ordered command submissions to POST /api/v1/intent
     intentQueue.setSendCallback(async (params: SendIntentParams) => {
       if (!bootReadyRef.current || !gameConnection.check()) throw new Error("Game connection is unavailable");
       const payload =
@@ -292,7 +272,6 @@ export default function GameStage() {
         setApp(app);
         ref.current!.appendChild(app.canvas);
 
-        // Pixi scene graph root for world (M5.1: this is the camera — we pan by updating its position)
         const worldContainer = createGameWorldContainer();
         worldContainer.sortableChildren = true;
         worldContainer.position.set(800, 500);
@@ -301,8 +280,6 @@ export default function GameStage() {
         app.stage.hitArea = app.screen;
         setCamera(worldContainer);
 
-        // World-space radiation ranges stay beneath entities while following
-        // the same camera transform as the rest of the game world.
         const radiationRangeGraphics = new Graphics();
         radiationRangeGraphics.label = "radiationRanges";
         radiationRangeGraphics.eventMode = "none";
@@ -314,9 +291,6 @@ export default function GameStage() {
         enemyHaloContainer.zIndex = -999_999;
         worldContainer.addChild(enemyHaloContainer);
 
-        // Laser shots are transient presentation of an authoritative server
-        // event. They live in world space, so camera pan/zoom affects them in
-        // exactly the same way as ships.
         const laserContainer = new Container();
         laserContainer.label = "laserEffects";
         laserContainer.eventMode = "none";
@@ -496,16 +470,12 @@ export default function GameStage() {
           return true;
         };
 
-        // World-space starfield follows the camera every frame, behind entities.
         const voronoiBorderGraphics = new Graphics();
         voronoiBorderGraphics.label = "starfield";
         voronoiBorderGraphics.eventMode = "none";
         voronoiBorderGraphics.zIndex = -2_000_000;
         worldContainer.addChild(voronoiBorderGraphics);
 
-        // The fog is rendered to a fixed, viewport-sized texture. This keeps
-        // its allocation and origin stable as sensor circles grow/shrink with
-        // camera zoom, while erase blending unions overlapping circles.
         const fogRenderContainer = new Container();
         const fogGraphics = new Graphics();
         fogGraphics.eventMode = "none";
@@ -548,11 +518,6 @@ export default function GameStage() {
           }
         }
 
-
-
-        // Camera-centered Poincaré-style minimap — screen space, top-right.
-        // Space is compressed radially, so the map always represents the
-        // whole world without changing scale as the camera zoom changes.
         const MINIMAP_RADIUS_PX = 100;
         const MINIMAP_SIZE_PX = MINIMAP_RADIUS_PX * 2;
         const MINIMAP_DISTANCE_SCALE = 45_000;
@@ -589,7 +554,6 @@ export default function GameStage() {
         const minimapMemoryGraphics = new Graphics();
         minimapMemoryGraphics.eventMode = "none";
         minimapContainer.addChild(minimapMemoryGraphics);
-        // Adversary dots stay above both visible and remembered entity dots.
         const minimapAdversaryGraphics = new Graphics();
         minimapAdversaryGraphics.label = "minimapAdversaries";
         minimapContainer.addChild(minimapAdversaryGraphics);
@@ -618,8 +582,6 @@ export default function GameStage() {
           const centerX = app.screen.width - MINIMAP_MARGIN - MINIMAP_SIZE_PX / 2;
           const left = centerX - scaleBarWidth / 2;
           const top = MINIMAP_MARGIN + MINIMAP_SIZE_PX + 12;
-          // Powers of two keep the moving tick between half and full width.
-          // This measures the linear world view, not the compressed minimap.
           scaleBarDistance = 2 ** Math.floor(Math.log2(scaleBarWidth / worldContainer.scale.x));
           const tickX = scaleBarDistance * worldContainer.scale.x;
           scaleBar.position.set(left, top);
@@ -750,13 +712,10 @@ export default function GameStage() {
           minimapAdversaryGraphics.clear();
           minimapViewportGraphics.clear();
           minimapNotificationGraphics.clear();
-          // Background
           minimapGraphics
             .circle(MINIMAP_RADIUS_PX, MINIMAP_RADIUS_PX, MINIMAP_RADIUS_PX)
             .fill({ color: 0x0a_0c_10, alpha: 0.9 })
             .stroke({ width: 1, color: 0x3a_3e_4a });
-          // Project the visible world boundary into the disk. Unlike the old
-          // minimap this is not a square, linear viewport rectangle.
           const viewportAabb = getViewportWorldAABB(worldContainer, app.screen.width, app.screen.height, 0);
           const viewportCorners = [
             [viewportAabb.minX, viewportAabb.minY],
@@ -781,11 +740,7 @@ export default function GameStage() {
               else minimapViewportGraphics.lineTo(point.px, point.py);
             }
           }
-          // Unit dots: own units are blue; all non-owned combat targets are
-          // red; yellow stars and blue planets use yellow and green respectively.
-          // Other non-targetable entities stay gray.
           const myId = myPlayerIdRef.current;
-          // Keep habitable planets visible when nearby units overlap their dots.
           const liveMinimapEntities = [...game.world.with("pos", "id")];
           const liveMinimapIds = new Set(liveMinimapEntities.map(entity => String(entity.id)));
           const minimapEntities = [
@@ -861,7 +816,6 @@ export default function GameStage() {
           }
         }
 
-        // Routes live in world space beneath units and never intercept selection clicks.
         const waypointGraphics = new Graphics();
         waypointGraphics.label = "waypoints";
         waypointGraphics.eventMode = "none";
@@ -932,25 +886,14 @@ export default function GameStage() {
           }
         };
 
-        // Close the committed activation and drop the unfinished click that
-        // belonged to it. Retiring the activation synchronously is what suppresses
-        // a later press or release that still sees the pre-commit mode selector.
-        // The visible deselection is separate: it is written only after the HUD's
-        // claim for the current event is known.
         const closeDestinationActivation = (press: DestinationPress | null): boolean => {
           const activation = destinationActivationRef.current;
           if (!activation) return false;
-          // A press pinned to an activation the HUD has since replaced (a real
-          // mode or ordered-selection change) is stale: drop that click, but leave
-          // the HUD's newer armed destination standing. The stale press must never close
-          // an activation it does not belong to.
           if (press?.activation && press.activation !== activation) {
             press.shiftReleased = true;
             press.discarded = true;
             return false;
           }
-          // Shift release ends a committed chain or an unfinished first Shift
-          // click, but does not dismiss a mode that was merely armed.
           if (!activation.chain && !press?.destination) return false;
           destinationActivationRef.current = null;
           destinationDismissPendingRef.current = activation;
@@ -960,9 +903,6 @@ export default function GameStage() {
           }
           return true;
         };
-        // Shift is demonstrably up (keyup, or a world event that reports it up).
-        // A plain destination click has no Shift to release, so only a Shift-pinned click
-        // or an established chain reacts. This never writes HUD state.
         const invalidateDestinationShift = (press: DestinationPress | null = destinationPress): boolean => {
           if (press) {
             if (!press.shift) return false;
@@ -970,11 +910,8 @@ export default function GameStage() {
           }
           return closeDestinationActivation(press);
         };
-        // Deselect only the retired activation, after the HUD claim, so a newer
-        // mode armed in this event is never overwritten by a stale selector.
         const commitDestinationDismissal = () => {
           if (!destinationDismissPendingRef.current) return;
-          // A newer HUD action already replaced this mode in this same event.
           if (latestSelectorsRef.current.selectedAction !== destinationDismissPendingRef.current.mode
             || latestSelectorsRef.current.actionRevision !== destinationDismissPendingRef.current.revision) {
             destinationDismissPendingRef.current = null;
@@ -987,10 +924,6 @@ export default function GameStage() {
           commitDestinationDismissal();
           return closed;
         };
-        // Escape dismisses the HUD action; the panel's capture listener normally
-        // does that. A Stage-only mount has no panel, so Stage closes the
-        // activation itself and drops the unfinished click. Committed destinations
-        // and the selection are untouched.
         const dismissDestinationForEscape = () => {
           if (destinationPress) destinationPress.discarded = true;
           if (!destinationActivationRef.current) return;
@@ -998,31 +931,21 @@ export default function GameStage() {
           destinationActivationRef.current = null;
         };
 
-        // Entity action shortcuts are handled by HUD capture before these bubble listeners.
         const onKeyDown = (ev: KeyboardEvent) => {
           if (ev.key !== "Shift" && ev.shiftKey === false && destinationPress?.shift) destinationPress.shiftReleased = true;
           if (!bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
-          // The HUD owns Escape on capture. Stage closes its own destination activation
-          // too, so a Stage-only mount and a sequenced dismissal agree, and the
-          // unfinished click can never fall through to selection or a replacement.
           if (ev.key === "Escape") {
             if (destinationPress) destinationPress.cancelled = true;
             if (!ev.defaultPrevented) {
               dismissDestinationForEscape();
             }
           }
-          // A key event carries the current Shift state, so a keydown with Shift
-          // already up recovers a release whose keyup was never delivered. This is
-          // evidence about Shift, not about the key's claim: mark the click but do
-          // not write HUD state until the HUD's claim for this event is known.
           if (ev.key !== "Shift" && ev.shiftKey === false) {
-            // The same reconciliation for a Shift box: release evidence invalidates unfinished destinations.
             if (selectionDrag?.shift) selectionDrag.shiftReleased = true;
             if (!ev.defaultPrevented) invalidateDestinationShift();
             else if (destinationPress?.shift) destinationPress.shiftReleased = true;
           }
           if (ev.defaultPrevented) {
-            // The HUD owns any mode change for this event.
             return;
           }
           commitDestinationDismissal();
@@ -1034,12 +957,7 @@ export default function GameStage() {
             panKeysRef.current.delete(ev.code);
           }
           if (ev.key === "Shift" && ev.shiftKey === false) {
-            // A release invalidates a pending Shift click even when the keyboard
-            // event belongs to a text field or an upstream handler.
             if (selectionDrag?.shift) selectionDrag.shiftReleased = true;
-            // Record release evidence on the click without retiring a still-
-            // highlighted activation on guarded input. The next eligible world
-            // event can reconcile a missed keyup without depending on a render.
             if (destinationPress?.shift) destinationPress.shiftReleased = true;
             if (ev.defaultPrevented || !bootReadyRef.current || !gameConnection.check() || isFocusInEditable()) return;
             invalidateDestinationShift();
@@ -1049,8 +967,6 @@ export default function GameStage() {
         window.addEventListener('keydown', onKeyDown);
         window.addEventListener('keyup', onKeyUp);
 
-        // Wheel events cover both mouse wheels and two-finger trackpad scrolling.
-        // Keep the world point under the cursor fixed as the camera scale changes.
         let fogRefreshAfterZoomAt = 0;
         let lastFogUpdateAt = -Infinity;
         const onWheel = (event: WheelEvent) => {
@@ -1099,11 +1015,9 @@ export default function GameStage() {
           }).then(({ palettes }) => {
             for (const [ownerId, paletteId] of Object.entries(palettes)) paletteIdByOwner.set(ownerId, paletteId);
           }).catch(() => {
-            // The stable owner-derived palette remains available if lookup fails.
           });
         };
 
-        // M8c: Authoritative render index keyed by ECS entity id.
         const renderById = new Map<string, EntityVisual>();
         const enemyHalos = new Map<string, Graphics>();
 
@@ -1153,7 +1067,6 @@ export default function GameStage() {
           renderById.delete(id);
         };
 
-        // Render system: project ECS -> Pixi once per frame (movement handled in world.tick)
         const render = () => {
           const playerId = myPlayerIdRef.current;
           const nowMs = performance.now();
@@ -1188,9 +1101,6 @@ export default function GameStage() {
                 .on("pointerdown", (ev: any) => {
                   const sel = latestSelectorsRef.current;
                   const originalEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
-                  // Destinations own world coordinates, but a press that begins while a
-                  // chain is closing becomes ordinary selection. Hand that hit to
-                  // Stage's managed press only; it never enters legacy entityPress.
                   if (isDestinationMode(sel.selectedAction)) {
                     destinationHit = { id, shift: !!originalEvent?.shiftKey };
                     return;
@@ -1205,14 +1115,12 @@ export default function GameStage() {
             .map((entity) => entity.owner_player_id)
             .filter((ownerId): ownerId is string => typeof ownerId === "string" && ownerId !== "universe" && ownerId !== "raiders"))]);
 
-          // Reconcile removed entities (prune stale render objects).
           for (const id of Array.from(renderById.keys())) {
             if (!liveById.has(id)) {
               destroyRenderRef(id);
             }
           }
 
-          // Project ECS positions/rotation/state to Pixi.
           for (const [id, e] of liveById.entries()) {
             const ref = renderById.get(id);
             if (!ref) continue;
@@ -1235,7 +1143,6 @@ export default function GameStage() {
               setGameEntityVisualType(ref, textureCache, typeId);
             }
             if (!remembered) updateGameEntityVisual(ref, nowMs);
-            // Position: proto pos (already advanced by world.tick)
             container.position.set(e.pos.x, e.pos.y);
             const scale = (e as any).scale ?? 1;
             const visual = renderContent?.entity_types[typeId]?.visual;
@@ -1244,14 +1151,12 @@ export default function GameStage() {
             container.zIndex = renderContent?.entity_types[typeId]?.z_index ?? 0;
             container.alpha = remembered ? 0.45 : 1;
 
-            // Rotation: if we have proto velocity, rotate to face direction of travel
             const vel = e.vel as { x: number; y: number } | undefined;
             const rotateDeg = visual?.rotate_deg ?? 0;
             const rotateOffset = rotateDeg * Math.PI / 180;
             if (vel) {
               const { x: vx, y: vy } = vel;
               if (vx !== 0 || vy !== 0) {
-                // atan2 returns radians; 0 rad means pointing along +X axis
                 container.rotation = Math.atan2(vy, vx) + rotateOffset;
               } else {
                 container.rotation = rotateOffset;
@@ -1260,7 +1165,6 @@ export default function GameStage() {
               container.rotation = rotateOffset;
             }
 
-            // 3) Project ECS hover state + M6 ownership tint to Pixi (proto only)
             const primary = ref.sprite;
             const myId = myPlayerIdRef.current;
             const ownerId = (e as any).owner_player_id;
@@ -1308,7 +1212,6 @@ export default function GameStage() {
             let attackCoverage = container.children.find(c => c.label === "attackCoverage") as Graphics | undefined;
             const attackRanges = isOwned && !remembered && isSelected
               ? [...new Set((depotDef?.combat?.attacks ?? []).map(attack =>
-                // Contact reach is measured from our hull to the target's hull.
                 attack.type === "dismantle"
                   ? (depotDef?.hull_radius ?? 0) + Math.max(0, attack.contact_tolerance ?? 0)
                   : attack.range ?? 0,
@@ -1343,7 +1246,6 @@ export default function GameStage() {
             reconcileEntityRenderEffects(container, e as Entity, performance.now());
             if (((e as any).hover || isSelected) && !suppressHover) {
               if (primary) (primary as any).tint = isOwned || isSystemOwner ? SELECTED_COLOR : NON_OWNED_TINT;
-              // Ensure a selection indicator exists after the sprite (only for owned units).
               let hoverIndicator = container.children.find((c) => c.label === 'hoverIndicator') as Graphics | undefined;
               if (isOwned && !hoverIndicator) {
                 hoverIndicator = createHoverIndicator();
@@ -1352,7 +1254,6 @@ export default function GameStage() {
               if ((e as any).hover) setHovered(e);
             } else {
               if (primary) (primary as any).tint = baseTint;
-              // remove hover indicator if present
               const existing = container.children.find((c) => c.label === 'hoverIndicator');
               if (existing) existing.parent?.removeChild(existing);
             }
@@ -1367,8 +1268,6 @@ export default function GameStage() {
                 container.addChild(healthArc);
               }
               drawHealthArc(healthArc, health, maxHealth);
-              // The entity container rotates to face its velocity. Counter-rotate
-              // this overlay so the arc stays centered above the unit on screen.
               healthArc.rotation = -container.rotation;
             } else if (healthArc) {
               healthArc.parent?.removeChild(healthArc);
@@ -1398,7 +1297,6 @@ export default function GameStage() {
             nowMs,
           );
 
-          // Show only the selected unit's orders, including pending move edits.
           waypointGraphics.clear();
           let knownPositionsLoaded = false;
           const renderedSentryRoots = new Set<string>();
@@ -1438,8 +1336,6 @@ export default function GameStage() {
             let prevX: number | undefined;
             let prevY: number | undefined;
 
-            // Sentry renders its complete path, starting at the saved origin.
-            // Only finite movement routes need a line from the ship to the first waypoint.
             if (active?.kind !== "sentry" && active?.kind !== "convoy") {
               const entity = liveById.get(String(entityId));
               if (entity) { prevX = entity.pos.x; prevY = entity.pos.y; }
@@ -1449,14 +1345,12 @@ export default function GameStage() {
               const wp = waypoints[i]!;
               const g = waypointGraphics;
               const waypointColor = wp.pending ? 0xf5b942 : wp.active ? 0x44ff44 : 0x888888;
-              // Draw connecting line from previous point
               if (prevX !== undefined && prevY !== undefined) {
                 g.moveTo(prevX, prevY);
                 g.lineTo(wp.x, wp.y);
                 g.stroke({ width: 1, color: waypointColor, alpha: 0.5 });
               }
 
-              // Draw the current destination as a diamond and later destinations as circles.
               if (wp.active) {
                 g.moveTo(wp.x, wp.y - 8);
                 g.lineTo(wp.x + 8, wp.y);
@@ -1467,9 +1361,6 @@ export default function GameStage() {
               } else {
                 g.circle(wp.x, wp.y, 6);
                 g.stroke({ width: 1.5, color: waypointColor });
-                // Waypoint index label (1-based, skipping current destination)
-                // Simple numeric indicator not easily done with Graphics alone;
-                // the IntentQueuePanel shows the numbered list instead.
               }
 
               prevX = wp.x;
@@ -1479,14 +1370,10 @@ export default function GameStage() {
           return renderedBuildUpdatedAt;
         };
 
-        // Drag owners classify gestures; all three destinations finalize only
-        // through the single activation-pinned press below.
         type SelectionDrag = { startX: number; startY: number; shift: boolean; shiftReleased: boolean; cancelled: boolean };
         type CameraDrag = { startX: number; startY: number; cameraX: number; cameraY: number; moved: boolean };
         type EntityPress = { id: string; shift: boolean; colonizeActorId?: string };
         type MinimapDrag = { worldX: number; worldY: number; moved: boolean };
-        // The one in-flight world press that began under a destination mode. `activation` pins it
-        // to the HUD activation it belongs to, so re-arming cannot revive it.
         type DestinationPress = {
           activation: DestinationActivation | null;
           destination: boolean;
@@ -1502,7 +1389,6 @@ export default function GameStage() {
         let entityPress: EntityPress | null = null;
         let selectionTapId: string | null = null;
         let minimapDrag: MinimapDrag | null = null;
-        // The one in-flight managed press and the child hit handed to it.
         let destinationPress: DestinationPress | null = null;
         let destinationHit: { id: string; shift: boolean } | null = null;
         const SELECTION_DRAG_THRESHOLD_PX = 4;
@@ -1602,7 +1488,6 @@ export default function GameStage() {
           const target = findLiveEntityById(targetId);
           const depot = contentManager.getEntityType(target?.entity_type_id ?? "");
           if (!target || target.remembered || target.health <= 0 || target.owner_player_id !== myPlayerIdRef.current || !depot?.depot) return;
-          // Match server validation before submitting any members of a selection.
           if (!sel.selectedEntities.every(id => {
             const actor = findLiveEntityById(id);
             const def = contentManager.getEntityType(actor?.entity_type_id ?? "");
@@ -1758,17 +1643,9 @@ export default function GameStage() {
           else worldActions[gestureId("world", "selectionTap")](press);
         };
 
-        // The single terminal outcome for the managed destination press. A destination
-        // commits only when its mode is still armed for this same activation and, for
-        // a Shift click, Shift is still down; anything else is suppressed whole.
         const finishDestinationPress = (press: DestinationPress, ev: any, outside: boolean) => {
-          // Escape, or a Shift release already observed, drops this click whole:
-          // it never falls through to selection, a replacement, or a cancel.
           if (press.cancelled || press.discarded) return;
           if (!press.destination) {
-            // The press began with no destination, so it keeps its ordinary
-            // selection outcome: a hit selects, a blank click clears. It never
-            // becomes a target, even if a destination is armed by the time it releases.
             if (press.hit) worldActions[gestureId("world", "selectionTap")](press.hit);
             else if (!press.shift) worldActions[gestureId("world", "clearTap")]();
             return;
@@ -1776,16 +1653,11 @@ export default function GameStage() {
           const activation = destinationActivationRef.current;
           const releaseEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
           const shiftAtRelease = releaseEvent?.shiftKey;
-          // A Shift destination needs Shift down at press and at release. Up at
-          // release discards the click and ends the destination activation, even when the
-          // press was the first, Armed click and no keyup was delivered.
           if (press.shift && (press.shiftReleased || shiftAtRelease === false)) {
             closeDestinationActivation(press);
             commitDestinationDismissal();
             return;
           }
-          // A confirmed outside-canvas release ends a managed Shift target without
-          // committing it; plain targeting keeps its established one-shot behavior.
           if (outside && press.shift) return;
           if (!activation || latestSelectorsRef.current.selectedAction !== activation.mode) return;
           if (press.activation && press.activation !== activation) return;
@@ -1793,15 +1665,8 @@ export default function GameStage() {
             { x: ev.global.x, y: ev.global.y }, press.shift, press.shift ? press.ctrl : false,
           );
           if (!submitted) return;
-          // Only a completed Shift destination handoff that actually reached the queue
-          // establishes the chain that the final Shift release dismisses. A plain
-          // one-shot closes the activation here so a second press cannot reuse it
-          // before the HUD clear commits.
           if (press.shift) activation.chain = true;
           else if (!press.shift && !press.ctrl) {
-            // A plain one-shot already asked the HUD to clear targeting. Retire the
-            // activation now so a render before that clear commits cannot create a
-            // second activation from the stale selector.
             destinationActivationRef.current = null;
             destinationDismissPendingRef.current = activation;
           }
@@ -1813,11 +1678,8 @@ export default function GameStage() {
         };
         app.canvas.addEventListener("dblclick", onDoubleClick);
 
-        // Stage click — selects, moves, or starts a camera/selection drag.
         app.stage.on('pointerdown', (ev: any) => {
           selectionTapId = null;
-          // A fresh press supersedes any unfinished managed click, along with
-          // whatever child hit it had. Never inherit a stale hit.
           destinationPress = null;
           cameraDrag = null;
           if (selectionDrag) selectionBoxGraphics.clear();
@@ -1827,9 +1689,6 @@ export default function GameStage() {
           destinationHit = null;
           try {
             const global = ev.global;
-            // A minimap drag keeps the grabbed world point beneath the pointer.
-            // This inverts the minimap's non-linear Poincare projection rather
-            // than treating its pixels as a linear world coordinate system.
             const minimapPoint = minimapContainer.toLocal(global);
             if (Math.hypot(
               minimapPoint.x - MINIMAP_RADIUS_PX,
@@ -1845,15 +1704,11 @@ export default function GameStage() {
                 MINIMAP_RADIUS_PX,
                 MINIMAP_DISTANCE_SCALE,
               );
-              // The minimap owns this gesture; a world-origin hit is drained above.
               if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
               minimapDrag = { worldX: center.x + offset.x, worldY: center.y + offset.y, moved: false };
               return;
             }
 
-            // Reconcile Shift only on world input: the minimap owns its own
-            // gesture and does not dismiss targeting. An explicit Shift-up on a world
-            // press is release evidence even when the keyup never arrived.
             const origEvent = ev.nativeEvent ?? ev.originalEvent ?? ev;
             const downShift = !!origEvent?.shiftKey;
             const downShiftUp = origEvent?.shiftKey === false;
@@ -1861,16 +1716,8 @@ export default function GameStage() {
             const sel = latestSelectorsRef.current;
             const shift = downShift;
             const ctrl = !!origEvent?.ctrlKey || !!origEvent?.metaKey;
-            // A destination needs a live activation at press. An exit clears it
-            // synchronously, so a press after Shift-up (or after an Escape this
-            // handler already saw) is ordinary even while React still names the mode;
-            // it never becomes a replacement order.
             const destination = isDestinationMode(sel.selectedAction) && Boolean(destinationActivationRef.current);
             if (isDestinationMode(sel.selectedAction) || childHit) {
-              // A managed destination press owns its own coordinates. A legacy
-              // `entityPress` left over from a press whose release never arrived
-              // cannot belong to this click, so it must not win the finalizer and
-              // swallow the destination.
               if (destination) entityPress = null;
               destinationPress = {
                 activation: destination ? destinationActivationRef.current : null,
@@ -1880,17 +1727,12 @@ export default function GameStage() {
                 shiftReleased: downShiftUp,
                 cancelled: false,
                 discarded: false,
-                // A recovery press may use the child hit for ordinary selection;
-                // a destination press only needs coordinates.
                 hit: destination || !childHit ? null : childHit,
               };
             }
             if (shift) {
               selectionDrag = {
                 startX: global.x, startY: global.y, shift, cancelled: false,
-                // A Shift press that turns out to be a short tap sends only when
-                // Shift is still down at release. A keyup observed mid-press is
-                // the same evidence as a release that reports Shift up.
                 shiftReleased: false,
               };
               return;
@@ -1901,7 +1743,6 @@ export default function GameStage() {
               moved: false,
             };
           } catch (e) {
-            // best-effort; do not throw in render loop
             console.error('move intent failed', e);
           }
         });
@@ -1916,8 +1757,6 @@ export default function GameStage() {
           if (measurePointer && !minimapDrag && pointer.shiftKey === false
             && bootReadyRef.current && gameConnection.check()) {
             if (destinationPress?.shift) destinationPress.shiftReleased = true;
-            // A first Shift drag may still classify as an ordinary real box.
-            // Pin release evidence now; its short-click finalizer decides exit.
             if (!selectionDrag || destinationActivationRef.current?.chain) releaseDestinationShift();
           }
           if (minimapDrag) {
@@ -1940,8 +1779,6 @@ export default function GameStage() {
           worldActions[gestureId("world", "boxPreview")](selectionDrag.startX, selectionDrag.startY, ev.global.x, ev.global.y);
         });
 
-        // Registered for both pointerup and pointerupoutside; the phase is passed
-        // explicitly rather than read from the federated event's shape.
         const onPointerUp = (ev: any, outside: boolean) => {
           if (minimapDrag) {
             moveCameraToMinimapPoint(ev.global, minimapDrag.moved ? minimapDrag : undefined);
@@ -1955,9 +1792,6 @@ export default function GameStage() {
             destinationPress = null;
             destinationHit = null;
             if (pan.moved) {
-              // The pan owns this gesture; never let its press or hit reach a
-              // later blank tap. The legacy Colonize hit keeps its existing drain.
-              // A pan needs Shift up at press, which already reconciled the exit.
               if (latestSelectorsRef.current.selectedAction === "Colonize" || entityPress?.colonizeActorId) entityPress = null;
               return;
             }
@@ -1975,10 +1809,6 @@ export default function GameStage() {
             if (selectedAction === "Repair" || selectedAction === "Colonize" || (selectedAction && typeof selectedAction === "object")) {
               worldActions[gestureId("world", "cancelTap")]();
             } else if (selectedAction !== "Escort" && selectedAction !== "Assign") {
-              // The press began with no HUD action, so it stays an ordinary
-              // select/pan/box gesture (driver decision 4). A blank tap is a
-              // clear, even when the HUD armed a destination before the release; it never
-              // becomes a destination.
               worldActions[gestureId("world", "clearTap")]();
             }
             return;
@@ -1992,8 +1822,6 @@ export default function GameStage() {
           destinationPress = null;
           destinationHit = null;
           selectionBoxGraphics.clear();
-          // A real Shift box still selects, but a release that reports Shift up is
-          // release evidence for the destination chain that armed it.
           if (drag.shift && ev.shiftKey === false) releaseDestinationShift(managed);
 
           const endX = ev.global.x;
@@ -2014,24 +1842,15 @@ export default function GameStage() {
               worldActions[gestureId("world", "cancelTap")]();
               return;
             }
-            // A Shift destination needs Shift at press and at release in every
-            // destination mode. When the release (or a keyup before it) reports
-            // Shift up, the click is discarded whole: no order, no cancel, and no
-            // fall-through to ordinary selection. The mode stays as the HUD has it.
             if (drag.shift && (drag.shiftReleased || ev.shiftKey === false)) return;
             if (selectedAction === "Escort" || selectedAction === "Assign") return;
             if (isDestinationMode(selectedAction)) {
-              // Decision 4: this press began with no HUD action, so it stays a
-              // select gesture. A blank Shift tap selects nothing and clears
-              // nothing; it is never a destination for the destination armed since.
               return;
             }
             if (!drag.shift) worldActions[gestureId("world", "clearTap")]();
             return;
           }
 
-          // Escape cancels the whole click: no destination and no selection change.
-          // Any other release leaves a real box a box; only a destination is dropped.
           const dismissedDestination = managed?.destination && !managed.discarded
             && latestSelectorsRef.current.selectedAction === null;
           if (managed?.cancelled || drag.cancelled || dismissedDestination) {
@@ -2052,8 +1871,6 @@ export default function GameStage() {
           const previousTextures = textureCache;
           textureCache = nextTextures;
           renderContent = content;
-          // One synchronous projection swaps base art, masks, colors and visual
-          // definitions together, including existing entities of the same type.
           render();
           updateVisibilityFog();
           updateMinimap(true);
@@ -2062,7 +1879,6 @@ export default function GameStage() {
         });
 
         app.ticker.add((ticker) => {
-            // Wait for first snapshot to be applied before rendering/ticking
             if (!bootReadyRef.current || !game.ready || !gameConnection.check()) {
               game.last = performance.now();
               panKeysRef.current.clear();
@@ -2087,7 +1903,6 @@ export default function GameStage() {
             if (!cameraInitialized && game.runId && playerId) {
               cameraInitialized = centerCameraOnOwnedEntities();
             }
-            // M5.1: Apply camera pan from WASD/arrows (delta-time so speed is frame-rate independent)
             const keys = panKeysRef.current;
             if (keys.size > 0) {
               let dx = 0;
@@ -2104,8 +1919,6 @@ export default function GameStage() {
                 worldContainer.position.y += (dy * norm * PAN_SPEED * dt);
               }
             }
-            // Refresh visible star cells periodically; the camera transform moves
-            // cached world-space stars every frame without regenerating them.
             const now = performance.now();
             refreshBuildProgressIds(now);
             voronoiBorderGraphics.visible = worldContainer.scale.x >= 0.04;
@@ -2114,7 +1927,6 @@ export default function GameStage() {
               lastVoronoiUpdate = now;
             }
 
-            // Advance ECS systems (including movement)
             game.tick(performance.now());
             renderLasers(performance.now());
             renderSonarPings(performance.now());
@@ -2123,9 +1935,6 @@ export default function GameStage() {
             buildProgressMetrics.recordRenderedFrame(renderedBuildUpdatedAt);
             drawMeasurement();
 
-            // Keep fog aligned with post-tick entity positions. During an active
-            // zoom gesture, cap render-texture redraws while still updating often
-            // enough for circles to follow the camera smoothly.
             const zooming = now < fogRefreshAfterZoomAt;
             const updateFog = !zooming || now - lastFogUpdateAt >= FOG_ZOOM_UPDATE_INTERVAL_MS;
             updateMinimap(updateFog);
@@ -2182,14 +1991,12 @@ export default function GameStage() {
       cancelled = true;
       if (cleanup) cleanup();
       window.clearInterval(poll);
-      // Reset local readiness; Bridge will toggle global ready on next mount
       setReady(false);
     };
   }, []);
 
   return (
     <div className="relative w-full min-h-screen">
-      {/* Canvas mount point */}
       <div ref={ref} className="absolute inset-0" />
       {ready && DEBUG_MOVE_INPUT && (
         <div className="pointer-events-none absolute right-4 top-4 z-50 rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-green-300">
@@ -2207,3 +2014,4 @@ export default function GameStage() {
     </div>
   );
 }
+

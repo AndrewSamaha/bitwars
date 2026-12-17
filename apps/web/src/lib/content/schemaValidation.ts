@@ -54,7 +54,6 @@ function collectUnknownFields(value: unknown, schema: JsonSchema, path: string, 
   }
 }
 
-/** Checks the generated content schema's closed objects before a content write. */
 export function unknownEntityFieldErrors(value: unknown): string[] {
   const errors: string[] = [];
   collectUnknownFields(value, rootSchema, "entity", errors, rootSchema);
@@ -67,7 +66,6 @@ export function unknownTechnologyFieldErrors(value: unknown): string[] {
   return errors;
 }
 
-/** Validate spendable inventory grants applied only when an entity is created. */
 export function initialResourceErrors(value: unknown, knownResources?: Set<string>): string[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as { max_capacity?: Record<string, unknown>; initial_resources?: unknown };
@@ -85,7 +83,6 @@ export function initialResourceErrors(value: unknown, knownResources?: Set<strin
   return errors;
 }
 
-/** Validate deprecated reserve syntax for legacy content; reserves have no runtime effect. */
 export function resourceReserveErrors(value: unknown, knownResources?: Set<string>): string[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as { max_capacity?: Record<string, unknown>; resource_reserves?: unknown };
@@ -103,7 +100,6 @@ export function resourceReserveErrors(value: unknown, knownResources?: Set<strin
   return errors;
 }
 
-/** Validate deprecated sharing syntax for legacy content; policies have no runtime effect. */
 export function resourceSharingPolicyErrors(value: unknown, knownResources?: Set<string>): string[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as { max_capacity?: Record<string, unknown>; resource_sharing?: { resources?: unknown } };
@@ -163,10 +159,6 @@ export type EntityCombatRangeWarning = {
   message: string;
 };
 
-/**
- * Content balance guidance: an autonomous unit should be able to sense every
- * enemy it can acquire, and acquire every enemy it can shoot.
- */
 export function entityCombatRangeWarnings(value: unknown): EntityCombatRangeWarning[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as {
@@ -196,7 +188,6 @@ export function entityCombatRangeWarnings(value: unknown): EntityCombatRangeWarn
   return warnings;
 }
 
-/** Cross-field constraints for storage depots, shared by editor and content writes. */
 export function shareableWithHubErrors(value: unknown, knownResources?: Set<string>): string[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as { depot?: unknown; shareable_with_hub?: unknown; max_capacity?: Record<string, unknown> };
@@ -223,7 +214,6 @@ export function shareableWithHubErrors(value: unknown, knownResources?: Set<stri
   return errors;
 }
 
-/** Depot cross-field validation, shared by editor and content writes. */
 export function depotErrors(value: unknown): string[] {
   if (!value || typeof value !== "object") return [];
   const entity = value as { depot?: unknown; depot_range?: unknown; builds?: unknown; upgrades?: unknown };
@@ -241,3 +231,4 @@ export function depotErrors(value: unknown): string[] {
   }
   return errors;
 }
+

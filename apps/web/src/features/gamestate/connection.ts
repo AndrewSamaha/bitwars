@@ -1,4 +1,3 @@
-/** Transport health is separate from an intentional server pause. */
 export class GameConnection {
   private listeners = new Set<() => void>();
   private state: "connecting" | "live" | "reconnecting" = "connecting";
@@ -47,3 +46,4 @@ export class GameConnection {
   disconnect() { this.begin(); }
 }
 export const gameConnection = new GameConnection();
+

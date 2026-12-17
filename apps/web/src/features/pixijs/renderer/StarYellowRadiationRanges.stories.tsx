@@ -71,7 +71,6 @@ function StarYellowRadiationRanges({
         radiationSources,
         showRadiationRanges: true,
       });
-      // Ranges are expressed in world units; only the painted star responds to visual scale.
       starVisual.sprite.scale.set(visualScale);
       worldContainer.addChild(starVisual.container);
       app.ticker.add(() => starVisual.update(performance.now()));
@@ -125,3 +124,4 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Overview: Story = {};
+

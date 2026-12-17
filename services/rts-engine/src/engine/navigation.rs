@@ -1,4 +1,3 @@
-//! Route progression without movement, formation, combat or transport decisions.
 use super::{intent::IntentManager, Engine};
 use crate::pb;
 use anyhow::Result;
@@ -52,7 +51,6 @@ impl pb::NavigationRoute {
         })
     }
 
-    /// Retain the authoritative creation origin; it counts toward the route cap.
     pub fn from_origin(origin: pb::Vec2, target: pb::Vec2, traversal: pb::RouteTraversal) -> Result<Self, RouteEditError> {
         let mut route = Self::move_via(&[origin], target)?;
         route.next_waypoint_index = 1;
@@ -81,8 +79,6 @@ impl pb::NavigationRoute {
             )
     }
 
-    /// Called once per leg arrival. True means another leg remains. Even equal
-    /// destinations advance at most one leg per tick, preventing a busy loop.
     pub fn advance(&mut self) -> bool {
         if !self.valid() {
             return false;
@@ -108,8 +104,6 @@ impl pb::NavigationRoute {
         }
     }
 
-    /// Non-mutating shared preflight lets group adapters reject full routes
-    /// before expensive member lookups. The editor uses the identical check.
     pub fn check_edit(&self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<usize, RouteEditError> {
         validate_move_destinations(via, Some(target))?;
         if !self.valid() {
@@ -129,7 +123,6 @@ impl pb::NavigationRoute {
         Ok(retained)
     }
 
-    /// Preserve the active destination; reject all invalid edits before mutation.
     pub fn edit(&mut self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<(), RouteEditError> {
         let retained = self.check_edit(via, target, clear_future)?;
         let patrol_clear = clear_future && self.traversal == pb::RouteTraversal::PingPong as i32;
@@ -145,8 +138,6 @@ impl pb::NavigationRoute {
 }
 
 impl IntentManager {
-    /// None means idle: the caller should activate an ordinary new Move order.
-    /// A group member or a non-Move action cannot be edited through individual Move.
     pub fn edit_move_route(
         &mut self,
         entity_id: u64,
@@ -193,7 +184,6 @@ impl IntentManager {
         orders
     }
 
-    /// Rehydrate a validated checkpoint before persisting its active tracking.
     fn restore_move_order(
         &mut self,
         mut order: pb::MoveOrderState,
@@ -265,8 +255,6 @@ impl IntentManager {
             .sort_by_key(|order| order.entity_id);
     }
 
-    /// Advance publication state only after Redis acknowledges the delta. Failed
-    /// publications retain updates/removals for the next tick's retry.
     pub fn acknowledge_move_order_changes(&mut self, delta: &pb::Delta) {
         for removal in &delta.move_order_removals {
             self.published_move_orders.remove(&removal.entity_id);
@@ -279,7 +267,6 @@ impl IntentManager {
 }
 
 impl Engine {
-    /// Only changed routes touch Redis. Failed writes remain dirty for retry.
     pub(super) async fn persist_changed_move_routes(&mut self) -> Result<()> {
         let mut changed: Vec<_> = self.intents.changed_move_routes.iter().copied().collect();
         changed.sort_unstable();
@@ -760,3 +747,4 @@ mod tests {
     }
 
 }
+

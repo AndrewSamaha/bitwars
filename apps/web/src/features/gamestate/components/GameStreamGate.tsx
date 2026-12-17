@@ -7,7 +7,6 @@ import { useBoot } from "./BootContext";
 import { useSession } from "@/features/users/components/identity/SessionContext";
 import { contentManager, type ContentData } from "@/features/content/contentManager";
 
-/** Wait for player identity and content before starting the world stream and renderer. */
 export default function GameStreamGate({ children }: { children: React.ReactNode }) {
   const { player, loading } = usePlayer();
   const { status, effectivePlayerId } = useSession();
@@ -28,8 +27,6 @@ export default function GameStreamGate({ children }: { children: React.ReactNode
     const controller = new AbortController();
     setContentReady(false);
 
-    // A clean browser has no cached content. Load it before either the stream
-    // or Pixi mounts, so the first snapshot has entity presentation metadata.
     void (async () => {
       try {
         const response = await fetch("/api/v2/content", {
@@ -56,3 +53,4 @@ export default function GameStreamGate({ children }: { children: React.ReactNode
   if (loading || !player || !contentReady || loadedKey !== `${effectivePlayerId}:${attempt}`) return null;
   return <>{children}</>;
 }
+

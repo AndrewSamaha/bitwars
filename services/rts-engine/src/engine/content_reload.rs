@@ -11,7 +11,6 @@ fn transition(operation: &mut Value, status: &str) {
 }
 fn terminal(status: &str) -> bool { matches!(status, "active" | "rejected" | "failed" | "no_change") }
 
-/// Pure validation: rejection cannot mutate world, actions, balances, or accepted definitions.
 fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&ContentPack>, candidate: &ContentPack) -> Result<()> {
     for technologies in state.technologies.values() {
         for id in technologies { anyhow::ensure!(candidate.technologies.contains_key(id), "completed technology removed: {id}"); }
@@ -80,8 +79,6 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
             Some(pb::action_state::Exec::Resupply(order)) => {
                 anyhow::ensure!(super::resupply::valid(&state.entities, candidate, order), "entity {entity_id} active resupply dependencies removed"); None
             }
-            // An active channel resumes only while its option and target still
-            // agree with the candidate pack. Removal of an unused option is fine.
             Some(pb::action_state::Exec::Colonize(colonize)) => {
                 let option = definition.colonizes.as_ref()
                     .with_context(|| format!("entity {entity_id} active colonize option removed"))?;
@@ -96,7 +93,7 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
                         "entity {entity_id} active colonize becomes changed");
                 }
                 candidate.get(&option.becomes).context("active colonize becomes result removed")?;
-                None // Colonization has no technology prerequisite.
+                None
             }
             _ => None,
         };
@@ -112,7 +109,6 @@ fn validate_live(state: &GameState, intents: &IntentManager, old: Option<&Conten
 impl Engine {
     fn install_content_revision(&mut self, revision: Revision) {
         self.intents.entity_types = revision.pack.entity_types.clone();
-        // Motion targets cache a definition-derived stop radius; keep all route/action identity.
         for (id, active) in self.intents.current_action.iter_mut() {
             if let Some(pb::action_state::Exec::Move(movement)) = active.action.exec.as_mut() {
                 if let Some(target) = movement.target.as_mut() {
@@ -125,8 +121,6 @@ impl Engine {
         }
         self.content = Some(revision.pack);
         self.raider_script.invalidate_content();
-        // Remaining gameplay systems derive their definitions each tick. These are only
-        // presentation/retry caches, not authoritative orders or resource reservations.
         self.collector_ui_state_by_entity.clear();
         self.combat_effect_ui_state_by_entity.clear();
         self.collection_retry_tick_by_entity.clear();
@@ -144,8 +138,6 @@ impl Engine {
             self.intents.collection_orders_for_snapshot(), self.combat.return_positions_for_snapshot(), Some((payload, operation)),
         ).await;
         if let Err(error) = &result {
-            // A lost MULTI reply or a failed stream notification must not turn an
-            // already committed acceptance into a failed operation.
             let id = operation["reload_id"].as_str().context("missing reload ID")?;
             if let Some(mut saved) = self.redis.content_reload_operation(id).await?.filter(|saved| saved["status"] == "active") {
                 saved["error"] = json!({"stage":"notification","code":"checkpoint_delivery_failed","message":error.to_string()});
@@ -243,7 +235,6 @@ impl Engine {
         }
         let payload = revision.payload(id, self.state.tick);
         transition(&mut operation, "active"); operation["activated_tick"] = json!(self.state.tick);
-        // No world mutation before the single coherent accepted-publication transaction.
         if let Err(error) = self.commit_content_checkpoint(&payload, &operation).await {
             operation["transitions"].as_array_mut().unwrap().pop();
             transition(&mut operation, "failed");
@@ -328,20 +319,16 @@ mod tests {
             planet_entity_id: 92, progress: 0.5 })), ..Default::default() };
         intents.current_action.insert(93, super::super::intent::ActiveIntent { action: channel(), metadata: metadata.clone() });
 
-        // An unchanged pack keeps the channel running.
         validate_live(&state, &intents, Some(&pack), &pack).unwrap();
 
-        // Removing the option from the acting type invalidates the live channel.
         let mut no_option = pack.clone();
         no_option.entity_types.get_mut("habitat").unwrap().colonizes = None;
         assert!(validate_live(&state, &intents, Some(&pack), &no_option).is_err());
 
-        // Retargeting the option away from planet_blue invalidates it too.
         let mut retargeted = pack.clone();
         retargeted.entity_types.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().entity_type_id = "planet_ice".into();
         assert!(validate_live(&state, &intents, Some(&pack), &retargeted).is_err());
 
-        // A channel cannot silently switch to another product on reload.
         let mut changed_result = pack.clone();
         changed_result.entity_types.get_mut("habitat").unwrap().colonizes.as_mut().unwrap().becomes = "planet_ice".into();
         assert!(validate_live(&state, &intents, Some(&pack), &changed_result).unwrap_err().to_string().contains("becomes changed"));
@@ -349,11 +336,9 @@ mod tests {
         removed_result.entity_types.remove("planet_blue_inhabitated");
         assert!(validate_live(&state, &intents, Some(&pack), &removed_result).unwrap_err().to_string().contains("becomes result removed"));
 
-        // Losing the target invalidates the channel rather than resuming blind.
         state.entities.retain(|entity| entity.id != 92);
         assert!(validate_live(&state, &intents, Some(&pack), &pack).is_err());
 
-        // With no live channel, removing the now-unused option is accepted.
         let (_, mut state, intents) = setup();
         state.entities.push(pb::Entity { id: 93, entity_type_id: "habitat".into(), owner_player_id: "alice".into(),
             health: pack.get("habitat").unwrap().health, pos: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() });
@@ -362,8 +347,6 @@ mod tests {
         validate_live(&state, &intents, Some(&pack), &no_option).unwrap();
     }
 
-    /// Runs production engine initialization, boundary activation, Redis publication,
-    /// protobuf checkpointing, and restart against an explicitly supplied disposable Redis.
     #[tokio::test]
     #[ignore = "requires CONTENT_RELOAD_TEST_REDIS_URL pointing at disposable Redis"]
     async fn durable_reload_activation_rejection_no_change_stale_and_restart() -> Result<()> {
@@ -449,7 +432,6 @@ mod tests {
         let mut interrupted = engine.redis.content_reload_operation(&interrupted_id).await?.unwrap();
         transition(&mut interrupted, "validating");
         engine.redis.save_content_reload_operation(&interrupted, false).await?;
-        // Mutable source is now incompatible; restart must use the accepted checkpoint manifest.
         drop(engine);
         cfg.restore_gamestate = true;
         let mut restored = Engine::new(cfg).await?;
@@ -467,3 +449,4 @@ mod tests {
         Ok(())
     }
 }
+

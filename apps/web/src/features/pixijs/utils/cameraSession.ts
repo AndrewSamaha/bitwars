@@ -17,6 +17,6 @@ export function saveCameraView(runId: string, playerId: string, view: CameraView
   try {
     sessionStorage.setItem(key(runId, playerId), JSON.stringify(view));
   } catch {
-    // Camera navigation still works when browser storage is unavailable.
   }
 }
+

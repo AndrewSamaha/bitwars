@@ -1,5 +1,3 @@
-// services/rts-engine/examples/read_deltas.rs
-// Reads recent entries from the Redis delta stream and decodes using prost
 
 use std::env;
 
@@ -27,7 +25,6 @@ async fn main() -> anyhow::Result<()> {
 
     let stream = format!("deltas:{}", game_id);
 
-    // XRANGE latest N by doing XRANGE key - + COUNT N then take the last N
     let count: isize = 10;
     let res: redis::Value = redis::cmd("XRANGE")
         .arg(&stream)
@@ -40,7 +37,6 @@ async fn main() -> anyhow::Result<()> {
 
     println!("stream {} entries (up to {}):", stream, count);
 
-    // Parse response: [[id, [field, value, ...]], ...]
     if let redis::Value::Array(entries) = res {
         for entry in entries {
             if let redis::Value::Array(pair) = entry {
@@ -88,3 +84,4 @@ async fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+

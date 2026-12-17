@@ -4,7 +4,6 @@ import { VisibilityFilter } from "../src/lib/db/utils/visibility";
 
 describe("VisibilityFilter", () => {
   it("handles a large neutral field without rebuilding sensors for every entity", () => {
-    // Count metadata reads instead of elapsed time so this check is independent of machine speed.
     let sensorReads = 0;
     const filter = new VisibilityFilter("me", {
       worker: { sensor: { get range() { sensorReads++; return 400; } } },
@@ -129,8 +128,6 @@ describe("VisibilityFilter", () => {
     const unseen = filter().filterDelta(removed, new Map([["2", false]]));
     expect(unseen?.removed_entity_ids).toEqual([]);
     expect(unseen?.hidden_entity_ids).toEqual([2]);
-    // Without witness metadata, non-projectiles keep the historical visible
-    // removal while projectile-looking removals fail closed as hidden.
     expect(filter().filterDelta(removed)?.removed_entity_ids).toEqual([2]);
     const shot = "9223372036854775808";
     const shotFilter = new VisibilityFilter("me", { habitat: { sensor: { range: 100 } } });
@@ -157,3 +154,4 @@ describe("VisibilityFilter", () => {
     expect(hidden?.removed_entity_ids).toEqual([]);
   });
 });
+

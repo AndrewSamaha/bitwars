@@ -12,14 +12,11 @@ async function handle(request: NextRequest) {
   if (typeof owner !== "string" || !isScriptOwnerId(owner)) {
     return NextResponse.json({ error: "invalid owner" }, { status: 400 });
   }
-  // Temporary unrestricted owner inspection matches su. Replace with debug
-  // authorization when the game's authorization layer is introduced.
   if (request.method === "POST") {
     const body = await request.json().catch(() => null);
     if (typeof body?.enabled !== "boolean") {
       return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
     }
-    // Capture automatically stops after an hour unless renewed.
     await setScriptDebugEnabled(owner, body.enabled);
     return NextResponse.json({ owner_id: owner, enabled: body.enabled });
   }
@@ -32,3 +29,4 @@ async function handle(request: NextRequest) {
 
 export const GET = handle;
 export const POST = handle;
+

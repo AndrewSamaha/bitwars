@@ -18,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         "protocol header"
     );
     let mut engine = Engine::new(cfg).await?;
-    engine.run().await?; // Ctrl+C to stop
+    engine.run().await?;
     Ok(())
 }
+

@@ -2,8 +2,6 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-/// One host sample per engine timing window. Missing sensors stay absent rather
-/// than being reported as zero or conflated with another machine's sensors.
 #[derive(Clone, Serialize)]
 pub struct HostMetrics {
     pub hostname: String,
@@ -66,8 +64,6 @@ impl HostSampler {
 
 pub fn hostname() -> Option<String> {
     let mut bytes = [0_u8; 256];
-    // gethostname is available on both macOS and Linux. The buffer is local
-    // and the kernel writes at most its specified length.
     let status = unsafe { libc::gethostname(bytes.as_mut_ptr().cast(), bytes.len()) };
     if status != 0 {
         return None;
@@ -238,3 +234,4 @@ mod tests {
         assert!(sample.process_cpu_core_equivalents.is_some());
     }
 }
+

@@ -20,13 +20,6 @@ function bufferToEventsStreamRecord(buf: Buffer) {
   }
 }
 
-/**
- * Convert 16-byte UUID bytes to a dashed UUID string (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).
- * Returns empty string for missing/invalid input.
- *
- * CONVENTION: All UUID bytes crossing the SSE boundary must be serialised as
- * dashed UUID strings. See .cursor/rules/uuid-serialization.mdc
- */
 function uuidBytesToString(bytes: Uint8Array | undefined): string {
   if (!bytes || bytes.length !== 16) return "";
   return uuidStringify(bytes);
@@ -85,7 +78,6 @@ export async function emitEventFromBuffer(
   progressPlayerId?: string,
   onProgressDelivery?: (delivery: ProgressDelivery) => void,
 ): Promise<number> {
-  // Engine control markers share the durable stream with protobuf game events.
   if (dataBuf[0] === 123) {
     try {
       const marker = JSON.parse(dataBuf.toString());
@@ -189,3 +181,4 @@ export async function emitEventFromBuffer(
   }
   return 0;
 }
+

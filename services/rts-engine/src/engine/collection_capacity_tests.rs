@@ -94,7 +94,6 @@ fn assign(engine: &mut Engine, nearest_compatible: bool) {
     assert!(engine.intents.try_activate(intent, metadata, "worker").started.is_some());
 }
 
-/// Executable smoke of the actual unplanned tick path against a disposable Redis.
 #[tokio::test]
 #[ignore = "requires COLLECTION_CAPACITY_TEST_REDIS_URL pointing at disposable Redis"]
 async fn collection_capacity_runtime() -> Result<()> {
@@ -117,7 +116,6 @@ async fn collection_capacity_runtime() -> Result<()> {
     engine.state.entities = fixture(&content);
     engine.state.discovered_entities.insert("alice".into(), [2].into());
     assign(&mut engine, false);
-    // A replaced food delivery must neither unload food nor redirect the new order.
     engine.set_collector_ui_state(1, COLLECTOR_ACTIVITY_MOVING_TO_DROPOFF, "food", 0.0);
     engine.transport_node_by_entity.insert(1, 99);
     engine.apply_resource_collection(1.0).await;
@@ -126,7 +124,6 @@ async fn collection_capacity_runtime() -> Result<()> {
     assert_supplies_unchanged(&engine.state.entities, &content);
     println!("explicit minerals: full food/energy preserved, minerals gathered=8");
 
-    // Partial mineral cargo must not inherit a missing previous food source or its delivery phase.
     engine.set_collector_ui_state(1, COLLECTOR_ACTIVITY_MOVING_TO_DROPOFF, "food", 0.0);
     engine.transport_node_by_entity.insert(1, 99);
     engine.apply_resource_collection(1.0).await;
@@ -175,3 +172,4 @@ async fn collection_capacity_runtime() -> Result<()> {
     std::fs::remove_dir_all(temp)?;
     Ok(())
 }
+

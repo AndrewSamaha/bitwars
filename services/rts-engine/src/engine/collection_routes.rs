@@ -1,4 +1,3 @@
-//! Execution of client-planned collection routes. Legality is not a safety verdict.
 use super::{
     collection_entity, collection_entity_mut, deposit_collection_inventory,
     gather_transport_inventory, resource_amount, CollectionMode, ContentPack, Engine,
@@ -71,8 +70,6 @@ impl RouteRejection {
     }
 }
 
-/// Checks ownership, discovery, content compatibility and bounded waypoint IDs only.
-/// Deliberately does not inspect radiation, enemies, segment geometry or hazards.
 pub(super) fn valid(
     entities: &[pb::Entity],
     by_id: &HashMap<u64, usize>,
@@ -183,8 +180,6 @@ fn hold(entity: &mut pb::Entity) {
     entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
 }
 
-/// Cap each physics step at the target; waypoint traversal never uses hull contact
-/// or an entity stop radius, so turns cannot skip a corner of the supplied route.
 fn approach(entity: &mut pb::Entity, speed: f32, target: pb::Vec2, range: f32, dt: f32) -> bool {
     let position = entity.pos.unwrap();
     if Engine::reached_contact(&position, &target, range) {
@@ -204,8 +199,6 @@ fn next_leg(state: &mut pb::CollectState, to_depot: bool) {
     state.next_waypoint_index = 0;
 }
 
-/// Advance a maintained planned order without selecting replacement endpoints.
-/// All route entities are revalidated, including waypoints not currently targeted.
 pub(super) fn advance(
     entities: &mut [pb::Entity],
     by_id: &HashMap<u64, usize>,
@@ -224,8 +217,6 @@ pub(super) fn advance(
     let source = collection_entity(entities, plan.source_entity_id, by_id);
     let current_node = source.and_then(|source| content.get(&source.entity_type_id))
         .and_then(|def| def.resource_node.as_ref());
-    // A depleted replacement retains the source ID but can become a node for
-    // another resource. Keep unloading the old resource on the saved route.
     let prior_resource = if state.resource_type_id.is_empty() { resource_hint } else { &state.resource_type_id };
     let depleted_node = source.and_then(|source| {
         if source.resource_deposit.is_some_and(|deposit| deposit.remaining <= f64::EPSILON) {
@@ -277,7 +268,6 @@ pub(super) fn advance(
     if to_depot {
         let destination = entities[depot_index].pos.unwrap();
         if !approach(&mut entities[actor_index], actor_def.speed, destination, DEPOSIT_DISTANCE, dt) { return (moving, 0.0, ""); }
-        // Split borrows instead of cloning the actor inventory every delivery tick.
         let (actor, depot) = if actor_index < depot_index {
             let (left, right) = entities.split_at_mut(depot_index);
             (&mut left[actor_index], &mut right[0])
@@ -297,8 +287,6 @@ pub(super) fn advance(
     let position = entities[actor_index].pos.unwrap();
     let distance = Engine::distance_sq(position.x, position.y, source_position.x, source_position.y).sqrt();
     if distance < node.min_effective_distance {
-        // A legal route may end inside the source band; retreat only along its
-        // radial final segment, with the same capped-step behavior as approach.
         if dt > 0.0 {
             Engine::drive_velocity_to_band(&mut entities[actor_index], actor_def.speed.min((node.min_effective_distance - distance) / dt),
                 source_position.x, source_position.y, node.min_effective_distance, node.max_effective_distance);
@@ -326,9 +314,6 @@ pub(super) fn advance(
     (COLLECTOR_ACTIVITY_GATHERING, if dt > 0.0 { (gathered / dt as f64) as f32 } else { 0.0 }, "")
 }
 
-/// Pair the cursor with the exact position/cargo checkpoint, not a newer Redis
-/// tracking write. A missing checkpoint holds the accepted plan rather than
-/// driving its initial segment from an unrelated rolled-back worker position.
 pub(super) fn restore_order(
     entry: &crate::io::redis::EntityActiveIntent,
     snapshots: &[pb::CollectionOrderState],
@@ -352,7 +337,6 @@ pub(super) fn restore_order(
         ..Default::default()
     })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -462,8 +446,6 @@ mod tests {
     #[test]
     fn container_anchor_uses_preferred_covering_hub_then_nearest_with_id_tie_break() {
         let (content, mut entities, mut state, known) = assigned_fixture();
-        // The second hub covers the anchor at 500, but its linked container is
-        // outside the preferred hub's radius.
         entities[8].pos.as_mut().unwrap().x = 3500.0;
         entities[9].pos.as_mut().unwrap().x = 6500.0;
         state.travel_plan.as_mut().unwrap().depot_entity_id = 10;
@@ -472,7 +454,6 @@ mod tests {
         assert!(legal(&content, &entities, &state, &known));
         entities[0].supply.as_mut().unwrap().depot_id = 999;
         assert_eq!(route_error(&content, &entities, &state, &known), "depot_outside_assignment");
-        // Move the anchor closer to the second hub, so nearest is chosen.
         entities[6].pos.as_mut().unwrap().x = 2800.0;
         assert!(legal(&content, &entities, &state, &known));
         entities[6].pos.as_mut().unwrap().x = 500.0;
@@ -484,11 +465,9 @@ mod tests {
         entities[8].health = 100.0;
         entities[8].pos.as_mut().unwrap().x = 1000.0;
         entities[9].pos.as_mut().unwrap().x = 4500.0;
-        // Both hubs cover the anchor equally; the lower ID wins.
         assert_eq!(route_error(&content, &entities, &state, &known), "depot_outside_assignment");
         entities[0].supply.as_mut().unwrap().depot_id = 9;
         assert!(legal(&content, &entities, &state, &known));
-        // Without any covering hub a container assignment stays pinned.
         entities[6].pos.as_mut().unwrap().x = 18000.0;
         assert_eq!(route_error(&content, &entities, &state, &known), "depot_outside_assignment");
         state.travel_plan.as_mut().unwrap().depot_entity_id = 7;
@@ -968,3 +947,4 @@ mod tests {
         assert!(restore_order(&newer, &saved.collection_orders).unwrap().route_checkpoint_missing);
     }
 }
+

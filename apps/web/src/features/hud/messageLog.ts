@@ -16,10 +16,10 @@ export function appendMessageLog(entries: readonly MessageLogEntry[], entry: Mes
   return [...entries.slice(-99), entry];
 }
 
-/** Legacy single-focus entries remain readable; structured spans distinguish identical labels. */
 export function messageEntityLinks(entry: Pick<MessageLogEntry, "message" | "entityLinks" | "focusEntityId" | "focusLabel">): EntityMessageLink[] {
   if (entry.entityLinks) return entry.entityLinks;
   if (!entry.focusEntityId || !entry.focusLabel) return [];
   const start = entry.message.indexOf(entry.focusLabel);
   return start < 0 ? [] : [{ start, end: start + entry.focusLabel.length, entityId: entry.focusEntityId }];
 }
+

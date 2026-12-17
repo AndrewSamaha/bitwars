@@ -1,5 +1,3 @@
-//! Maintained group routes. Combat owns individual motion while engaged;
-//! formation movement owns assembly, patrol travel and return to the frozen anchor.
 use super::{
     formation::{formation_layout, FormationCommand, FormationMover, FormationProgress},
     intent::{IntentManager, IntentMetadata},
@@ -69,7 +67,6 @@ fn recover_sentry_order(
     if order.slots.is_empty() {
         return None;
     }
-    // Re-evaluate live targets on the first tick; never restore stale pursuit velocity.
     if order.phase == pb::SentryPhase::Engaged as i32 {
         order.phase = pb::SentryPhase::Regrouping as i32;
     }
@@ -111,8 +108,6 @@ impl IntentManager {
                 .iter()
                 .any(|slot| engagements.contains_key(&slot.entity_id))
             {
-                // The anchor and route cursor remain frozen through combat and
-                // regrouping, including repeated interruptions during regrouping.
                 order.phase = pb::SentryPhase::Engaged as i32;
             } else if order.phase == pb::SentryPhase::Engaged as i32 {
                 order.phase = pb::SentryPhase::Regrouping as i32;
@@ -570,3 +565,4 @@ mod tests {
         assert_eq!(manager.sentries[0].route.as_ref().unwrap().destination(), Some(origin));
     }
 }
+

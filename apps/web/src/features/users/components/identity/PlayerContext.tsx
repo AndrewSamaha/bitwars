@@ -9,15 +9,13 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { PlayerSchema, type Player } from '@/features/users/schema/player/player'; // <-- adjust path if needed
+import { PlayerSchema, type Player } from '@/features/users/schema/player/player';
 
 type PlayerContextValue = {
   player: Player | null;
   loading: boolean;
   error: string | null;
-  /** Refetch from the server (GET meEndpoint). */
   refresh: (opts?: { signal?: AbortSignal }) => Promise<Player | null>;
-  /** Imperatively set/clear the current player (e.g., after login/logout). */
   setPlayer: (p: Player | null) => void;
 };
 
@@ -26,23 +24,10 @@ const PlayerContext = createContext<PlayerContextValue | undefined>(undefined);
 type PlayerProviderProps = {
   children: React.ReactNode;
 
-  /**
-   * Optional server-provided initial value (e.g., from a server component).
-   * It will be validated with PlayerSchema. If validation fails, it’s ignored.
-   */
   initialPlayer?: unknown;
 
-  /**
-   * Endpoint that returns the current player JSON.
-   * Should respond with 200 + Player or 204/404 when not logged in.
-   * Default: /api/players/me
-   */
   meEndpoint?: string;
 
-  /**
-   * Optional polling interval (ms) to auto-refresh the player (e.g., keep lastSeen fresh).
-   * Omit/0 to disable polling. Example: 30_000 for 30s.
-   */
   pollMs?: number;
 };
 
@@ -96,7 +81,6 @@ export function PlayerProvider({
       return check.data;
     } catch (e: any) {
       if (e?.name === 'AbortError') {
-        // ignore cancellation noise
       } else {
         console.log('[PlayerContext] /me fetch failed', e?.message ?? e);
         setError(e?.message ?? 'Failed to load player');
@@ -106,7 +90,6 @@ export function PlayerProvider({
     }
   }, []);
 
-  // Initial fetch if we didn’t get a valid initial player from the server.
   useEffect(() => {
     if (hasInitialValue) return;
     const ctrl = new AbortController();
@@ -114,7 +97,6 @@ export function PlayerProvider({
     return () => ctrl.abort();
   }, [hasInitialValue, refresh]);
 
-  // Optional polling to keep the player fresh (e.g., to reflect lastSeen updates).
   useEffect(() => {
     if (!pollMs) return;
     let cancelled = false;
@@ -141,22 +123,20 @@ export function PlayerProvider({
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }
 
-/** Hook to read the current player (can be null), plus loading/error/refresh. */
 export function usePlayer() {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used within a PlayerProvider');
   return ctx;
 }
 
-/** Convenience hook that throws if there is no logged-in player. */
 export function useRequiredPlayer() {
   const ctx = usePlayer();
   if (!ctx.player) throw new Error('No player in context');
   return ctx.player;
 }
 
-/** M6: Current player id for ownership checks (null when not logged in). */
 export function useCurrentPlayerId(): string | null {
   const ctx = usePlayer();
   return ctx.player?.id ?? null;
 }
+

@@ -10,7 +10,6 @@ function parseHexColor(value: string | undefined): number | undefined {
   return Number.parseInt(expanded, 16);
 }
 
-/** Draw the radiation bands exactly as they appear in the game world. */
 export function drawRadiationRanges(
   graphics: Graphics,
   sources: readonly RadiationSource[] | undefined,
@@ -52,3 +51,4 @@ export function drawRadiationRanges(
     }
   }
 }
+

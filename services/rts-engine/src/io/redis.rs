@@ -71,14 +71,6 @@ fn current_unix_ms() -> u64 {
         .as_millis() as u64
 }
 
-// ── M2: Per-entity tracking types ───────────────────────────────────────────
-//
-// These structs are serialised as JSON (not protobuf) for reconnect data and
-// the active-intent progress lookup. Protobuf remains the format for streamed
-// deltas, snapshots, and lifecycle events.
-
-/// Snapshot of a single entity's active intent, persisted to Redis so the
-/// reconnect handshake can report what the server is currently executing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EntityActiveIntent {
     pub entity_id: u64,
@@ -86,40 +78,32 @@ pub struct EntityActiveIntent {
     pub client_cmd_id: String,
     pub player_id: String,
     pub started_tick: u64,
-    /// intent kind for UI/debug surfaces (`move|attack|build|collect`)
     #[serde(default)]
     pub intent_kind: String,
-    /// Optional move target summary for reconnect/UI.
     #[serde(default)]
     pub move_target: Option<IntentPoint>,
     #[serde(default)]
     pub move_route: Option<MoveRouteSummary>,
-    /// Construction target for build/upgrade UI, updated authoritatively.
     #[serde(default)]
     pub blueprint_id: Option<String>,
     #[serde(default)]
     pub progress: Option<f32>,
-    /// Wall-clock time when the authoritative progress value was recorded.
     #[serde(default)]
     pub progress_updated_at_unix_ms: Option<u64>,
-    /// Progress represented by the most recently saved world/resource snapshot.
     #[serde(default)]
     pub snapshot_progress: Option<f32>,
-    /// Parameters needed to reconstruct a maintained collection order.
     #[serde(default)]
     pub collect_resource_type_id: Option<String>,
     #[serde(default)]
     pub collect_nearest_compatible: Option<bool>,
     #[serde(default)]
     pub collect_travel_plan: Option<CollectionTravelPlan>,
-    /// Placement point for an in-progress build.
     #[serde(default)]
     pub build_location: Option<IntentPoint>,
     #[serde(default)]
     pub transfer_route: Option<TransferRoute>,
     #[serde(default)]
     pub resupply: Option<ResupplyOrder>,
-    /// Target planet of an in-progress colonization channel.
     #[serde(default)]
     pub colonize_planet_entity_id: Option<u64>,
 }
@@ -177,7 +161,6 @@ pub struct IntentPoint {
     pub y: f32,
 }
 
-/// Runtime collector telemetry for UI surfaces (entity details/hover).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CollectorUiState {
     pub activity: String,
@@ -197,7 +180,6 @@ pub struct CollectorUiState {
     pub updated_tick: u64,
 }
 
-/// Runtime combat telemetry used to render continuous contact attacks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CombatEffectUiState {
     pub activity: String,
@@ -206,13 +188,10 @@ pub struct CombatEffectUiState {
     pub updated_tick: u64,
 }
 
-/// Durable, player-scoped gameplay notification. Unlike the high-volume state
-/// stream, these records are retained for offline/reconnect history.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameplayEvent {
     pub server_tick: u64,
     pub occurred_at_ms: i64,
-    /// Internal delivery policy; the web API removes this before responding.
     pub recipients: Vec<String>,
     #[serde(flatten)]
     pub kind: GameplayEventKind,
@@ -293,19 +272,15 @@ pub struct GameplayEntityRef {
     pub owner_player_id: String,
 }
 
-/// Everything the reconnect handshake needs for one player.
 #[derive(Debug, Clone)]
 pub struct PlayerTrackingState {
     pub last_processed_client_seq: u64,
     pub active_intents: Vec<EntityActiveIntent>,
 }
 
-/// Full tracking state for all players (used on engine restore).
 #[derive(Debug, Clone, Default)]
 pub struct AllTrackingState {
-    /// player_id → last_processed_client_seq
     pub player_seqs: Vec<(String, u64)>,
-    /// All active intents across all entities
     pub active_intents: Vec<EntityActiveIntent>,
 }
 
@@ -313,7 +288,6 @@ pub struct RedisClient {
     pub game_id: String,
     pub run_id: String,
     pub scenario_mode: bool,
-    /// Accepted revision stamped on every authoritative checkpoint.
     pub content_revision: String,
     conn: redis::aio::MultiplexedConnection,
 }
@@ -388,27 +362,22 @@ impl RedisClient {
         format!("snapshot_meta:{}", self.game_id)
     }
 
-    /// M2: Hash holding per-player last-processed client_seq.
     fn player_seq_key(&self) -> String {
         format!("rts:match:{}:player_seq", self.game_id)
     }
 
-    /// M2: Hash holding per-entity active-intent JSON blobs.
     fn active_intents_key(&self) -> String {
         format!("rts:match:{}:active_intents", self.game_id)
     }
 
-    /// Compact accepted-revision index polled by live SSE connections.
     fn content_version_key(&self) -> String {
         format!("rts:match:{}:content_version", self.game_id)
     }
 
-    /// M6: List of player_ids to spawn (backend RPUSHes, engine LPOPs).
     fn pending_joins_key(&self) -> String {
         format!("rts:match:{}:pending_joins", self.game_id)
     }
 
-    /// Count distinct players with an unexpired SSE connection lease.
     pub async fn connected_player_count(&mut self) -> anyhow::Result<usize> {
         let key = format!("rts:match:{}:connected_player_leases", self.game_id);
         let now = current_unix_ms();
@@ -424,25 +393,20 @@ impl RedisClient {
         Ok(players.len())
     }
 
-    /// Development-only requests to spawn NPC raiders. The web terminal writes
-    /// a count and the authoritative engine consumes it on its next tick.
     fn pending_raider_spawns_key(&self) -> String {
         format!("rts:match:{}:pending_raider_spawns", self.game_id)
     }
 
-    /// M6: Set of player_ids for which backend has already enqueued a join (avoid duplicate push).
     fn join_requested_key(&self) -> String {
         format!("rts:match:{}:join_requested", self.game_id)
     }
 
-    /// Cleanup-only: collector state used to live in a separately polled hash.
     fn legacy_collector_state_key(&self) -> String {
         format!("rts:match:{}:collector_state", self.game_id)
     }
 
     pub async fn connect(url: &str, game_id: String) -> anyhow::Result<Self> {
         let client = redis::Client::open(url.to_string())?;
-        // The engine's XREAD can block longer than redis-rs 1.x's default response timeout.
         let config = redis::AsyncConnectionConfig::new()
             .set_connection_timeout(None)
             .set_response_timeout(None);
@@ -528,7 +492,6 @@ impl RedisClient {
         Ok(id)
     }
 
-    /// Publish one global progress batch and its reconnect snapshot atomically.
     pub async fn publish_build_progress_batch(&mut self, payload: &serde_json::Value) -> anyhow::Result<String> {
         let bytes = serde_json::to_vec(payload)?;
         let (id,): (String,) = redis::pipe().atomic()
@@ -558,8 +521,6 @@ impl RedisClient {
             collector_states, combat_effect_states, convoys, move_orders, sentry_orders, escort_orders, collection_orders, idle_combat_returns, None).await
     }
 
-    /// Optional accepted content and checkpoint commit together; restart cannot roll
-    /// an advertised revision back to an older periodic snapshot.
     pub async fn publish_snapshot_with_content(
         &mut self,
         state: &GameState,
@@ -749,7 +710,6 @@ impl RedisClient {
         Ok(())
     }
 
-
     pub async fn pop_scenario_command(&mut self) -> anyhow::Result<Option<String>> {
         Ok(self.conn.lpop(format!("rts:match:{}:scenario_commands", self.game_id), None).await?)
     }
@@ -761,7 +721,6 @@ impl RedisClient {
         let _: () = self.conn.set(format!("rts:match:{}:runtime", self.game_id), value).await?;
         Ok(())
     }
-    /// Expires even if the process exits without a graceful shutdown.
     pub async fn publish_engine_heartbeat(&mut self) -> anyhow::Result<()> {
         let _: () = self.conn.set_ex(
             format!("rts:match:{}:engine_alive", self.game_id), &self.run_id, 3,
@@ -783,7 +742,6 @@ impl RedisClient {
         Ok(redis::cmd("XADD").arg(self.events_stream()).arg("*").arg("data").arg(data).query_async(&mut self.conn).await?)
     }
     pub async fn reset_scenario_tracking(&mut self) -> anyhow::Result<()> {
-        // Keep the events stream: existing SSE readers need the world-reset marker.
         let keys = vec![self.intents_stream(), self.gameplay_events_stream(), self.snapshots_stream(),
             self.build_progress_snapshot_key(),
             self.player_seq_key(), self.convoy_orders_key(), self.sentry_orders_key(), self.escort_orders_key(), self.active_intents_key(), self.pending_joins_key(),
@@ -794,9 +752,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Read new intent entries from the intents stream without blocking the caller.
-    /// Returns a Vec of (stream_entry_id, payload_bytes) pairs so the caller can
-    /// advance the cursor entry-by-entry (needed for tick-bounded ingress in M1).
     pub async fn read_new_intents(
         &mut self,
         last_id: &str,
@@ -810,16 +765,6 @@ impl RedisClient {
         cmd.arg("STREAMS").arg(&stream).arg(last_id);
         let reply: RedisValue = cmd.query_async(&mut self.conn).await?;
 
-        // Expected reply shape from redis-rs for XREAD:
-        // Array([
-        //   Array([
-        //     BulkString(stream_name),
-        //     Array([
-        //       Array([ BulkString(id), Array([ BulkString(field), BulkString(value), ... ]) ]),
-        //       ...
-        //     ])
-        //   ])
-        // ])
         match &reply {
             RedisValue::Nil => return Ok(None),
             RedisValue::Array(top) => {
@@ -875,8 +820,6 @@ impl RedisClient {
         Ok(None)
     }
 
-    /// Delete all Redis keys/streams associated with this game.
-    /// Used on startup when RESTORE_GAMESTATE_ON_RESTART is false (clean slate).
     pub async fn flush_game_streams(&mut self) -> anyhow::Result<()> {
         let keys = vec![
             self.intents_stream(),
@@ -905,7 +848,6 @@ impl RedisClient {
                 .await?;
         }
 
-        // Also flush dedupe keys for this game (pattern: rts:match:<game_id>:dedupe:*)
         let pattern = format!("rts:match:{}:dedupe:*", self.game_id);
         let dedupe_keys: Vec<String> = redis::cmd("KEYS")
             .arg(&pattern)
@@ -924,8 +866,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Read the latest snapshot and its boundary stream ID from Redis.
-    /// Returns state, boundary stream ID, and collector state or None if absent.
     pub async fn read_latest_snapshot(
         &mut self,
     ) -> anyhow::Result<Option<(GameState, String, Vec<CollectorState>, Vec<pb::ConvoyOrderState>, Vec<pb::MoveOrderState>, Vec<pb::SentryOrderState>, Vec<pb::EscortOrderState>, Vec<pb::CollectionOrderState>, Vec<pb::IdleCombatReturnState>)>> {
@@ -945,7 +885,6 @@ impl RedisClient {
             .map_err(|e| anyhow::anyhow!("failed to decode snapshot: {}", e))?;
 
         self.content_revision = snapshot.content_revision.clone();
-        // Read boundary_stream_id from metadata hash
         let boundary: String = redis::cmd("HGET")
             .arg(&meta_key)
             .arg("boundary_stream_id")
@@ -974,8 +913,6 @@ impl RedisClient {
         Ok(Some((state, boundary, collector_states, convoys, move_orders, sentry_orders, escort_orders, collection_orders, idle_combat_returns)))
     }
 
-    /// Read new entries from the events stream, blocking up to `block_ms` if no data.
-    /// Returns (new_last_id, decoded EventsStreamRecords). Skips entries that fail to decode.
     pub async fn read_events_blocking(
         &mut self,
         last_id: &str,
@@ -1050,14 +987,6 @@ impl RedisClient {
         Ok(None)
     }
 
-    // ── M2: Per-entity last-processed tracking ─────────────────────────────
-    //
-    // Written as JSON (see module-level comment on serialisation strategy).
-    // Writes happen on the intent hot path (2 HSET per accept, 1 HDEL per
-    // finish/cancel) so they are kept minimal—single-field HSET / HDEL.
-    // Reads happen only on reconnect or engine restore.
-
-    /// Persist the last successfully-processed `client_seq` for a player.
     pub async fn persist_player_seq(&mut self, player_id: &str, seq: u64) -> anyhow::Result<()> {
         let key = self.player_seq_key();
         let _: () = redis::cmd("HSET")
@@ -1069,7 +998,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Persist the authoritative route and current destination for reconnect.
     pub async fn persist_move_route(&mut self, entity_id: u64, route: &pb::NavigationRoute, last_cmd_id: Option<&[u8]>) -> anyhow::Result<()> {
         let key = self.active_intents_key();
         let field = entity_id.to_string();
@@ -1163,7 +1091,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// A convoy claims all member action slots as one reconnect-visible update.
     pub async fn persist_formation_members(&mut self, members: &[(u64, IntentMetadata, pb::Vec2)], kind: &str, sentry: Option<&pb::SentryOrderState>) -> anyhow::Result<()> {
         let key = self.active_intents_key();
         let mut pipe = redis::pipe();
@@ -1177,8 +1104,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Record the active intent for an entity.  Written on intent activation;
-    /// cleared by `clear_active_intent` on finish / cancel.
     pub async fn persist_active_intent(
         &mut self,
         entity_id: u64,
@@ -1219,15 +1144,12 @@ impl RedisClient {
         let json = serde_json::to_string(&entry)?;
         let key = self.active_intents_key();
         let field = entity_id.to_string();
-        // Active collection and construction can run indefinitely. Remove any
-        // expiry left by older engines in the same write as the new order.
         let _: () = redis::pipe().atomic()
             .cmd("HSET").arg(&key).arg(&field).arg(&json).ignore()
             .cmd("PERSIST").arg(&key).ignore()
             .query_async(&mut self.conn).await?;
         Ok(())
     }
-
 
     pub async fn persist_resupply(&mut self, entity_id: u64, intent: &pb::ResupplyIntent) -> anyhow::Result<()> {
         let key = self.active_intents_key();
@@ -1252,7 +1174,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Update the reconnect/UI summary for an in-progress construction channel.
     pub async fn update_construction_progress(
         &mut self,
         entity_id: u64,
@@ -1275,7 +1196,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Read and persist all advancing builds in two Redis round trips per tick.
     pub async fn update_construction_progress_batch(
         &mut self,
         updates: &[ConstructionProgressUpdate],
@@ -1324,12 +1244,10 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Tie restored construction progress to the inventories saved in the same world snapshot.
     pub async fn checkpoint_construction_progress(
         &mut self,
         progress_by_entity: &HashMap<u64, f32>,
     ) -> anyhow::Result<()> {
-        // ponytail: checkpoint after snapshot; a failed hash update may roll back build progress, but cannot restore unpaid progress. Use one Redis transaction if exact atomicity becomes necessary.
         let key = self.active_intents_key();
         for (entity_id, progress) in progress_by_entity {
             let field = entity_id.to_string();
@@ -1344,7 +1262,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Remove the active-intent entry for an entity (on FINISHED / CANCELED).
     pub async fn clear_active_intent(&mut self, entity_id: u64) -> anyhow::Result<()> {
         let key = self.active_intents_key();
         let field = entity_id.to_string();
@@ -1356,7 +1273,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// Read tracking state for a specific player (reconnect handshake).
     pub async fn read_tracking_for_player(
         &mut self,
         player_id: &str,
@@ -1391,7 +1307,6 @@ impl RedisClient {
         })
     }
 
-    /// Read full tracking state for all players (engine restore on startup).
     pub async fn read_all_tracking(&mut self) -> anyhow::Result<AllTrackingState> {
         let seq_key = self.player_seq_key();
         let seq_fields: Vec<(String, u64)> = redis::cmd("HGETALL")
@@ -1425,7 +1340,6 @@ impl RedisClient {
         format!("rts:match:{}:content_reload:{suffix}", self.game_id)
     }
 
-    /// Peek rather than destructively dequeue: a crash retries the durable operation.
     pub async fn next_content_reload(&mut self) -> anyhow::Result<Option<serde_json::Value>> {
         let raw: Option<String> = self.conn.lindex(self.content_reload_key("queue"), 0).await?;
         raw.map(|raw| serde_json::from_str(&raw).map_err(Into::into)).transpose()
@@ -1477,8 +1391,6 @@ impl RedisClient {
         Ok(())
     }
 
-    /// All consumers observe one coherent accepted payload, including legacy handshake keys.
-    /// The lifecycle is committed with the payload, before notification can fail.
     fn append_content_publication(&self, transaction: &mut redis::Pipeline, payload: &serde_json::Value, operation: &serde_json::Value) -> anyhow::Result<()> {
         let revision = payload["content_revision"].as_str().ok_or_else(|| anyhow::anyhow!("missing content revision"))?;
         let id = operation["reload_id"].as_str().ok_or_else(|| anyhow::anyhow!("missing reload ID"))?;
@@ -1490,7 +1402,6 @@ impl RedisClient {
             .cmd("HSET").arg(self.content_reload_key("operations")).arg(id).arg(serde_json::to_string(operation)?).ignore();
         Ok(())
     }
-
 
     pub async fn notify_content_revision(&mut self, payload: &serde_json::Value) -> anyhow::Result<()> {
         let event = serde_json::json!({"type": "content_changed", "reload_id": payload["reload_id"],
@@ -1510,18 +1421,12 @@ impl RedisClient {
         bytes.map(|bytes| Snapshot::decode(bytes.as_slice()).map(|snapshot| snapshot.content_revision).map_err(Into::into)).transpose()
     }
 
-
-    // ── M6: Spawn on join ───────────────────────────────────────────────────
-
-    /// Pop the next pending player_id from the join queue (LPOP). Returns None when list is empty.
     pub async fn pop_next_pending_join(&mut self) -> anyhow::Result<Option<String>> {
         let key = self.pending_joins_key();
         let val: Option<String> = self.conn.lpop(&key, None).await?;
         Ok(val)
     }
 
-    /// Pop one terminal-requested raider spawn count. Invalid queue values are
-    /// discarded rather than reaching the simulation loop.
     pub async fn pop_next_pending_raider_spawn(&mut self) -> anyhow::Result<Option<usize>> {
         let key = self.pending_raider_spawns_key();
         let value: Option<String> = self.conn.lpop(&key, None).await?;
@@ -1538,8 +1443,6 @@ impl RedisClient {
     }
 }
 
-
-/// Legacy cargo is folded into inventory once; new snapshots write zero cargo.
 pub(crate) fn restore_snapshot(mut snapshot: Snapshot) -> anyhow::Result<(GameState, Vec<CollectorState>)> {
     let mut entities: std::collections::HashMap<_, _> = snapshot.entities.iter_mut()
         .map(|entity| (entity.id, entity)).collect();
@@ -1731,3 +1634,4 @@ mod convoy_transaction_tests {
         assert!(wire.contains("HDEL")); assert!(!wire.contains("HSET"));
     }
 }
+
