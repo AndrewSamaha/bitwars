@@ -454,6 +454,73 @@ is never run cannot prove a file is fresh.
   validation script exit status is unverified. That is an environment limitation
   reported honestly, not a pass.
 
+## Review size is bounded by prose, and that eventually fails
+
+The 32 KiB packet ceiling was exceeded by two reviews (6.5 KB and 8.1 KB). The
+response implemented now is: tell reviewers the JSON budget up front, ask them to
+condense up to three times, then truncate deterministically while preserving the
+verdict, finding count, severities, locations, and unverified items. Against the
+two reviews that actually failed, truncation reaches 2,881 and 3,761 bytes with
+all substance intact, and a reviewer that changes its verdict or finding count
+while condensing fails the round.
+
+That fixes the observed case. It does not fix the class of problem, and the reason
+is worth recording plainly: **truncation bounds bytes, not information.** Each
+finding needs a severity, a location, a decisive evidence snippet, and one
+correction sentence. At a realistic minimum that is roughly 200-300 bytes per
+finding once JSON overhead is counted. A five-reviewer movers stage with twenty
+findings and their unverified items will exceed 4,096 bytes per review even at the
+tightest prose settings, at which point the round fails with "findings are too
+numerous for the packet budget". The budget did not become wrong; it became the
+wrong shape.
+
+Condensing harder is not the answer. Compressing evidence into vagueness is exactly
+what makes a finding unactionable, and an unactionable finding is worse than an
+oversized one because it looks like due diligence.
+
+### The tool surface this points to
+
+Reviewers and supervisors need a way to write and query review artifacts rather
+than squeeze structured findings through a fixed-size message. The coordinator
+already has the substrate: immutable hashed artifacts scoped to a checkpoint and
+spec revision, admitted by `retrieve::apply`, with bounded ID-based paging (8
+lookups, 64 KiB total, 8 KiB per read) and a `carry_forward` note so context
+survives across reads. Advisory output uses it. Reviews are the only evidence that
+does not.
+
+Sketch of the surface worth specifying:
+
+- **Reviewer writes findings as artifacts.** On submission the reviewer emits a
+  small envelope - verdict, counts, and one artifact reference per finding or per
+  finding group - instead of inlining every evidence string. The envelope stays
+  well under any byte budget regardless of finding count.
+- **Supervisor queries what it needs.** For each unresolved finding it retrieves
+  the artifact by ID, paged, with the existing limits. Triage fields (severity,
+  location, one-line claim) stay in the packet so the supervisor can decide what
+  to read without spending a lookup on everything.
+- **Bounded by construction.** No query language, no filesystem paths, no shell.
+  The existing `ArtifactKind` and admission guards extend to review bodies; the
+  private-content check already exists. A review artifact is immutable and hashed,
+  so a supervisor cannot be shown a body that differs from what a reviewer wrote.
+- **Findings keep stable IDs across revisions.** A reviewer asked to condense must
+  not mint new finding identities, or reconciliation against prior rounds breaks.
+  This is the same invariant the current revision loop enforces on counts; the
+  artifact design must enforce it on IDs.
+- **Cost accounting.** Paging adds latency to a supervisor assessment. The existing
+  limits are the right guardrail, but a round that needs eight retrievals to
+  adjudicate should be visible in telemetry rather than silently slow.
+- **Fallback.** Keep the current truncation as a backstop for pathological input,
+  and keep the packet ceiling. The artifact path should make truncation rare, not
+  remove it.
+
+The decision this leaves open is deliberate: implement the tool surface when a
+stage actually needs it, not pre-emptively. The criterion is concrete - the first
+round where condensation plus truncation still cannot fit its findings. At the
+current scale (two reviewers, four to five findings each) the simpler mechanism is
+adequate and cheaper to reason about. But it should be treated as a known ceiling
+on the workflow, not a solved problem, and the movers stage with three reviewers
+is the first place it may be tested.
+
 ## Proposal: a spec for agent-issued Tesselate commands
 
 Workers currently have no channel to Tesselate. `ensureWorkerEnv` injects
@@ -521,6 +588,7 @@ from quorum.
 | P2 | Scale the redirected velocity down to the brake-limited target so the direction limit cannot exceed the brake cap. | A 90-degree command at the braking boundary never integrates above the cap. |
 | P2 | Give reviewers a way to run `pnpm` checks, or record that unverified status as a standing limitation. | Either the checks run, or readiness packets show them as unverified explicitly. |
 | P2 | Correct the specification's brake formula. The continuous form is what the coder reproduced. | The spec and the implementation state the same discrete formula. |
+| P2 | Build a tool surface for reviewers to write findings as artifacts and for supervisors to query them by ID, so review size stops being bounded by prose. Trigger: the first round where condensation plus truncation cannot fit its findings. | A five-reviewer, twenty-finding round is assessable within the packet ceiling, with stable finding IDs across revisions and retrievals visible in telemetry. |
 
 ## Open questions
 
