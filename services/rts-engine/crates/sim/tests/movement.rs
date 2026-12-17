@@ -198,15 +198,20 @@ fn replace_active_mid_move_no_residual() {
     assert!((speed - 60.0).abs() < 1e-3,
         "a replacement keeps the carried velocity instead of zeroing it, got {speed}");
     assert!(vel.x > 0.0, "the old heading is still carried on the replacement tick");
+    let carried = *vel;
 
     engine.tick();
     engine.state.tick += 1;
 
     let entity = engine.state.find_entity(1).unwrap();
     let vel = entity.vel.as_ref().unwrap();
+    let turned = vel.x.hypot(vel.y);
     assert!(vel.y > 0.0, "the new command builds northward speed: vy={}", vel.y);
+    let change = (vel.x - carried.x).hypot(vel.y - carried.y);
+    assert!(change <= 20.0 + 1e-3, "the turn changes velocity by at most acceleration times dt: {change}");
+    assert!(turned <= speed + 1e-3, "the turn never gains speed: {turned} over {speed}");
     assert!(
-        vel.y / speed > 0.25,
+        vel.y / turned > 0.25,
         "the turn sweeps through lower speed instead of snapping: vx={}, vy={}",
         vel.x,
         vel.y

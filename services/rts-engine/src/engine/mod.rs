@@ -7849,3 +7849,7 @@ mod delivery_tests {
 #[allow(unexpected_cfgs)]
 mod destination_chaining_bench;
 
+#[cfg(test)]
+#[allow(unexpected_cfgs)]
+mod tick_cost_bench;
+

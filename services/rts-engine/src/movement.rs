@@ -310,17 +310,30 @@ mod tests {
             let mut velocity = Vec2 { x: max_speed, y: 0.0 };
             let mut remaining = full_braking_distance(max_speed);
             for _ in 0..64 {
-                let previous = speed(velocity);
                 let cap = stopping_speed_limit(remaining, max_speed, A, floor, DT).max(floor);
                 velocity = steer(velocity, Vec2 { x: -max_speed, y: 0.0 }, Some(remaining), max_speed, A, DT);
-                assert!(speed(velocity) <= previous.max(cap) + 1e-3,
-                    "a brake-limited redirect exceeds the brake target for {max_speed}: {} over {previous}", speed(velocity));
+                assert!(speed(velocity) <= cap + 1e-3,
+                    "a brake-limited redirect exceeds the brake target for {max_speed}: {} over {cap}", speed(velocity));
                 assert!(speed(velocity) <= max_speed + 1e-3, "a brake-limited redirect exceeds max speed for {max_speed}");
                 if speed(velocity) * DT >= remaining {
                     break;
                 }
                 remaining -= speed(velocity) * DT;
             }
+        }
+    }
+
+    #[test]
+    fn overspeed_entry_decays_by_at_most_one_step() {
+        for max_speed in SPEEDS {
+            let start = max_speed + A * DT;
+            let travel = steer(Vec2 { x: start, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, None, max_speed, A, DT);
+            assert!(speed(travel) <= max_speed + 1e-3, "an overspeed travel entry exceeds max {max_speed}: {}", speed(travel));
+            assert!(speed(travel) >= start - A * DT - 1e-3, "an overspeed travel entry drops faster than one step: {}", speed(travel));
+            let brake = steer(Vec2 { x: start, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 },
+                Some(full_braking_distance(max_speed)), max_speed, A, DT);
+            assert!(speed(brake) <= max_speed + 1e-3, "an overspeed brake entry exceeds max {max_speed}: {}", speed(brake));
+            assert!(speed(brake) >= start - A * DT - 1e-3, "an overspeed brake entry drops faster than one step: {}", speed(brake));
         }
     }
 
