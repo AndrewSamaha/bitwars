@@ -12,7 +12,7 @@ pub fn apply_intent(
 ) -> Result<(), Reject> {
     match &env.payload {
         Some(crate::pb::intent_envelope::Payload::Move(move_intent)) => {
-            if let Some(entity) = state.find_entity_mut(move_intent.entity_id) {
+            if state.find_entity_mut(move_intent.entity_id).is_some() {
                 if let Some(target) = &move_intent.target {
                     targets.insert(
                         move_intent.entity_id,

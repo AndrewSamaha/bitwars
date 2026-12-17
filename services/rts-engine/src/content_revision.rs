@@ -471,7 +471,8 @@ mod tests {
     fn unknown_future_manifest_format_is_still_rejected() {
         let (temp, path) = retained_fixture("future");
         let (root, revision, _) = retained_manifest_at(&path, 4);
-        assert!(Revision::load(&root, &revision).is_err());
+        let error = Revision::load(&root, &revision).unwrap_err();
+        assert!(format!("{error:#}").contains("unsupported manifest format 4"), "unexpected error: {error}");
         std::fs::remove_dir_all(temp).unwrap();
     }
 

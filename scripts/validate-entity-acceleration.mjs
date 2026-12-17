@@ -17,6 +17,10 @@ if (version.status !== 0 || version.stdout.trim() !== "10.15.1") {
   throw new Error("Install the repository-pinned pnpm 10.15.1 before validating");
 }
 run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"]);
+run("pnpm", ["-C", "packages/shared", "build"]);
+run("node", ["packages/content/scripts/generate-preload-entity-types.js"]);
+run("cargo", ["run", "--quiet", "-p", "rts-engine", "--bin", "generate_content_schema", "--", "packages/content/entity.schema.json"]);
+run("cargo", ["run", "--quiet", "-p", "rts-engine", "--bin", "generate_content_schema", "--", "--technology", "packages/content/technology.schema.json"]);
 run("pnpm", ["comments:check"]);
 run("pnpm", ["run", "schema:check"]);
 const generated = [
@@ -29,8 +33,6 @@ const generated = [
 run("git", ["diff", "--exit-code", "HEAD", "--", ...generated]);
 const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...generated], { encoding: "utf8" });
 if (status.status !== 0 || status.stdout.trim()) throw new Error(`Generated drift: ${status.stdout}`);
-run("pnpm", ["-C", "packages/shared", "build"]);
-run("node", ["packages/content/scripts/generate-preload-entity-types.js"]);
 run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run",
   "test/contentManager.test.ts", "test/contentVisuals.test.ts", "test/moveRouting.test.ts",
   "test/collectionRouting.test.ts", "test/collectionRoutingLifecycle.test.ts",

@@ -80,26 +80,6 @@ impl Engine {
             .unwrap_or(self.stop_radius)
     }
 
-    fn resolve_acceleration(&self, entity_type_id: &str) -> f32 {
-        if entity_type_id.is_empty() {
-            return DEFAULT_ACCELERATION;
-        }
-        self.entity_types
-            .get(entity_type_id)
-            .map(|def| def.acceleration)
-            .unwrap_or(DEFAULT_ACCELERATION)
-    }
-
-    fn resolve_speed(&self, entity_type_id: &str) -> f32 {
-        if entity_type_id.is_empty() {
-            return self.speed;
-        }
-        self.entity_types
-            .get(entity_type_id)
-            .map(|def| def.speed)
-            .unwrap_or(self.speed)
-    }
-
     pub fn accept(&mut self, env: &IntentEnvelope) -> Result<(), Reject> {
         if !env.client_cmd_id.is_empty() {
             if !self.seen_cmds.insert(env.client_cmd_id.clone()) {

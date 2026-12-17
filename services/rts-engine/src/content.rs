@@ -210,15 +210,21 @@ impl TechnologyRequirement {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TechnologyDef {
+    #[schemars(description = "Player-facing name shown in the research UI.")]
     pub display_name: String,
+    #[schemars(description = "Grant this technology to every player at spawn; it cannot have a research cost.")]
     #[serde(default)]
     pub granted_on_spawn: bool,
+    #[schemars(description = "Prerequisite technology or an all/any group of prerequisites.")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<TechnologyRequirement>,
+    #[schemars(description = "Total research cost, keyed by resource ID. Spent progressively at research_rates until research completes.\nSpawn-granted technologies must omit this; researchable technologies need a non-empty cost.")]
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub research_cost: HashMap<String, f32>,
+    #[schemars(description = "Research spending in resource units per second, keyed by resource ID. Missing resources default to 1/s.\nCompletion time is the largest cost/rate; insufficient resources pause progress.")]
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub research_rates: HashMap<String, f32>,
+    #[schemars(description = "Ordered effects used when calculating the owning player's sensor coverage while this technology is owned,\nincluding technologies granted at spawn. Omitted means no stat changes (the technology can still unlock prerequisites).")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<TechnologyEffect>,
 }
@@ -226,17 +232,24 @@ pub struct TechnologyDef {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TechnologyEffect {
+    #[schemars(description = "Property modified for the owning player. Only `entity.sensor.range` is supported.\nApplied to every owned entity's base sensor range (0 if absent), so an additive effect can create sensor coverage.")]
     pub target: String,
+    #[schemars(description = "How the value changes the target: add, multiply, set, or cap.")]
     pub operation: TechnologyEffectOperation,
+    #[schemars(description = "Finite operand: world units for add/set/cap of sensor range, or a dimensionless factor for multiply.")]
     pub value: f32,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TechnologyEffectOperation {
+    #[schemars(description = "Adds value to the current target value.")]
     Add,
+    #[schemars(description = "Multiplies the current target value by value.")]
     Multiply,
+    #[schemars(description = "Replaces the current target value with value.")]
     Set,
+    #[schemars(description = "Sets the target to the smaller of its current value and value (an upper limit).")]
     Cap,
 }
 
