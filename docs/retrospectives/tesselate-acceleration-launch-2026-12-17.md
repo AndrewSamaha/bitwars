@@ -170,6 +170,117 @@ that a run's evidence references.
 | P2 | Document the reference-a-committed-spec-by-SHA pattern and the local-`main` base guard together, since they interact. | The workflow document shows the pattern end to end, including how docs reach the base branch. |
 | P2 | Name `independent_work` and list run goals in the unfinished-work error. | The error alone is sufficient for a human to decide. |
 
+## Reviewer budget exhaustion
+
+The foundation coder delivered a 25-file, 2,623-line diff at about 16:55. Both
+foundation reviews started at 16:54:38 and were terminated at exactly 17:14:38,
+1,200 seconds later. Neither produced a verdict. Their logs are 3.9 MB and
+3.8 MB with 76 and 47 tool calls respectively, and both end mid-reasoning.
+
+The default reviewer attempt ceiling is 1,200 seconds (20 minutes). That is the
+`tesselate.ts:1477` default for `max_review_seconds`, and it is the value the
+graph inherited because the start request set no supervision budget. The
+attempt ledger confirms the timing: `started_at 16:54:38.928`, `deadline_at
+17:14:38.928`, outcome `timed_out`.
+
+The failure is a resource limit, not a finding. The supervisor's workflow-failure
+checkpoint recorded `reviews: []`, `candidate: null`, `validation.passed=false`,
+and it correctly refused to treat exhaustion as a pass. Its escalation offered
+two choices: authorise a fresh review round under approved budgets, or halt for
+direct human inspection.
+
+### What was recoverable
+
+- The raised budget applies prospectively: `review_seconds` was set to 7,200,
+  verified in the run record, from the previous effective 1,200.
+- The timed-out attempts were re-authorised through `retry_timed_out` for both
+  reviewer labels, so the work is retried rather than discarded.
+- The coder's foundation commit and the full diff were preserved, and the
+  advisory artifact is intact. Nothing was lost except the two partial reviews.
+
+### Cost of the default
+
+Two 20-minute attempts at 47 and 76 tool calls produced zero assessment. With a
+2-hour ceiling the same work might have completed, or might have spent far longer
+inconclusively. The honest reading is that 20 minutes is too short for a review
+that must check a 2,623-line diff against a 472-line test contract, and that no
+budget alone guarantees a verdict. The reviewer prompt asks for a verdict within
+minutes and 20 tool calls, a soft target both reviewers exceeded threefold.
+
+### Additional problems found while recovering
+
+1. **The `extend` action needs an attached Driver.** The first attempt failed
+   with `role is not authorized for this operation` because the run had
+   `driver_attached: false`; the launch process acts with a Driver credential but
+   records no attachment. `feature attach` fixed it. A driver who has been
+   driving a run since launch can still be told they are not authorised.
+2. **The launch process holds the driver lock for the whole run.** Budget changes
+   are impossible while a launch is live, so the only window is after a stop.
+   That inverts the purpose of a budget change, which is most needed while work
+   is running.
+3. **Reviewer soft budgets are written into the prompt; hard budgets are not.**
+   The prompt says "aim for a verdict within N seconds or 20 tool calls… No
+   runtime reminder is promised." Neither reviewer could know it had 20 minutes
+   total, or that it was about to be killed.
+4. **No partial assessment survives a timeout.** A reviewer that has read the
+   diff and formed half a verdict returns nothing. A checkpointed partial verdict,
+   or a "report what you have" grace period, would have preserved real evidence.
+
+## Proposal: a spec for agent-issued Tesselate commands
+
+Workers currently have no channel to Tesselate. `ensureWorkerEnv` injects
+`TESSELATE_WORKER=1` and strips every credential variable
+(`TESSELATE_CREDENTIAL`, `TESSELATE_CREDENTIAL_FILE`,
+`TESSELATE_SUPERVISOR_CREDENTIAL_FILE`), and the prompt is the only inbound
+channel. An agent cannot query its remaining budget, report interim progress,
+ask a question, or request more time. Everything is decided before the agent
+starts and observed only after it ends.
+
+Write a specification, `docs/requirements/tesselate-agent-commands.md`, covering a
+scoped, read-mostly control channel for worker agents. It should define:
+
+- **A distinct, least-privilege role.** A new `worker` credential class, bound to
+  one run, one attempt, and one label, expiring with the attempt. It must not
+  carry driver or supervisor authority, and it must not be able to start, resume,
+  stop, or steer any run, including its own.
+- **A read surface first.** `attempt.describe` returning the attempt's remaining
+  seconds, the run's effective deadline, its role, its soft budget, and the list
+  of checks it is permitted to run. This alone would have prevented the reviewer
+  exhaustion: an agent that knows it has 18 minutes left behaves differently from
+  one that does not.
+- **A bounded write surface.** Exactly three operations, each append-only and
+  rate-limited: `attempt.progress` with a short status string, `attempt.question`
+  with a question that the driver may relay, and `attempt.request_budget` with a
+  requested extension and a reason. A request is not a grant; it surfaces to the
+  driver as a decision, which is what already exists.
+- **No path to acceptance.** None of these may pass a review, waive a finding,
+  amend acceptance, change a verdict, or extend a budget directly. They inform and
+  request; the driver and supervisor decide. Preserve the existing rule that an
+  agent's prose is evidence, never authorization.
+- **Prompt-visible time.** Independent of the channel, the attempt deadline and
+  soft budget must appear in the worker prompt, and `TESSELATE_DEADLINE` (or an
+  equivalent readable file) should be present in the checkout. This is the
+  cheapest fix and does not need a control channel at all.
+- **Partial-verdict preservation.** On timeout, the runner should request a
+  bounded partial report and record it as an incomplete assessment rather than
+  discarding it. It must never be counted as a pass.
+- **Least-privilege enforcement, not prompt trust.** Same-user processes share a
+  filesystem; the prompt is not a sandbox. Scope the credential at the
+  coordinator, bind it to the attempt, and reject any operation outside that
+  attempt's run. State the residual risk explicitly, as the existing workflow
+  document already does for same-user agents.
+- **Audit and cost.** Every call is an audited event attributed to the attempt.
+  Rate limits and payload caps keep a runaway agent from flooding the
+  coordinator. The tick-path and simulation are unaffected because none of this
+  runs in the engine.
+
+Acceptance for that specification should include: an agent can read its remaining
+budget and reaches its soft target more often; a budget request surfaces to the
+driver and is refused or granted explicitly; a worker credential cannot perform
+any driver or supervisor operation; every call is attributed in the audit trail;
+and a timed-out reviewer yields a recorded partial assessment that is excluded
+from quorum.
+
 ## Open questions
 
 1. Should Bitwars permit a documented base branch other than local `main`, given
