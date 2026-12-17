@@ -126,6 +126,28 @@ not say how. The mechanism is the `independent_work: true` request field.
 **Follow-up:** name the field in the error, and show each run's goal so the
 operator can confirm the runs really are unrelated.
 
+### 7. Operator branch hygiene nearly orphaned the referenced spec
+
+While recording this retrospective, a commit intended for the docs branch landed
+on local `main`, because the branch switch aborted on uncommitted files and the
+commit ran anyway. Restoring `main` to upstream then force-moved the docs branch,
+which briefly orphaned `71f577a`, the commit the run's goal references.
+
+The commit objects survived, and the docs branch was rebuilt from `71f577a` with
+the retrospective cherry-picked on top. Local `main` is back at `d448285` with
+zero divergence from origin, and the run's own worktrees were never affected
+because the run integrates on its own `tesselate/<run-id>` branch.
+
+The mistake was possible because `git switch` aborting does not stop a chained
+command, and because a branch name (`feat/entity-acceleration`) was reused for
+two different purposes: the docs branch and the run's publish branch. Both are
+operator errors, not tool defects.
+
+**Follow-up:** the run publishes to `feat/entity-acceleration`, so documentation
+that is not part of the implementation belongs on a separate branch. Use distinct
+names, verify the current branch before committing, and never force-move a branch
+that a run's evidence references.
+
 ## What worked
 
 - The specification survived six failed launches without scope drift. Every
