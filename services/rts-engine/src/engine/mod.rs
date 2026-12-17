@@ -43,7 +43,7 @@ use crate::io::telemetry::{summarize_tick_durations, Telemetry};
 use crate::io::host_metrics::HostSampler;
 use crate::npc_scripting::{NpcCommands, RaiderScript};
 use crate::pb::{self, intent_envelope};
-use crate::physics::integrate;
+use crate::physics::{advance_entities, damp_entities, integrate};
 use crate::spatial::SpatialIndex;
 use crate::spawn_config::{is_player_owner, SpawnConfig, RAIDERS_OWNER, UNIVERSE_OWNER};
 use prost::Message;
@@ -1061,6 +1061,7 @@ mod radiation_tests {
                 resource_sharing: None,
                 fog_memory: Default::default(),
                 speed: 0.0,
+                acceleration: 0.0,
                 stop_radius: 1.0,
                 mass: 500.0,
                 health: 100.0,
@@ -1121,6 +1122,7 @@ mod radiation_tests {
                 resource_sharing: None,
                 fog_memory: Default::default(),
                 speed: 20.0,
+                acceleration: 400.0,
                 stop_radius: 1.0,
                 mass: 500.0,
                 health: 100.0,
@@ -1160,6 +1162,7 @@ mod radiation_tests {
                 resource_sharing: None,
                 fog_memory: Default::default(),
                 speed: 90.0,
+                acceleration: 400.0,
                 stop_radius: 0.75,
                 mass: 1.0,
                 health: 100.0,
@@ -1744,10 +1747,11 @@ mod kinetic_engine_tests {
             let mut laser_ticks = Vec::new();
             let mut casualty_tick = None;
             for tick in 0..180 {
+                damp_entities(cfg.friction, &mut live.entities, dt);
                 let mut instant = live_combat.tick(&mut live.entities, &content, tick, dt);
                 live.entities.retain(|e| !instant.dead_entity_ids.contains(&e.id));
                 let motion = begin_combat_motion(&live, Some(&content), dt, &HashMap::new());
-                integrate(&cfg, &mut live, dt);
+                advance_entities(&mut live.entities, dt);
                 let kinetic = finish_combat_motion(&mut live, Some(&content), &mut live_combat,
                     &motion, dt, &mut instant.projectile_spawns, &mut HashMap::new());
                 sandbox.step(tick as u32 + 1).unwrap();
@@ -4525,7 +4529,7 @@ impl Engine {
             dt,
             self.intents.clamped_move_motions(),
         );
-        integrate(&self.cfg, &mut self.state, dt);
+        advance_entities(&mut self.state.entities, dt);
         self.advance_convoys(dt).await?;
         self.intents.tick_sentries(&mut self.state, dt);
         self.cancel_invalid_escorts().await?;
@@ -5850,6 +5854,7 @@ impl Engine {
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
+        damp_entities(self.cfg.friction, &mut self.state.entities, dt);
         let snapshot_interval = (self.cfg.tps as u64) * self.cfg.snapshot_every_secs;
 
         self.process_pending_starts().await;
@@ -6065,6 +6070,7 @@ impl Engine {
             ticker.tick().await;
             self.process_content_reload().await?;
             if !self.process_scenario_controls().await? { continue; }
+            damp_entities(self.cfg.friction, &mut self.state.entities, 1.0 / self.cfg.tps as f32);
             let raider_ai_spatial_index_enabled = self
                 .cfg
                 .raider_ai_spatial_index_mode

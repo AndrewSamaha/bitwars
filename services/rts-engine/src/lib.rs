@@ -7,6 +7,7 @@ pub mod delta;
 pub mod engine;
 pub mod io;
 pub mod npc_scripting;
+pub mod movement;
 pub mod physics;
 pub mod spawn_config;
 pub mod script_debug;

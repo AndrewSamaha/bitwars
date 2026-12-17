@@ -1003,6 +1003,7 @@ mod tests {
             resource_sharing: None,
             fog_memory: Default::default(),
             speed: 10.0,
+            acceleration: 400.0,
             stop_radius: 0.5,
             mass: 1.0,
             health: 20.0,

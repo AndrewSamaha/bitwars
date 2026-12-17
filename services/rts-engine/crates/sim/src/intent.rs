@@ -14,10 +14,6 @@ pub fn apply_intent(
         Some(crate::pb::intent_envelope::Payload::Move(move_intent)) => {
             if let Some(entity) = state.find_entity_mut(move_intent.entity_id) {
                 if let Some(target) = &move_intent.target {
-                    if let Some(vel) = &mut entity.vel {
-                        vel.x = 0.0;
-                        vel.y = 0.0;
-                    }
                     targets.insert(
                         move_intent.entity_id,
                         MotionTarget {

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::movement::{steer, Vec2};
 use crate::state::{SerializableVec2, WorldState};
 use crate::{MotionTarget, SimEntityTypeDef};
 
@@ -9,6 +10,7 @@ pub fn tick_movement(
     default_speed: f32,
     dt: f32,
     entity_types: &HashMap<String, SimEntityTypeDef>,
+    default_acceleration: f32,
 ) -> Vec<u64> {
     let mut finished = Vec::new();
 
@@ -23,14 +25,9 @@ pub fn tick_movement(
         };
         let vel = entity.vel.get_or_insert(SerializableVec2 { x: 0.0, y: 0.0 });
 
-        let speed = if entity.entity_type_id.is_empty() {
-            default_speed
-        } else {
-            entity_types
-                .get(&entity.entity_type_id)
-                .map(|def| def.speed)
-                .unwrap_or(default_speed)
-        };
+        let resolved = entity_types.get(&entity.entity_type_id);
+        let speed = resolved.map(|def| def.speed).unwrap_or(default_speed);
+        let acceleration = resolved.map(|def| def.acceleration).unwrap_or(default_acceleration);
 
         let dx = target.x - pos.x;
         let dy = target.y - pos.y;
@@ -49,17 +46,25 @@ pub fn tick_movement(
         let dir_x = dx / dist;
         let dir_y = dy / dist;
         let effective_dist = dist - stop_r;
-        let step = speed * dt;
 
-        if step >= effective_dist {
+        let steered = steer(
+            Vec2 { x: vel.x, y: vel.y },
+            Vec2 { x: dir_x * speed, y: dir_y * speed },
+            Some(effective_dist),
+            speed,
+            acceleration,
+            dt,
+        );
+        vel.x = steered.x;
+        vel.y = steered.y;
+
+        if vel.x.hypot(vel.y) * dt >= effective_dist {
             pos.x = target.x - dir_x * stop_r;
             pos.y = target.y - dir_y * stop_r;
             vel.x = 0.0;
             vel.y = 0.0;
             finished.push(entity.id);
         } else {
-            vel.x = dir_x * speed;
-            vel.y = dir_y * speed;
             pos.x += vel.x * dt;
             pos.y += vel.y * dt;
         }

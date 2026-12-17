@@ -86,7 +86,7 @@ fn arrival_within_stop_radius() {
     }
 
     let tick = arrival_tick.expect("entity should arrive");
-    assert!(tick <= 2, "should arrive within 3 ticks, arrived at tick {}", tick);
+    assert_eq!(tick, 4, "the ramp plus the brake tail arrives at loop tick 4");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -126,9 +126,12 @@ fn no_oscillation_near_boundary() {
     let finished = engine.tick();
     engine.state.tick += 1;
     assert!(
-        finished.contains(&1),
-        "entity should arrive on first tick (overshoot clamp)"
+        !finished.contains(&1),
+        "the mover is brake limited from the first tick and does not arrive yet"
     );
+    let finished = engine.tick();
+    engine.state.tick += 1;
+    assert!(finished.contains(&1), "entity should arrive on the second tick");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -188,18 +191,20 @@ fn replace_active_mid_move_no_residual() {
 
     let entity = engine.state.find_entity(1).unwrap();
     let vel = entity.vel.as_ref().unwrap();
-    assert_eq!(vel.x, 0.0, "velocity zeroed on replacement");
-    assert_eq!(vel.y, 0.0, "velocity zeroed on replacement");
+    let speed = vel.x.hypot(vel.y);
+    assert!((speed - 60.0).abs() < 1e-3,
+        "a replacement keeps the carried velocity instead of zeroing it, got {speed}");
+    assert!(vel.x > 0.0, "the old heading is still carried on the replacement tick");
 
     engine.tick();
     engine.state.tick += 1;
 
     let entity = engine.state.find_entity(1).unwrap();
     let vel = entity.vel.as_ref().unwrap();
-    assert!(vel.y > 0.0, "y velocity should be positive (moving north)");
+    assert!(vel.y > 0.0, "the new command builds northward speed: vy={}", vel.y);
     assert!(
-        vel.y.abs() > vel.x.abs(),
-        "y component should dominate: vx={}, vy={}",
+        vel.y / speed > 0.25,
+        "the turn sweeps through lower speed instead of snapping: vx={}, vy={}",
         vel.x,
         vel.y
     );
@@ -243,16 +248,18 @@ fn two_entities_same_target() {
     engine.accept(&make_move(2, 10.0, 0.0, make_cmd_id(2))).unwrap();
 
     let mut arrived = [false; 2];
-    for _ in 0..30 {
+    let mut arrival_ticks = [None; 2];
+    for tick in 0..30 {
         let finished = engine.tick();
         engine.state.tick += 1;
-        if finished.contains(&1) { arrived[0] = true; }
-        if finished.contains(&2) { arrived[1] = true; }
+        if finished.contains(&1) { arrived[0] = true; arrival_ticks[0] = Some(tick); }
+        if finished.contains(&2) { arrived[1] = true; arrival_ticks[1] = Some(tick); }
         if arrived[0] && arrived[1] { break; }
     }
 
     assert!(arrived[0], "entity 1 should arrive");
     assert!(arrived[1], "entity 2 should arrive");
+    assert_eq!(arrival_ticks, [Some(4), Some(4)], "equal distances arrive on the same tick");
 
     for id in [1, 2] {
         let entity = engine.state.find_entity(id).unwrap();
@@ -295,8 +302,8 @@ fn per_entity_type_speed() {
     let state = WorldState::new(0, vec![fast_entity, slow_entity]);
 
     let mut types = HashMap::new();
-    types.insert("fast".to_string(), SimEntityTypeDef { speed: 180.0, stop_radius: 0.75 });
-    types.insert("slow".to_string(), SimEntityTypeDef { speed: 30.0, stop_radius: 0.75 });
+    types.insert("fast".to_string(), SimEntityTypeDef { speed: 180.0, stop_radius: 0.75, acceleration: 400.0 });
+    types.insert("slow".to_string(), SimEntityTypeDef { speed: 30.0, stop_radius: 0.75, acceleration: 400.0 });
 
     let mut engine = Engine::from_snapshot(state).with_entity_types(types);
 
@@ -329,18 +336,18 @@ fn per_entity_type_speed() {
         "fast entity (speed=180) should arrive before slow (speed=30): fast={ft}, slow={st}"
     );
     assert!(
-        ft * 4 < st,
-        "fast entity should arrive much earlier: fast={ft}, slow={st}"
+        ft * 2 < st,
+        "the ramp compresses the arrival ratio while preserving the ordering: fast={ft}, slow={st}"
     );
 
     run_ticks(&mut engine, 10);
     assert_eq!(world_hash(&engine), GOLDEN_PER_TYPE_SPEED, "per-entity-type-speed golden hash");
 }
 
-const GOLDEN_ARRIVAL: u64 = 4310547811349001603;
-const GOLDEN_NO_OSCILLATION: u64 = 17867524296427840472;
-const GOLDEN_REPLACE_MID_MOVE: u64 = 3772997337537082347;
+const GOLDEN_ARRIVAL: u64 = 8181026428370537548;
+const GOLDEN_NO_OSCILLATION: u64 = 11625195870799628359;
+const GOLDEN_REPLACE_MID_MOVE: u64 = 5076078697484756324;
 const GOLDEN_STATIONARY: u64 = 16753721005208475270;
-const GOLDEN_TWO_SAME_TARGET: u64 = 13886791008777459522;
-const GOLDEN_PER_TYPE_SPEED: u64 = 5205346758590730264;
+const GOLDEN_TWO_SAME_TARGET: u64 = 10892481273520986768;
+const GOLDEN_PER_TYPE_SPEED: u64 = 12319071411843431479;
 

@@ -4,6 +4,12 @@
   "description": "Per-entity-type definition loaded from the content YAML.",
   "type": "object",
   "properties": {
+    "acceleration": {
+      "description": "Movement acceleration in world units per second squared. The same magnitude speeds up and slows down; zero only on stationary types.",
+      "type": "number",
+      "format": "float",
+      "minimum": 0.0
+    },
     "build_cost": {
       "description": "Total construction or upgrade cost, paid upfront from one depot (and its linked storage) or remote carrier cargo.",
       "type": "object",
@@ -269,13 +275,34 @@
     }
   },
   "additionalProperties": false,
+  "if": {
+    "properties": {
+      "speed": {
+        "exclusiveMinimum": 0
+      }
+    },
+    "required": [
+      "speed"
+    ]
+  },
   "required": [
     "fog_memory",
     "speed",
     "stop_radius",
     "mass",
-    "health"
+    "health",
+    "acceleration"
   ],
+  "then": {
+    "properties": {
+      "acceleration": {
+        "exclusiveMinimum": 0
+      }
+    },
+    "required": [
+      "acceleration"
+    ]
+  },
   "$defs": {
     "AttackDef": {
       "type": "object",
