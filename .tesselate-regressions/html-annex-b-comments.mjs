@@ -95,13 +95,13 @@ fixture(({ write, check }) => {
 fixture(({ write, check }) => {
   write("mixed.tsx", [
     "const view = <div>{/* intentional */}</div>;",
-    "<!-- explanatory annex b comment",
+    "<!-- verify annex b comment",
     "export const other = 2;",
     "--> trailing annex b comment",
   ].join("\n"));
   const failure = check();
   assert.notEqual(failure.status, 0);
-  assert.match(failure.stderr, /mixed\.tsx:2:1: disallowed code comment: "<!-- explanatory annex b comment"/);
+  assert.match(failure.stderr, /mixed\.tsx:2:1: disallowed code comment: "<!-- verify annex b comment"/);
   assert.match(failure.stderr, /mixed\.tsx:4:1: disallowed code comment: "--> trailing annex b comment"/);
 });
 

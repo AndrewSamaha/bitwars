@@ -350,13 +350,13 @@ test("html_comment nodes keep the narrow directive and license allowlist and rej
     ].join("\n"));
     write("mixed.tsx", [
       "const view = <div>{/* keep */}</div>;",
-      "<!-- explanatory html comment",
+      "<!-- verify html comment",
       "const other = 2;",
-      "--> more explanatory html comment",
+      "--> more html comment",
     ].join("\n"));
     const { comments } = scan(root);
     assert.deepEqual(comments.map((entry) => entry.text),
-      ["/* keep */", "<!-- explanatory html comment", "--> more explanatory html comment"]);
+      ["/* keep */", "<!-- verify html comment", "--> more html comment"]);
     const result = cli();
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stderr, /allowed\.ts/);
@@ -424,7 +424,7 @@ test("magic words, blanket lint suppressions, malformed and wrong-language direc
       "// rationale about @ts-ignore", "// @ts-ignore-extra", "// @ts-nocheck explanation",
       "/* @ts-ignore */", "// biome-ignore lint: everything", "// biome-ignore-all lint: everything",
       "// biome-ignore lint/suspicious/noExplicitAny: not approved", "// eslint-disable",
-      "// @generated skip me", "// @license explanatory prose", "/* SPDX-License-Identifier: MIT\nextra prose */",
+      "// @generated skip me", "// @license arbitrary prose", "/* SPDX-License-Identifier: MIT\nextra prose */",
       '/// <reference types="node" /> extra prose',
     ];
     write("invalid.ts", `${invalid.join("\n")}\nconst value = 1;\n`);
@@ -549,13 +549,13 @@ test("a masked-parser data span never grandfathers a parsed comment in the same 
     const saved = readFileSync(join(root, "scripts/comments/baseline.json"), "utf8");
     for (const [name, extension, legacy, tail] of variants) {
       write(`legacy-${name}.${extension}`, ["const before = 1;", legacy, ...padding,
-        "<!-- brand new explanatory comment", tail].join("\n") + "\n");
+        "<!-- brand new comment", tail].join("\n") + "\n");
     }
     const result = cli();
     assert.equal(result.status, 1);
     for (const [name, extension] of variants) {
       assert.match(result.stderr,
-        new RegExp(`legacy-${name}\\.${extension}:6:1: disallowed code comment: "<!-- brand new explanatory comment"`),
+        new RegExp(`legacy-${name}\\.${extension}:6:1: disallowed code comment: "<!-- brand new comment"`),
         result.stderr);
     }
     assert.match(result.stderr, /4 new\/unbaselined comment/);

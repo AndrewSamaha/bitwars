@@ -51,7 +51,7 @@ fixture(({ directory, write, check }) => {
     const file = `legacy-${name}.${extension}`;
     entries.push({ file, text: legacy, before: "const before = 1;", after: padding.join("\n"), count: 1 });
     extended.push([file, ["const before = 1;", legacy, ...padding,
-      "<!-- brand new explanatory comment", tail].join("\n") + "\n"]);
+      "<!-- brand new comment", tail].join("\n") + "\n"]);
   }
   write("scripts/comments/baseline.json", JSON.stringify({ version: 1, entries }, null, 2) + "\n");
   const baselineText = readFileSync(join(directory, "scripts/comments/baseline.json"), "utf8");
@@ -64,7 +64,7 @@ fixture(({ directory, write, check }) => {
     `a new comment after a legacy marker comment must not be grandfathered: ${result.stdout}${result.stderr}`);
   for (const [name, extension] of variants) {
     assert.match(result.stderr,
-      new RegExp(`legacy-${name}\\.${extension}:6:1: disallowed code comment: "<!-- brand new explanatory comment"`),
+      new RegExp(`legacy-${name}\\.${extension}:6:1: disallowed code comment: "<!-- brand new comment"`),
       result.stderr);
   }
   assert.match(result.stderr, /4 new\/unbaselined comment/);

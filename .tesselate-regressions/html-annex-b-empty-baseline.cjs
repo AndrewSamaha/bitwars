@@ -107,14 +107,14 @@ fixture(({ write, check }) => {
 fixture(({ write, check }) => {
   write("mixed.tsx", [
     "const view = <div>{/* intentional */}</div>;",
-    "<!-- explanatory html-style comment",
+    "<!-- verify html-style comment",
     "export const other = 2;",
     "--> trailing html-style comment",
   ].join("\n"));
   write("prose.js", "const before = 1;\n<!-- avoids </script> confusion\nconst after = 2;\n");
   const result = check();
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /mixed\.tsx:2:1: disallowed code comment: "<!-- explanatory html-style comment"/);
+  assert.match(result.stderr, /mixed\.tsx:2:1: disallowed code comment: "<!-- verify html-style comment"/);
   assert.match(result.stderr, /mixed\.tsx:4:1: disallowed code comment: "--> trailing html-style comment"/);
   assert.match(result.stderr, /prose\.js:2:1: disallowed code comment: "<!-- avoids <\/script> confusion"/);
   assert.match(result.stderr, /4 new\/unbaselined comment/);
