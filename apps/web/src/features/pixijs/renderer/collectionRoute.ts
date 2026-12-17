@@ -4,11 +4,9 @@ import type { TravelPlan } from "@/features/collection-routing/planner";
 type Point = { x: number; y: number };
 type RouteGraphics = Pick<Graphics, "moveTo" | "lineTo" | "circle" | "stroke">;
 
-/** The engine traverses depot → waypoints → source, then reverses the same waypoints. */
 export function drawCollectionRoute(graphics: RouteGraphics, plan: TravelPlan, positions: ReadonlyMap<number, Point>): boolean {
   const source = positions.get(plan.sourceEntityId);
   const depot = positions.get(plan.depotEntityId);
-  // Missing observations must not turn a safe multi-hop route into a false direct line.
   if (!source || !depot || plan.waypointIds.some(id => !positions.has(id))) return false;
 
   graphics.moveTo(depot.x, depot.y);
@@ -30,3 +28,4 @@ export function drawCollectionRoute(graphics: RouteGraphics, plan: TravelPlan, p
   }
   return true;
 }
+

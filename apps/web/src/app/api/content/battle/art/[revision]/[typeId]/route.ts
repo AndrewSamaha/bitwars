@@ -11,6 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ rev
     if (bytes) return new Response(new Uint8Array(bytes), {
       headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
     });
-  } catch { /* Do not serve bytes from a damaged or unavailable manifest. */ }
+  } catch {  }
   return battleError(404, "sprite_unavailable", "Pinned sprite unavailable. Restore the retained revision's manifest and bundles.");
 }
+

@@ -1,9 +1,7 @@
-//! Physical depot stock, stable local associations, and atomic single-source payments.
 use super::{pb, resource_amount, set_resource_amount, state::channel_inactive, EntityTypeDef};
 use crate::content::ContentPack;
 use std::collections::HashMap;
 
-/// Discard physical inventory without changing orders, motion, or depot assignments.
 pub(super) fn jettison_cargo(
     entities: &mut [pb::Entity], content: &ContentPack, player: &str, actor_id: u64,
 ) -> Result<(), pb::LifecycleReason> {
@@ -15,7 +13,6 @@ pub(super) fn jettison_cargo(
     if def.depot || def.speed <= 0.0 || !def.max_capacity.values().any(|capacity| *capacity > 0.0) {
         return Err(pb::LifecycleReason::InvalidTarget);
     }
-    // Preserve presence: an empty inventory must serialize as an explicit delta clear.
     actor.resources.get_or_insert_with(Default::default).resources.clear();
     Ok(())
 }
@@ -25,8 +22,6 @@ fn is_hub(entity: &pb::Entity, content: &ContentPack) -> bool {
         .is_some_and(|def| def.depot && def.shareable_with_hub.is_empty())
 }
 
-/// Entity positions, ownership, and types are stable throughout one operation pass.
-/// Inventory is not: always read stock from `entities` when using these indices.
 type StorageCandidates = HashMap<String, HashMap<String, Vec<usize>>>;
 
 fn storage_candidates(entities: &[pb::Entity], content: &ContentPack) -> StorageCandidates {
@@ -59,7 +54,6 @@ fn linked_container(
     (h.x - c.x).powi(2) + (h.y - c.y).powi(2) <= range.powi(2)
 }
 
-/// Physical stock remains in containers until a hub pays a bill.
 pub(super) fn available(
     entities: &[pb::Entity], content: &ContentPack, source: Option<u64>, resource: &str,
 ) -> f64 {
@@ -148,8 +142,6 @@ pub(super) fn depot_id(
         .map(|d| d.id)
 }
 
-/// Keep a funded association; otherwise choose the nearest depot that can pay
-/// the entire operating bill. Depots continue to fund themselves.
 fn operating_depot_id(
     entities: &[pb::Entity],
     content: &ContentPack,
@@ -192,8 +184,6 @@ pub(super) fn refresh_associations(entities: &mut [pb::Entity], content: &Conten
     }
 }
 
-/// Read-only funding after a permitted channel replacement. Only the acting
-/// entity is shadowed; live cargo remains protected from all other consumers.
 pub(super) struct ActionFunding<'a> {
     entities: &'a [pb::Entity],
     content: &'a ContentPack,
@@ -246,14 +236,11 @@ pub(super) fn funding_source(
 fn funding_source_for_actor(
     entities: &[pb::Entity], content: &ContentPack, actor: &pb::Entity,
 ) -> Option<u64> {
-    // Upgrade construction retains its existing right to fund itself; inactive
-    // depots cannot fund neighbors. Colonization never pays from its cargo.
     if actor.supply.as_ref().is_some_and(|s| s.waiting_for == "colonize") { return None; }
     if channel_inactive(actor) && content.get(&actor.entity_type_id).is_some_and(|d| d.depot) {
         return Some(actor.id);
     }
     depot_id(entities, content, actor).or_else(|| {
-        // Only physical cargo carriers can fund remote actions from their cargo.
         content
             .get(&actor.entity_type_id)?
             .collector
@@ -288,8 +275,6 @@ fn missing_resources_indexed(
     missing
 }
 
-/// Preflight the whole bill before touching any inventory. Debits are deterministic
-/// and never exceed the physical stock held by a hub or its linked containers.
 pub(super) fn pay(
     entities: &mut [pb::Entity],
     content: &ContentPack,
@@ -361,7 +346,6 @@ fn pay_indexed(
     true
 }
 
-/// A manual collection destination never falls back to another depot.
 pub(super) fn collection_depot_id(
     entities: &[pb::Entity], content: &ContentPack, actor: &pb::Entity,
 ) -> Option<u64> {
@@ -371,8 +355,6 @@ pub(super) fn collection_depot_id(
     entities.iter().find(|d| d.id == assigned && eligible_depot(actor, d, content)).map(|d| d.id)
 }
 
-/// Built once per collection pass. Only depot indices are searched on fallback;
-/// stock is read live so collectors sharing the pass cannot overfill a depot.
 pub(super) struct CollectionDepots {
     by_owner: HashMap<String, Vec<usize>>,
     #[cfg(test)]
@@ -403,8 +385,6 @@ impl CollectionDepots {
             .and_then(|def| def.max_capacity.get(resource)).copied().unwrap_or(0.0) as f64;
         let eligible = |id| by_id.get(&id).map(|&i| &entities[i])
             .filter(|depot| eligible_depot(actor, depot, content) && capacity(depot) > 0.0);
-        // Cooldown never grants eligibility: validate the live recipient every pass.
-        // Retain no alternative during the deadline, even if the old recipient died.
         if let Some((next_search_tick, tick, delay)) = retry {
             if tick < *next_search_tick {
                 return active.and_then(eligible).map(|depot| depot.id);
@@ -414,11 +394,6 @@ impl CollectionDepots {
         let room = |depot: &pb::Entity|
             (capacity(depot) - resource_amount(depot, resource)).max(0.0);
         let has_room = |depot: &pb::Entity| room(depot) > f64::EPSILON;
-        // Maintenance can open a tiny gap every tick in an otherwise full depot.
-        // Keep a recipient only when it can accept this tick's available production;
-        // a microscopic gap must not indefinitely throttle a collector with alternatives.
-        // The active destination is distinct from the user's preferred assignment.
-        // Never switch back merely because the preferred depot has emptied.
         let assigned = actor.supply.as_ref().map_or(0, |s| s.delivery_depot_id);
         let current = active.and_then(eligible)
             .or_else(|| eligible(assigned))
@@ -435,9 +410,6 @@ impl CollectionDepots {
         };
         let nearer = |a: &pb::Entity, b: &pb::Entity|
             distance(a).total_cmp(&distance(b)).then_with(|| a.id.cmp(&b.id)).is_lt();
-        // Replacement priority is lexicographic, never blended: absolute energy,
-        // fill fraction, squared distance, then ID (all ascending). An adequate
-        // active recipient returned above is never rebalanced by this ranking.
         let needier = |a: &pb::Entity, b: &pb::Entity| {
             let a_stock = resource_amount(a, resource);
             let b_stock = resource_amount(b, resource);
@@ -463,8 +435,6 @@ impl CollectionDepots {
             }
         }
         best_batch
-            // With no full-batch alternative, keep a partial recipient instead of
-            // oscillating between maintenance gaps. Still collect partial production.
             .or_else(|| current.filter(|depot| has_room(depot)))
             .or(best_partial)
             .or(current)
@@ -473,7 +443,6 @@ impl CollectionDepots {
     }
 }
 
-/// Validate both the collector and destination before changing persistent state.
 pub(super) fn assign_delivery_depot(
     entities: &mut [pb::Entity], content: &ContentPack, player: &str, actor_id: u64, target_id: u64,
 ) -> Result<(), pb::LifecycleReason> {
@@ -498,7 +467,6 @@ pub(super) fn assign_delivery_depot(
     Ok(())
 }
 
-/// Collection credits the one associated depot; no intermediate producer balance.
 #[cfg(test)]
 pub(super) fn collect_to_depot_indexed(
     entities: &mut [pb::Entity],
@@ -527,8 +495,6 @@ pub(super) fn collect_to_depot_with_retry(
     by_id: &HashMap<u64, usize>,
     retry: Option<(&mut u64, u64, u64)>,
 ) -> (f64, Option<u64>) {
-    // Finite sources may offer less than the nominal production rate. Route by
-    // what can actually be collected, so depletion does not trigger needless moves.
     let available = by_id.get(&node_id).map_or(0.0, |&i| {
         entities[i].resource_deposit.as_ref().map_or(requested.max(0.0),
             |deposit| requested.max(0.0).min(deposit.remaining.max(0.0)))
@@ -562,7 +528,6 @@ fn collect_to_depot(
     collect_to_depot_indexed(entities, content, actor, node, resource, requested, None, &depots, &by_id)
 }
 
-/// Returns whether this tick made the upfront payment. The checkpoint travels with stock.
 pub(super) fn charge_construction(
     entities: &mut [pb::Entity],
     content: &ContentPack,
@@ -602,7 +567,6 @@ pub(super) fn operating_costs(def: &EntityTypeDef, dt: f32) -> HashMap<String, f
     costs
 }
 
-/// Stable ordering makes competing operating payments deterministic.
 pub(super) fn operate(
     entities: &mut [pb::Entity],
     content: &ContentPack,
@@ -628,8 +592,6 @@ pub(super) fn operate(
         let owner = entity.owner_player_id.clone();
         let costs = operating_costs(def, dt);
         let depot = operating_depot_id(entities, content, entity, &costs, Some(&candidates));
-        // Preserve expedition reserves while a depot can cover the full bill.
-        // Otherwise pay atomically from onboard supplies, including outside coverage.
         let source = if missing_resources_indexed(entities, content, depot, &costs, Some(&candidates)).is_empty() {
             depot
         } else if depot.is_none() || missing_resources_indexed(entities, content, Some(entity.id), &costs, Some(&candidates)).is_empty() {
@@ -928,7 +890,6 @@ mod operation_tests {
         let hub = content.entity_types.get_mut("habitat").unwrap();
         hub.maintenance_cost_per_minute.clear();
         hub.sensor.as_mut().unwrap().cost_per_minute.clear();
-        // Include a separate sensor cost in the same atomic operating payment.
         content.entity_types.get_mut("scout").unwrap().sensor.as_mut().unwrap()
             .cost_per_minute = HashMap::from([("energy".into(), 1.0)]);
         let entity = |id, kind: &str| pb::Entity {
@@ -1142,11 +1103,9 @@ mod operation_tests {
         for index in [3, 4, 5] { set_resource_amount(&mut es[index], "food", 10.0); }
         es[3].owner_player_id = "enemy".into();
         es[5].health = 0.0;
-        // Partial stocks, hostile, distant, and destroyed depots cannot supply the bill.
         assert_eq!(operating_depot_id(&es, &content, &es[0], &costs, None), Some(2));
         set_resource_amount(&mut es[2], "food", 10.0);
         assert_eq!(operating_depot_id(&es, &content, &es[0], &costs, None), Some(3));
-        // Storage depots still pay from their own stock.
         assert_eq!(operating_depot_id(&es, &content, &es[1], &costs, None), Some(2));
     }
 
@@ -1358,8 +1317,6 @@ mod assignment_tests {
     fn solar_replacement_need_is_lexicographic_for_both_versions() {
         for kind in ["collector_solar", "collector_solar_v2"] {
             let c = content();
-            // Deliberately list the losing candidate first, except the distance
-            // case, so neither iteration order nor distance can mask priority.
             for (a_kind, a_stock, a_x, b_kind, b_stock, b_x, expected) in [
                 ("power_storage_pod", 10.0, 100.0, "mineral_storage_container", 5.0, 900.0, 3),
                 ("mineral_storage_container", 10.0, 100.0, "power_storage_pod", 10.0, 900.0, 3),
@@ -1374,11 +1331,9 @@ mod assignment_tests {
                 set_resource_amount(&mut es[2], "energy", a_stock);
                 es[4].owner_player_id = "enemy".into();
                 es[5].health = 0.0;
-                // Operating status and missing minerals must not exclude a pod.
                 es[1].supply = Some(pb::DepotSupply { operational: false,
                     missing_resources: vec!["minerals".into()], ..Default::default() });
                 assert_eq!(collect_to_depot(&mut es, &c, 1, 4, "energy", 1.0), (1.0, Some(expected)));
-                // Same ranking applies to partial recipients when no full batch fits.
                 set_resource_amount(&mut es[1], "energy", b_stock);
                 set_resource_amount(&mut es[2], "energy", a_stock);
                 let result = collect_to_depot(&mut es, &c, 1, 4, "energy", 1000.0);
@@ -1396,12 +1351,9 @@ mod assignment_tests {
                 entity(3, "power_storage_pod", 900.0), entity(4, "theta", 0.0)];
             set_resource_amount(&mut es[1], "energy", 5.0);
             set_resource_amount(&mut es[2], "energy", 10.0);
-            // Lower absolute energy cannot outweigh accepting the full batch.
             assert_eq!(collect_to_depot(&mut es, &c, 1, 4, "energy", 100.0), (100.0, Some(3)));
             set_resource_amount(&mut es[2], "energy", 10.0);
             es[3].resource_deposit = Some(pb::ResourceDeposit { amount: 50.0, remaining: 50.0 });
-            // With only 50 available, the container qualifies for the entire
-            // production batch and its lower absolute energy wins.
             assert_eq!(collect_to_depot(&mut es, &c, 1, 4, "energy", 100.0), (50.0, Some(2)));
             assert_eq!(es[3].resource_deposit.as_ref().unwrap().remaining, 0.0);
         }
@@ -1420,20 +1372,16 @@ mod assignment_tests {
             let mut next = 0;
             let mut active = Some(2);
             for tick in 0..60 {
-                // The lower-energy container reopens, but never steals an
-                // adequate active pod, including at permitted search boundaries.
                 if tick == 1 { set_resource_amount(&mut es[1], "energy", 0.0); }
                 let (amount, recipient) = collect_to_depot_with_retry(&mut es, &c, 1, 4,
                     "energy", 1.0, active, &depots, &by_id, Some((&mut next, tick, 20)));
                 assert_eq!((amount, recipient), (1.0, Some(3)));
                 active = recipient;
             }
-            // A partial active recipient wins over a needier partial option.
             set_resource_amount(&mut es[1], "energy", 99.5);
             set_resource_amount(&mut es[2], "energy", 499.5);
             assert_eq!(collect_to_depot_with_retry(&mut es, &c, 1, 4, "energy", 1.0,
                 active, &depots, &by_id, Some((&mut next, 60, 20))), (0.5, Some(3)));
-            // Opening a full batch elsewhere cannot switch before the deadline.
             set_resource_amount(&mut es[1], "energy", 0.0);
             assert_eq!(collect_to_depot_with_retry(&mut es, &c, 1, 4, "energy", 1.0,
                 active, &depots, &by_id, Some((&mut next, 79, 20))), (0.0, Some(3)));
@@ -1454,7 +1402,6 @@ mod assignment_tests {
             let mut next = 0;
             let mut active = None;
             for tick in 0..61 {
-                // Maintenance-sized gaps cannot cause per-tick searches or flips.
                 set_resource_amount(&mut es[1], "energy", 599.9991);
                 set_resource_amount(&mut es[2], "energy", if tick < 40 { 600.0 } else { 10.0 });
                 let (amount, recipient) = collect_to_depot_with_retry(&mut es, &c, 1, 4,
@@ -1465,7 +1412,6 @@ mod assignment_tests {
                 assert_eq!(next, (tick / 20 + 1) * 20);
             }
             assert_eq!(depots.searches.get(), 3);
-            // Invalid recipients are never used, even before the retry boundary.
             for invalidation in 0..3 {
                 es[2].health = 100.0;
                 es[2].owner_player_id = es[0].owner_player_id.clone();
@@ -1478,7 +1424,6 @@ mod assignment_tests {
                 assert_eq!(collect_to_depot_with_retry(&mut es, &c, 1, 4, "energy", 1.0,
                     Some(3), &depots, &by_id, Some((&mut next, 61, 20))), (0.0, None));
             }
-            // A manual reassignment resets the deadline, even to the same ID.
             assign_delivery_depot(&mut es, &c, "me", 1, 2).unwrap();
             next = 0;
             set_resource_amount(&mut es[1], "energy", 10.0);
@@ -1533,7 +1478,6 @@ mod assignment_tests {
             }
         }
         assert_eq!(depots.searches.get(), 200);
-        // Capacity returning just after a deadline waits at most one interval.
         set_resource_amount(&mut es[100], "energy", 0.0);
         for i in 0..100 {
             assert_eq!(collect_to_depot_with_retry(&mut es, &c, i as u64 + 1, 102,
@@ -1559,10 +1503,8 @@ mod assignment_tests {
             let depots = CollectionDepots::new(&es, &c);
             let collect = |es: &mut [pb::Entity], active| collect_to_depot_indexed(
                 es, &c, 1, 4, "energy", 10.0, active, &depots, &by_id);
-            // Equal distances break by ID. Hostile, dead and distant depots are excluded.
             assert_eq!(collect(&mut es, None), (10.0, Some(3)));
             set_resource_amount(&mut es[1], "energy", 0.0);
-            // The preferred depot reopening must not interrupt the active recipient.
             assert_eq!(collect(&mut es, Some(3)), (10.0, Some(3)));
             assert_eq!(es[0].supply.as_ref().unwrap().delivery_depot_id, 2);
             set_resource_amount(&mut es[2], "energy", 599.0);
@@ -1576,7 +1518,6 @@ mod assignment_tests {
             assert_eq!(es[3].resource_deposit.as_ref().unwrap().remaining, remaining);
             set_resource_amount(&mut es[2], "energy", 590.0);
             assert_eq!(collect(&mut es, Some(2)), (10.0, Some(3)));
-            // Active recipients are revalidated on every transfer.
             es[2].owner_player_id = "enemy".into();
             set_resource_amount(&mut es[1], "energy", 590.0);
             assert_eq!(collect(&mut es, Some(3)), (10.0, Some(2)));
@@ -1602,7 +1543,6 @@ mod assignment_tests {
             let depots = CollectionDepots::new(&es, &c);
             let mut active = Some(1426);
             for tick in 0..240 {
-                // Use actual operating payments, including sensor costs, before collection.
                 operate(&mut es, &c, dt, &Default::default());
                 if tick == 0 {
                     let gap = 100.0 - resource_amount(&es[1], "energy");
@@ -1612,8 +1552,6 @@ mod assignment_tests {
                     assert_eq!(es[2].supply.as_ref().unwrap().missing_resources, ["minerals"]);
                 }
                 if tick == 120 {
-                    // A separate consumer opens substantial room in the preferred
-                    // depot; full-throughput transmission must remain stable.
                     set_resource_amount(&mut es[1], "energy", 90.0);
                 }
                 let (amount, recipient) = collect_to_depot_indexed(
@@ -1622,8 +1560,6 @@ mod assignment_tests {
                 assert!((amount - batch).abs() < 1e-10);
                 active = recipient;
             }
-            // The nearer preferred depot has more than a full batch of room,
-            // but must not steal the active recipient back.
             assert!(100.0 - resource_amount(&es[1], "energy") > batch);
             assert!((resource_amount(&es[2], "energy") - (10.0 + 240.0 * batch)).abs() < 1e-8);
             assert_eq!(resource_amount(&es[3], "energy"), 10.0);
@@ -1642,8 +1578,6 @@ mod assignment_tests {
         set_resource_amount(&mut es[2], "energy", 600.0);
         let mut active = Some(3);
         for _ in 0..100 {
-            // Both depots have maintenance-sized gaps; the nearer depot cannot
-            // accept a full 0.15 batch either. Do not ping-pong between them.
             for depot in &mut es[1..3] {
                 let stock = resource_amount(depot, "energy");
                 set_resource_amount(depot, "energy", stock - 0.0009);
@@ -1659,8 +1593,6 @@ mod assignment_tests {
         set_resource_amount(&mut es[1], "energy", 590.0);
         assert_eq!(collect_to_depot_indexed(&mut es, &c, 1, 4, "energy", 0.15, active, &depots, &by_id), (0.15, Some(2)));
 
-        // Near depletion, a nominal full batch is unavailable: retain a depot
-        // that can hold all remaining source energy and debit exactly that amount.
         es[3].resource_deposit = Some(pb::ResourceDeposit { amount: 1.0, remaining: 0.01 });
         set_resource_amount(&mut es[2], "energy", 599.98);
         let result = collect_to_depot_indexed(&mut es, &c, 1, 4, "energy", 0.15, Some(3), &depots, &by_id);
@@ -1683,3 +1615,4 @@ mod assignment_tests {
         assert_eq!(es[2].supply.as_ref().unwrap().delivery_depot_id, 2);
     }
 }
+

@@ -11,7 +11,6 @@ fn assert_full_inventory(entity: &pb::Entity, context: &str) {
         resource_amount(entity, "food"), resource_amount(entity, "minerals"));
 }
 
-/// Exercise the real constructors, construction completion, Redis snapshot and restart.
 #[tokio::test]
 #[ignore = "requires INITIAL_RESOURCES_TEST_REDIS_URL pointing at disposable Redis"]
 async fn initial_resources_creation_and_restore_runtime() -> Result<()> {
@@ -70,7 +69,6 @@ async fn initial_resources_creation_and_restore_runtime() -> Result<()> {
         assert_full_inventory(product, "completed-build");
         product_ids.push(product.id);
     }
-    // A synthetic upgrade to an existing granted type must preserve source stock.
     let upgrade_id = engine.state.entities[before_loadout..].iter()
         .find(|entity| entity.entity_type_id == "worker").unwrap().id;
     let mut upgrade_content = content.clone();
@@ -101,7 +99,6 @@ async fn initial_resources_creation_and_restore_runtime() -> Result<()> {
     assert_eq!(upgraded.entity_type_id, "scout");
     assert_eq!(upgraded.resources, inventory_before_upgrade);
     println!("upgraded scout id={upgrade_id}: energy=0 food=12 minerals=0 (no fresh grant)");
-    // An empty inventory and an absent inventory must both survive restart unchanged.
     for (index, id) in product_ids.iter().enumerate() {
         let product = engine.state.entities.iter_mut().find(|entity| entity.id == *id).unwrap();
         if index == 0 {
@@ -135,3 +132,4 @@ async fn initial_resources_creation_and_restore_runtime() -> Result<()> {
     std::fs::remove_dir_all(temp)?;
     Ok(())
 }
+

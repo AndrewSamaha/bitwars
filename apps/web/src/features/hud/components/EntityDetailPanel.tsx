@@ -119,9 +119,6 @@ export default function EntityDetailPanel() {
     };
   }, [selectedIdsKey]);
 
-  // The ECS changes when the authoritative game stream applies a snapshot or
-  // delta. Do not make the DOM follow Pixi's render loop; coalesce stream
-  // bursts to a modest UI refresh rate instead.
   useEffect(() => {
     let lastRefreshAt = 0;
     let trailingRefresh: number | undefined;
@@ -153,7 +150,6 @@ export default function EntityDetailPanel() {
     }
   }, [selectedIdsKey]);
 
-  // Build a quick lookup of current positions and entity_type_id by entity id (stringified)
   const idToPos = new Map<string, { x: number; y: number }>();
   const idToType = new Map<string, string>();
   const idToHealth = new Map<string, number>();
@@ -252,7 +248,6 @@ export default function EntityDetailPanel() {
       )
     : [], [selectedIdsKey, selectedTypesKey, contentRevision]);
 
-  // Dynamic actions for a given entity.
   const getActionsForEntity = (entityId: string): ActionDef[] => {
     const entityTypeId = idToType.get(entityId) ?? "";
     const entityDef = contentManager.getEntityType(entityTypeId);
@@ -293,7 +288,6 @@ export default function EntityDetailPanel() {
       { id: "entity.selfDestruct", name: "self destruct", enabled: canSelfDestruct },
     ];
   };
-  // Shared build options are intersected above; other action gates retain their existing behavior.
   const resupplySelection = typeof selectedAction === "object" && selectedAction?.kind === "Resupply" ? selectedAction : null;
   const deliverySelection = typeof selectedAction === "object" && selectedAction?.kind !== "Resupply" ? selectedAction : null;
   const entities = Array.from(game.world.with("id"));
@@ -379,8 +373,6 @@ export default function EntityDetailPanel() {
 
   useEffect(() => {
     if (!isSelectedEntityBuilding || !buildStateById[firstId]) return;
-    // Rendered outside a browser (test renderer, SSR) there is no animation frame
-    // API; skip the paint metric instead of throwing during the effect or cleanup.
     if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") return;
     const frame = window.requestAnimationFrame(() => {
       buildProgressMetrics.recordPanelPaint(buildStateById[firstId]?.progress_updated_at_unix_ms);
@@ -544,7 +536,6 @@ export default function EntityDetailPanel() {
       const id = lookupHudKey("entity", key);
       const shortcut = id && availableActions.find(action => action.id === id && action.enabled !== false);
       const shortcutKind = shortcut && legacyKind[shortcut.id];
-      // A different Build/Upgrade picker takes priority over any option slot.
       if (shortcut && (shortcutKind === "Build" || shortcutKind === "Upgrade") && actionKind !== shortcutKind) {
         event.preventDefault();
         if (!event.repeat) activateEntityAction(shortcut.id);
@@ -556,7 +547,6 @@ export default function EntityDetailPanel() {
         event.preventDefault();
         if (event.repeat) return;
         if (transfer.id === "deliver.selectAllResources") {
-          // Transport reserves this key without selecting all resources.
           if (!transportSelection) panelActions[transfer.id](deliverySelection);
         } else {
           const resource = deliveryOptions[transfer.slot];
@@ -710,7 +700,6 @@ export default function EntityDetailPanel() {
               {colonizeStatus.state === "completed" ? "Colonization completed (confirmed by server)."
                 : `${formatMessage({ kind: "colonize-status", detail: colonizeStatus }).title}: ${formatMessage({ kind: "colonize-status", detail: colonizeStatus }).message}`}
             </div>}
-            {/* Actions row */}
             <div className="mt-2 flex items-center gap-2">
               {availableActions.map((a) => (
                 <AvailableAction
@@ -858,3 +847,4 @@ export default function EntityDetailPanel() {
     </div>
   );
 }
+

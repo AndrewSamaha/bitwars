@@ -1,4 +1,3 @@
-// app/api/players/login/route.ts
 import { NextResponse } from 'next/server';
 import { sign, SignOptions } from 'jsonwebtoken';
 import type { PlayerLogin } from '@/features/users/schema/player/playerLogin';
@@ -42,12 +41,13 @@ export const POST = withAxiom(async (request: Request) => {
   res.cookies.set({
     name: 'player_token',
     value: token,
-    httpOnly: true,                // <-- important
+    httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24,          // 1 day, match your JWT exp
+    maxAge: 60 * 60 * 24,
   });
 
   return res;
 });
+

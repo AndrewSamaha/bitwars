@@ -1,4 +1,3 @@
-// schema/mappers.ts
 import type { Entity } from "./entity";
 import type { EntityDoc } from "./entityDoc";
 
@@ -15,3 +14,4 @@ export const fromEntityDoc = (d: EntityDoc): Entity => {
     updatedAt: new Date(d.updatedAt),
   };
 };
+

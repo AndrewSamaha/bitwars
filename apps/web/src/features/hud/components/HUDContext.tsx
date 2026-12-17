@@ -1,4 +1,3 @@
-// hud/HUDContext.tsx
 import React, {
   createContext,
   useContext,
@@ -15,9 +14,6 @@ import type { Application, Container } from "pixi.js";
 import type { Entity } from "@/features/gamestate/world";
 import { appendMessageLog, type MessageLogEntry } from "@/features/hud/messageLog";
 import type { TerminalOutputLink } from "@/features/hud/terminal/commands";
-//
-// Types
-//
 export type EntityId = string;
 
 export type CommandHistory = {
@@ -31,36 +27,30 @@ export type HUDPanels = {
   inventoryOpen: boolean;
   productionOpen: boolean;
   techTreeOpen: boolean;
-  [k: string]: boolean; // extensible
+  [k: string]: boolean;
 };
 
 export type HUDState = {
   actionRevision: number;
-  selectedEntities: EntityId[];     // ordered array if you care about last-selected
-  selectedSet: Set<EntityId>;       // fast membership checks
+  selectedEntities: EntityId[];
+  selectedSet: Set<EntityId>;
   selectedAction:
     | "Assign" | "Escort" | "Sentry" | "Convoy" | "Move" | "Repair" | "Measure"
     | "Collect" | "Build" | "Upgrade" | "Colonize" | "Research" | "SelfDestruct"
     | { kind: "Deliver" | "Transport" | "Resupply"; resourceTypeIds: string[]; donorId?: string }
     | null;
   panels: HUDPanels;
-  // Misc ephemeral HUD data
   hoveredEntity: Entity | null;
   tooltip?: string | null;
-  // Terminal state
   isTerminalOpen: boolean;
   isTerminalWide: boolean;
   currentCommand: string;
   commandHistory: CommandHistory[];
   messageLog: MessageLogEntry[];
-  // PixiJS Stuff
   app: Application | null;
   camera: Container | null;
 };
 
-//
-// Initial State
-//
 const defaultState: HUDState = {
   actionRevision: 0,
   selectedEntities: [],
@@ -85,13 +75,10 @@ const defaultState: HUDState = {
   camera: null,
 };
 
-//
-// Actions
-//
 type Action =
-  | { type: "SELECT_SET"; ids: EntityId[] }                       // replace selection
-  | { type: "SELECT_ADD"; ids: EntityId[] }                       // add to selection
-  | { type: "SELECT_REMOVE"; ids: EntityId[] }                    // remove from selection
+  | { type: "SELECT_SET"; ids: EntityId[] }
+  | { type: "SELECT_ADD"; ids: EntityId[] }
+  | { type: "SELECT_REMOVE"; ids: EntityId[] }
   | { type: "SELECT_CLEAR" }
   | { type: "ACTION_SET"; value: HUDState["selectedAction"] }
   | { type: "PANEL_SET"; key: keyof HUDPanels; value: boolean }
@@ -101,7 +88,6 @@ type Action =
   | { type: "APP_SET"; app: Application | null }
   | { type: "APP_CLEAR"; app: Application }
   | { type: "CAMERA_SET"; camera: Container | null }
-  // Terminal actions
   | { type: "TERMINAL_RESTORE"; open: boolean; wide: boolean }
   | { type: "TERMINAL_SET_OPEN"; open: boolean }
   | { type: "TERMINAL_TOGGLE" }
@@ -110,9 +96,6 @@ type Action =
   | { type: "TERMINAL_PUSH_HISTORY"; entry: CommandHistory }
   | { type: "MESSAGE_LOG_PUSH"; entry: MessageLogEntry };
 
-//
-// Reducer
-//
 function reducer(state: HUDState, action: Action): HUDState {
   switch (action.type) {
     case "SELECT_SET": {
@@ -195,13 +178,9 @@ function dedupe(ids: EntityId[]): EntityId[] {
   return out;
 }
 
-//
-// Context
-//
 type HUDContextValue = {
   state: HUDState;
   dispatch: Dispatch<Action>;
-  // Niceties: action creators & selectors
   actions: {
     setSelection: (ids: EntityId[]) => void;
     addSelection: (ids: EntityId[]) => void;
@@ -212,7 +191,6 @@ type HUDContextValue = {
     togglePanel: (key: keyof HUDPanels) => void;
     setHovered: (entity: Entity | null) => void;
     setTooltip: (text: string | null) => void;
-    // Terminal
     setTerminalOpen: (open: boolean) => void;
     toggleTerminal: () => void;
     toggleTerminalWidth: () => void;
@@ -232,7 +210,6 @@ type HUDContextValue = {
     selectedEntities: EntityId[];
     firstSelectedId: EntityId | null;
     isPanelOpen: (key: keyof HUDPanels) => boolean;
-    // Terminal
     isTerminalOpen: boolean;
     isTerminalWide: boolean;
     currentCommand: string;
@@ -241,7 +218,6 @@ type HUDContextValue = {
     hoveredEntity: Entity | null;
     app: Application | null;
   };
-  // Terminal refs (not persisted)
   refs: {
     terminalRef: React.RefObject<HTMLDivElement | null>;
     inputRef: React.RefObject<HTMLInputElement | null>;
@@ -250,24 +226,19 @@ type HUDContextValue = {
 
 const HUDContext = createContext<HUDContextValue | null>(null);
 
-//
-// Provider (with optional persistence)
-//
 type HUDProviderProps = {
   children: ReactNode;
   persistKey?: string;
-  persist?: boolean; // Terminal layout only; defaults to true.
+  persist?: boolean;
 };
 
 export function HUDProvider({ children, persistKey = "bitwars:terminal", persist = true }: HUDProviderProps) {
   const [state, dispatch] = useReducer(reducer, defaultState);
   const [terminalRestored, setTerminalRestored] = useState(false);
 
-  // Refs that we expose via context (not stored in state, not persisted)
   const terminalRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Restore after hydration, before allowing the initial defaults to be saved.
   useEffect(() => {
     if (persist) {
       try {
@@ -280,7 +251,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
           });
         }
       } catch {
-        // Keep the default layout when storage is corrupt or unavailable.
       }
     }
     setTerminalRestored(true);
@@ -294,11 +264,9 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
         isTerminalWide: state.isTerminalWide,
       }));
     } catch {
-      // Terminal controls still work when browser storage is unavailable.
     }
   }, [state.isTerminalOpen, state.isTerminalWide, terminalRestored, persist, persistKey]);
 
-  // Action creators
   const actions = useMemo(
     () => ({
       setSelection: (ids: EntityId[]) => dispatch({ type: "SELECT_SET", ids }),
@@ -316,7 +284,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       clearApp: (app: Application) => dispatch({ type: "APP_CLEAR", app }),
       setCamera: (camera: Container | null) => dispatch({ type: "CAMERA_SET", camera }),
 
-      // Terminal
       setTerminalOpen: (open: boolean) => dispatch({ type: "TERMINAL_SET_OPEN", open }),
       toggleTerminal: () => dispatch({ type: "TERMINAL_TOGGLE" }),
       toggleTerminalWidth: () => dispatch({ type: "TERMINAL_TOGGLE_WIDTH" }),
@@ -327,7 +294,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
     []
   );
 
-  // Selectors
   const selectors = useMemo(
     () => ({
       hasSelection: state.selectedEntities.length > 0,
@@ -338,7 +304,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
       selectedEntities: state.selectedEntities,
       firstSelectedId: state.selectedEntities.length > 0 ? state.selectedEntities[0]! : null,
       isPanelOpen: (key: keyof HUDPanels) => !!state.panels[key],
-      // Terminal
       isTerminalOpen: state.isTerminalOpen,
       isTerminalWide: state.isTerminalWide,
       currentCommand: state.currentCommand,
@@ -372,9 +337,6 @@ export function HUDProvider({ children, persistKey = "bitwars:terminal", persist
   return <HUDContext.Provider value={value}>{children}</HUDContext.Provider>;
 }
 
-//
-// Hook
-//
 export function useHUD() {
   const ctx = useContext(HUDContext);
   if (!ctx) {
@@ -382,3 +344,4 @@ export function useHUD() {
   }
   return ctx;
 }
+

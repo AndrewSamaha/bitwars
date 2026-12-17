@@ -25,7 +25,6 @@ it.each([
   [{ kind: "collection-rerouted", detail: { entityId: 7, fromDepotId: 8, toDepotId: 8 } }, [["Worker 7", "7"], ["depot #8", "8"], ["depot #8", "8"]]],
   [{ kind: "collection-spacing-blocked", detail: { collectorEntityId: "7", blockingEntityId: "8", actualDistance: 8, requiredDistance: 42 } }, [["Collector 7", "7"], ["collector 8", "8"]]],
   [{ kind: "collection-rejected", detail: { actorEntityId: "7", code: "bad_source", resourceTypeId: "ore42", sourceEntityId: "8", depotEntityId: "9" } }, [["Worker 7", "7"], ["source #8", "8"], ["depot #9", "9"]]],
-  // Target deliberately has the same label as the worker, but a different ID.
   [{ kind: "collection-delivering-cargo", entityId: 7, resourceTypeId: "ore42", target: "Worker 7", targetEntityId: "9" }, [["Worker 7", "7"], ["Worker 7", "9"]]],
   [{ kind: "collection-delivering-cargo", entityId: 7, resourceTypeId: "ore42", target: "nearest depot #42" }, [["Worker 7", "7"]]],
   [{ kind: "collection-rejected", detail: { actorEntityId: "7", code: "bad_source" } }, [["Worker 7", "7"]]],
@@ -44,3 +43,4 @@ it("distinguishes a stale destination root, an invalid edit and ambiguous transp
   expect(uncertain.message).toContain("could not be confirmed");
   expect(uncertain.message).toContain("do not assume cancellation");
 });
+

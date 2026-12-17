@@ -19,7 +19,6 @@ vi.mock("@/features/content/contentEvents", () => ({ syncContentChangedEvent: vi
 vi.mock("@/features/collection-routing/collectionRouting", () => ({ collectionRouting: { start: () => () => {} } }));
 vi.mock("@/features/collection-routing/moveRouting", () => ({ moveRouting: { start: () => () => {} } }));
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: { resetStream: vi.fn() } }));
-// Use the real queue's root/member reconciliation, not dispatch-call assertions.
 vi.mock("@/features/intent-queue/intentQueueManager", async importOriginal => {
   const actual = await importOriginal<typeof import("../src/features/intent-queue/intentQueueManager")>();
   return { ...actual, intentQueue: new actual.IntentQueueManager("test:convoy-overlay") };
@@ -91,7 +90,6 @@ it("updates existing entity targets on an intermediate route-only delta without 
 
 it("clears only a retired root's overlays and preserves a newer replacement member overlay", () => {
   snapshot([order()]);
-  // A replacement for member 2 arrives before the old group's removal.
   delta([{ ...order("newer", 2), slots: [order().slots[1]!] }]);
   const replaced = entity(2);
   delta([], ["root"]);
@@ -102,3 +100,4 @@ it("clears only a retired root's overlays and preserves a newer replacement memb
   expect(replaced).toMatchObject({ active_intent_kind: "convoy", active_intent_id: "newer-intent",
     active_intent_move_target: { x: 33, y: 38 } });
 });
+

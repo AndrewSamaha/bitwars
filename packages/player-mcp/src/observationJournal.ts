@@ -11,7 +11,6 @@ export type PlayerChange = {
   data: Record<string, unknown>;
 };
 
-/** A small, append-only history of meaningful player-visible changes. */
 export class ObservationJournal {
   private readonly file: string;
   private readonly records: PlayerChange[];
@@ -26,7 +25,6 @@ export class ObservationJournal {
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    // A process can stop halfway through its final append. Keep complete rows.
     this.recoveredIncompleteRow = Boolean(contents && !contents.endsWith("\n"));
     if (this.recoveredIncompleteRow) {
       contents = contents.slice(0, contents.lastIndexOf("\n") + 1);
@@ -58,3 +56,4 @@ export class ObservationJournal {
 
   all(): readonly PlayerChange[] { return this.records; }
 }
+

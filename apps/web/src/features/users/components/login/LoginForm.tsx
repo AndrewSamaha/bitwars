@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import Username from './Username';
 import { SuggestedLoginDetailsContext } from './LoginFormContext';
 
-
 export default function LoginForm({ suggestedLoginDetailsPromise }: { suggestedLoginDetailsPromise: Promise<SuggestedLoginDetails> }) {
   const [joining, setJoining] = useState(false);
   const suggestedLoginDetails = use(suggestedLoginDetailsPromise);
@@ -44,9 +43,6 @@ export default function LoginForm({ suggestedLoginDetailsPromise }: { suggestedL
         console.log('calling redirect');
         router.push('/play');
       }
-      // On success, redirect to game page
-      // ...or call refresh() to load from /api/players/me and keep one codepath
-      // await refresh();
     } catch (e: any) {
       console.error(e);
       console.error(e?.message ?? 'Login failed');
@@ -56,14 +52,12 @@ export default function LoginForm({ suggestedLoginDetailsPromise }: { suggestedL
 
   return (
     <SuggestedLoginDetailsContext.Provider value={suggestedLoginDetails}>
-      {/* Dim background overlay with fade transition */}
       <div
         className={`fixed inset-0 z-40 bg-black/80 backdrop-blur-sm transition-opacity duration-1000 ${joining ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         aria-hidden="true"
       />
 
       <FormProvider {...methods}>
-        {/* Keep the form above the overlay so only the background is dimmed */}
         <div className="relative z-50">
           <form onSubmit={handleSubmit(onSubmit)}>
             <div className="pb-4">
@@ -82,3 +76,4 @@ export default function LoginForm({ suggestedLoginDetailsPromise }: { suggestedL
     </SuggestedLoginDetailsContext.Provider>
   );
 }
+

@@ -100,7 +100,7 @@ export function readSetups(): Setup[] {
   if (stored === null) return [];
   if (stored.length <= MAX_STORAGE && new TextEncoder().encode(stored).length <= MAX_STORAGE) {
     try { return setups.parse(JSON.parse(stored)).setups; }
-    catch { /* Recovery message below. */ }
+    catch {  }
   }
   throw new Error(`Saved setups cannot be read. Back up and remove the invalid ${STORAGE_KEY} local-storage entry to start over.`);
 }
@@ -134,3 +134,4 @@ export async function battleRequest<T>(endpoint: string, options: RequestInit) {
   }
   return await response.json() as T;
 }
+

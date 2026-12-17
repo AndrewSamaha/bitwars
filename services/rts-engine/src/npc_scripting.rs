@@ -1,4 +1,3 @@
-//! Sandboxed Lua behavior for the raider NPC faction.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -20,25 +19,17 @@ const RAIDER_TYPE: &str = "raider";
 const STAR_TYPE: &str = "star_yellow";
 const SPAWN_INTERVAL_SECS: u64 = 150;
 const ORBIT_CLEARANCE: f32 = 100.0;
-// The universe map currently has 400 landmarks; its first world_tick needs room
-// for the read-only context and the script's retained waypoint list.
 const MAX_SCRIPT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SCRIPT_HOOKS: usize = 50;
 const INSTRUCTIONS_PER_HOOK: u32 = 1_000;
-/// Maximum wall-clock time spent making individual raider decisions per second.
-/// Snapshotting shared inputs and cleanup are deliberately outside this budget.
 const RAIDER_AI_DECISION_BUDGET_PER_SECOND_US: u64 = 30_000;
 
 #[derive(Default)]
 pub struct NpcCommands {
     pub scripted_entity_ids: HashSet<u64>,
     pub target_by_entity: HashMap<u64, u64>,
-    /// Sub-phases within the overall `raider_ai` engine phase. These are
-    /// collected into the existing tick telemetry summaries by the engine.
     pub phase_durations: Vec<(&'static str, Duration)>,
-    /// Raiders whose Lua behavior ran during this tick.
     pub processed_raiders: usize,
-    /// Live raiders retained for a later round-robin turn.
     pub deferred_raiders: usize,
 }
 
@@ -55,26 +46,14 @@ struct ScriptTarget {
 pub struct RaiderScript {
     lua: Lua,
     hook_count: Arc<AtomicUsize>,
-    /// State owned by the raider scripting owner, shared by all of its entities.
     shared: RegistryKey,
-    /// State owned by each raider, keyed by entity ID.
     private_by_entity: RegistryKey,
-    /// The bundled raider `world_tick` initializes only static celestial-world
-    /// state. This cache is brittle by design: invalidate it if world entities
-    /// can change at runtime or if a script needs `world_tick` every tick.
     world_tick_initialized: Cell<bool>,
-    /// Last raider ID processed by the time-budgeted decision loop. IDs are
-    /// used instead of entity-vector indexes because entities may be inserted
-    /// or removed between ticks.
     last_processed_raider_id: Cell<Option<u64>>,
-    /// A deferred raider retains its last Lua-selected target until its next
-    /// scheduled decision, just as it already retains its velocity on Entity.
     target_by_raider: RefCell<HashMap<u64, u64>>,
 }
 
 impl RaiderScript {
-    /// Refresh static world profiles on the next tick without resetting Lua-owned
-    /// per-entity state, selected targets, or the scheduling cursor.
     pub(crate) fn invalidate_content(&self) {
         self.world_tick_initialized.set(false);
     }
@@ -93,7 +72,7 @@ impl RaiderScript {
     }
 
     fn from_source(source: &str) -> Result<Self> {
-        let lua = Lua::new(); // safe stdlib only: no filesystem, OS, network, or debug APIs
+        let lua = Lua::new();
         lua.set_memory_limit(MAX_SCRIPT_BYTES)?;
         let hook_count = Arc::new(AtomicUsize::new(0));
         let hook_counter = Arc::clone(&hook_count);
@@ -134,9 +113,6 @@ impl RaiderScript {
         self.tick_with_spatial_index(entities, content, tick, ticks_per_second, max_raiders, true)
     }
 
-    /// Runs a raider tick using either the spatial-indexed target lookup or
-    /// the original linear scan. The latter is retained for controlled
-    /// production comparisons through the raider-AI spatial-index settings.
     pub fn tick_with_spatial_index(
         &self,
         entities: &mut Vec<Entity>,
@@ -214,8 +190,6 @@ impl RaiderScript {
             self.world_tick_initialized.set(true);
             phase_durations.push(("raider_ai_world_tick", phase_started.elapsed()));
         } else {
-            // Retain zero-cost samples so Axiom includes every tick and shows
-            // that the static world setup remains cached.
             phase_durations.push(("raider_ai_world_snapshot", Duration::ZERO));
             phase_durations.push(("raider_ai_world_tick", Duration::ZERO));
         }
@@ -255,8 +229,6 @@ impl RaiderScript {
             RAIDER_AI_DECISION_BUDGET_PER_SECOND_US / u64::from(ticks_per_second.max(1)),
         );
         for offset in 0..raider_indexes.len() {
-            // Always process the first raider so a sub-microsecond clock read
-            // cannot indefinitely defer the entire population.
             if offset > 0 && decision_started.elapsed() >= decision_budget {
                 break;
             }
@@ -272,7 +244,6 @@ impl RaiderScript {
                 .and_then(|def| def.combat.as_ref())
                 .map(|combat| combat.acquisition_range.max(0.0))
                 .unwrap_or(0.0);
-            // ponytail: landmarks stay linear until raider_ai telemetry shows they dominate.
             let star = stars.iter().min_by(|a, b| {
                 distance_sq(position.x, position.y, a.1, a.2)
                     .partial_cmp(&distance_sq(position.x, position.y, b.1, b.2))
@@ -356,7 +327,6 @@ impl RaiderScript {
     ) -> Result<ScriptResult> {
         let position = entity.pos.as_ref().expect("scripted entity has a position");
         let ctx = self.lua.create_table()?;
-        // Keep these top-level fields while scripts migrate to ctx.self.
         ctx.set("x", position.x)?;
         ctx.set("y", position.y)?;
         ctx.set("speed", speed)?;
@@ -490,9 +460,6 @@ fn distance_sq(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     dx * dx + dy * dy
 }
 
-/// Universe entities are common knowledge for the raider scripting owner.
-/// Player-owned entities are deliberately excluded; a raider only receives those in `targets`
-/// when they are within its acquisition range.
 fn world_entities(
     entities: &[Entity],
     content: &ContentPack,
@@ -808,8 +775,6 @@ mod tests {
         let mut entities = vec![
             entity(1, STAR_TYPE, UNIVERSE_OWNER, 0.0, 0.0),
             entity(2, STAR_TYPE, UNIVERSE_OWNER, 2_595.0, 0.0),
-            // This raider claims star 2 first, forcing raider 4 to approach
-            // star 1 from the overlapping side where the old orbit got stuck.
             entity(3, RAIDER_TYPE, RAIDERS_OWNER, 2_595.0, 2_000.0),
             entity(4, RAIDER_TYPE, RAIDERS_OWNER, 4_000.0, 0.0),
         ];
@@ -955,3 +920,4 @@ mod tests {
         assert_eq!(commands.target_by_entity.get(&2), Some(&3));
     }
 }
+

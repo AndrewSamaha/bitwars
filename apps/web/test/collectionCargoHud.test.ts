@@ -49,7 +49,6 @@ for (const type of ["collector_solar", "collector_solar_v2", "habitat", "planet_
         fixture.entities[0]!.entity_type_id = type;
         fixture.definition = { ...baseDefinition, collector: { collects: ["energy"], transport_rate_per_second: 0 }, max_capacity: capacity };
         if (receiver === "full") fixture.entities.push({ id: 9, entity_type_id: "storage", pos: { x: 0, y: 0 }, resources: [{ resource_type: "energy", amount: 100 }] });
-        // Exercise the actual routing bypass as well as queue submission and the mounted listener.
         queue.setCollectionRouter(collectionRouting);
         await act(async () => {
           queue.handleCollectCommand(7, { resourceTypeId: nearestCompatible ? undefined : "energy", nearestCompatible });
@@ -95,3 +94,4 @@ it.each(["collector_solar", "collector_solar_v2", "habitat", "planet_blue_inhabi
   await act(async () => { queue.handleCollectCommand(7, { resourceTypeId: "energy", nearestCompatible: false }); await queue.whenSubmitted(); });
   expect(fixture.pushMessageLog).not.toHaveBeenCalled();
 });
+

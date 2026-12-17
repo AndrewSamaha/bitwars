@@ -1,4 +1,3 @@
-//! Maintained leader-relative following. The leader's own action is never claimed.
 use super::{
     formation::approach,
     intent::{IntentManager, IntentMetadata},
@@ -23,8 +22,6 @@ fn eligible(entity: &pb::Entity, types: &HashMap<String, EntityTypeDef>) -> bool
         })
 }
 
-// Square rings reserve the center for the leader. Indices are shared by all
-// orders on a leader; deletion never shifts a survivor into a different cell.
 fn cell(index: u32) -> (i32, i32) {
     let mut remaining = index;
     for ring in 1_i32.. {
@@ -293,8 +290,6 @@ impl IntentManager {
         }
         self.escorts.retain(|order| !order.slots.is_empty());
     }
-    /// Acquisition range also bounds target selection and pursuit around the
-    /// moving leader. No combat profile means a ship only follows.
     pub fn escort_combat_leashes(&self, state: &GameState) -> HashMap<u64, (pb::Vec2, f32)> {
         let mut leashes = HashMap::new();
         for order in &self.escorts {
@@ -331,14 +326,11 @@ impl IntentManager {
             }
         }
     }
-    /// Called after physics AND other formation orders, so leaders in a Convoy
-    /// or Sentry have their resolved positions before followers move.
     pub fn tick_escorts(&mut self, state: &mut GameState, dt: f32) {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
         self.prune_escorts();
-        // Preserve previous spacing on removal; only grow when new hulls need it.
         let mut spacing_by_leader: HashMap<u64, f32> = HashMap::new();
         for order in &self.escorts {
             let mut radius = state
@@ -392,8 +384,6 @@ impl IntentManager {
                 let Some(from) = entity.pos else { continue };
                 let target = translated(anchor, desired_offset);
                 let (next, arrived) = approach(from, target, speed * dt);
-                // Unlike assembly, arriving at a moving slot must retain its
-                // actual displacement velocity, rather than reporting a stop.
                 entity.vel = Some(pb::Vec2 {
                     x: (next.x - from.x) / dt,
                     y: (next.y - from.y) / dt,
@@ -830,7 +820,7 @@ mod tests {
             let canceled = manager.cancel_invalid_escort_members(&mut state);
             assert_eq!(canceled.len(), 2);
             assert!(manager.escorts.is_empty());
-            assert!(manager.current_action.contains_key(&1)); // never replace the worker task
+            assert!(manager.current_action.contains_key(&1));
             assert!(!manager.current_action.contains_key(&2));
             assert_eq!(
                 state.entities.iter().find(|e| e.id == 2).unwrap().vel,
@@ -911,7 +901,6 @@ mod tests {
         manager.tick_escorts(&mut state, 1.0);
         assert_eq!(pos(&state, 2), before);
         assert_eq!(state.entities[1].vel.unwrap(), pb::Vec2::default());
-        // Restart and reverse direction without a high-speed oscillation.
         state.entities[0].pos.as_mut().unwrap().x -= 2.0;
         manager.tick_escorts(&mut state, 1.0);
         assert_eq!(state.entities[1].vel.unwrap().x, -2.0);
@@ -938,7 +927,7 @@ mod tests {
         let before = state.entities[1].clone();
         state.entities[0].pos.as_mut().unwrap().x = 10.0;
         manager.tick_escorts(&mut state, 1.0);
-        assert_eq!(state.entities[1], before); // combat owns position AND velocity
+        assert_eq!(state.entities[1], before);
         assert_ne!(pos(&state, 3).x, 3.0);
         assert_eq!(manager.escorts[0].slots[0].status, "engaging");
         manager.prepare_escorts(&HashMap::new());
@@ -1008,3 +997,4 @@ mod tests {
         assert_eq!(decoded.escort_orders[0].target_entity_id, 1);
     }
 }
+

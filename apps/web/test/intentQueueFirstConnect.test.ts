@@ -17,7 +17,6 @@ it("applies the first reconnect response after the matching snapshot initializes
   const queue = new IntentQueueManager("test:first-connect");
   const reconnect = queue.reconcileWithServer();
 
-  // A fresh browser receives the snapshot before its reconnect request finishes.
   queue.resetForWorld("run-a");
   resolveRequest?.(
     new Response(
@@ -64,3 +63,4 @@ it("discards a reconnect response when the snapshot switched to another world", 
   );
   expect(await reconnect).toBeNull();
 });
+

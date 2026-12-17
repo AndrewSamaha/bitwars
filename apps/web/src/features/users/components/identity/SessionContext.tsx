@@ -8,7 +8,6 @@ export type SessionStatus = "logged-out" | "logging-in" | "active" | "logging-ou
 
 type SessionContextValue = {
   status: SessionStatus;
-  /** Owner whose world and controls are currently being viewed. */
   effectivePlayerId: string | null;
   actingAsId: string | null;
   login: (name: string) => Promise<string>;
@@ -88,3 +87,4 @@ export function useSession() {
   if (!session) throw new Error("useSession must be used within a SessionProvider");
   return session;
 }
+

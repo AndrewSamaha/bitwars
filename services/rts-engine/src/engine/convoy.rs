@@ -1,5 +1,3 @@
-//! Temporary, authoritative formation orders. Members retain ordinary active
-//! action slots for interruption/lifecycle handling; movement belongs to the order.
 #[cfg(test)]
 use super::formation::formation_slots;
 use super::formation::{formation_layout, FormationCommand, FormationMover, FormationProgress};
@@ -18,7 +16,6 @@ fn finite_route(route: &pb::NavigationRoute) -> bool {
         && route.direction == 1
 }
 
-/// Missing routes are old one-leg checkpoints, not a reason to invent an origin.
 fn normalize_convoy(mut order: pb::ConvoyOrderState) -> Option<pb::ConvoyOrderState> {
     if order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
@@ -73,7 +70,6 @@ impl IntentManager {
             .filter(|order| self.dirty_convoys.contains(&order.client_cmd_id))
             .cloned()
             .collect();
-        // Register before attempting I/O: an error is not proof of rollback.
         for order in &updates {
             if !self.convoy_persistence_roots.contains(&order.client_cmd_id) {
                 self.convoy_persistence_roots.insert(order.client_cmd_id.clone());
@@ -209,8 +205,6 @@ impl IntentManager {
         Ok(())
     }
 
-    // Planning conservatively records possible delivery; only removal ACKs
-    // retire those identities, independently of persistence acknowledgements.
     pub fn append_convoy_changes(&mut self, delta: &mut pb::Delta) {
         delta.convoy_order_updates = self
             .convoys
@@ -295,8 +289,6 @@ impl IntentManager {
         self.convoys.retain(|order| !order.slots.is_empty());
     }
 
-    /// Integrate directly after ordinary physics so damping cannot distort the
-    /// shared displacement. Assembly reaches exact slots without stop-radius error.
     pub fn tick_convoys(&mut self, state: &mut GameState, dt: f32) -> Vec<(u64, IntentMetadata)> {
         if !dt.is_finite() || dt <= 0.0 {
             return Vec::new();
@@ -342,7 +334,6 @@ impl IntentManager {
             }
             .step(&mut state.entities, command, speed_for, dt);
             match progress {
-                // Preserve the assembly barrier: depart on the following tick.
                 FormationProgress::Ready => {
                     order.traveling = true;
                     self.dirty_convoys.insert(order.client_cmd_id.clone());
@@ -380,7 +371,6 @@ impl IntentManager {
 }
 
 impl Engine {
-    /// Dirty roots only. Anchor-only motion needs neither route serialization nor I/O.
     pub(super) async fn persist_convoy_changes(&mut self) -> Result<()> {
         let (updates, removed, members) = self.intents.convoy_persistence_changes();
         if updates.is_empty() && removed.is_empty() {
@@ -423,7 +413,6 @@ impl Engine {
             .await?;
             return Ok(());
         }
-        // Validate the entire order before preempting any member.
         let mut ids = command.entity_ids;
         ids.sort_unstable();
         let unique: HashSet<_> = ids.iter().copied().collect();
@@ -533,7 +522,6 @@ impl Engine {
             self.transport_wait_since_tick_by_entity.remove(&id);
             members.push((id, member_metadata, target));
         }
-        // A snapshot/reconnect may expose the root even before its first delta.
         self.intents.convoy_publication_roots.insert(
             metadata.client_cmd_id.clone(),
             metadata.player_id.clone(),
@@ -557,8 +545,6 @@ impl Engine {
             slots,
             traveling: false,
         });
-        // Commit all in-memory membership before I/O, and expose the new member
-        // tracking rows in one Redis transaction for reconnect readers.
         self.intents
             .dirty_convoys
             .insert(metadata.client_cmd_id.clone());
@@ -852,7 +838,6 @@ mod tests {
     fn convoy_arrives_exactly_and_finishes_all_members() {
         let (mut manager, mut state) = fixture();
         manager.tick_convoys(&mut state, 1.0);
-        // Ordinary move processing must not complete convoy member actions.
         assert!(manager.follow_targets(&mut state, 1.0, 50.0).is_empty());
         let finished = manager.tick_convoys(&mut state, 50.0);
         assert_eq!(finished.len(), 2);
@@ -1047,7 +1032,7 @@ mod tests {
         manager.dirty_convoys.insert(vec![2; 16]);
         let (updates, removed, members) = manager.convoy_persistence_changes();
         assert_eq!(members.len(), 2);
-        assert_eq!(manager.convoy_persistence_changes().0, updates); // failed write retains work
+        assert_eq!(manager.convoy_persistence_changes().0, updates);
         manager.acknowledge_convoy_persistence(updates, removed);
         let mut first = pb::Delta::default();
         manager.append_convoy_changes(&mut first);
@@ -1055,14 +1040,14 @@ mod tests {
         assert_eq!(first.convoy_order_updates.len(), 1);
         manager.acknowledge_convoy_changes(&first);
         manager.convoys[0].traveling = true;
-        manager.tick_convoys(&mut state, 1.0); // anchor movement only
+        manager.tick_convoys(&mut state, 1.0);
         let mut delta = pb::Delta::default();
         manager.append_convoy_changes(&mut delta);
         assert!(delta.convoy_order_updates.is_empty());
         edit(&mut manager, &state, vec![1, 2], vec![2; 16], 30.0).unwrap();
         let (updates, removed, members) = manager.convoy_persistence_changes();
         assert_eq!(updates.len(), 1);
-        assert!(members.is_empty()); // append doesn't change targets
+        assert!(members.is_empty());
         manager.acknowledge_convoy_persistence(updates, removed);
         manager.finish(1);
         manager.prune_convoys();
@@ -1095,7 +1080,6 @@ mod tests {
             ) {
                 return Err(reason);
             }
-            // Mock persistence boundaries in the same order as handle_envelope.
             if seq > 0 {
                 last_seq = Some(seq);
             }
@@ -1118,3 +1102,4 @@ mod tests {
 #[cfg(test)]
 #[path = "convoy_retirement_tests.rs"]
 mod retirement_tests;
+

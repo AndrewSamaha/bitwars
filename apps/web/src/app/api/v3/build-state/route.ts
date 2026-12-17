@@ -10,7 +10,6 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_GAME_ID = "demo-001";
 
-/** Returns build progress for requested entities owned by the authenticated player. */
 export async function GET(request: Request) {
   const routeStarted = performance.now();
   const gameId = getEnv("GAME_ID", DEFAULT_GAME_ID);
@@ -104,7 +103,6 @@ export async function GET(request: Request) {
             : {}),
         };
       } catch {
-        // Ignore malformed tracking entries.
       }
     }
 
@@ -143,3 +141,4 @@ export async function GET(request: Request) {
     );
   }
 }
+

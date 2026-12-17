@@ -92,7 +92,6 @@ export default function LifecycleToasts() {
       const message = intentQueue.getMigrationNotice();
       if (!message) return;
       publishMessage({ kind: "waypoints-cleared", message });
-      // Delivery to the toast and message log consumes this one-time notice.
       intentQueue.dismissMigrationNotice();
     };
     const unsubscribeMigrationNotice = intentQueue.subscribe(showWaypointMigrationNotice);
@@ -245,3 +244,4 @@ export default function LifecycleToasts() {
     </div>
   );
 }
+

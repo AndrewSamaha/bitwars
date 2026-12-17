@@ -128,7 +128,6 @@ impl Telemetry {
         &self.dataset
     }
 
-    /// Queue best-effort Axiom telemetry without waiting for the HTTP request.
     pub fn enqueue_lifecycle_event(
         &self,
         game_id: &str,
@@ -431,3 +430,4 @@ mod tests {
         assert_eq!(dropped.load(Ordering::Relaxed), 0);
     }
 }
+

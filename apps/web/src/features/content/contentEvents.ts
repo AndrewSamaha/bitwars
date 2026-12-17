@@ -1,6 +1,5 @@
 import { contentManager, ContentSyncError, type ContentManager } from "./contentManager";
 
-/** Named SSE events and reconnect handshakes converge on the same exact fetch. */
 export async function syncContentChangedEvent(data: string, manager: ContentManager = contentManager): Promise<boolean> {
   try {
     const payload = JSON.parse(data) as { content_revision?: unknown; reload_id?: unknown; activated_tick?: unknown };
@@ -19,3 +18,4 @@ export async function syncContentChangedEvent(data: string, manager: ContentMana
     return false;
   }
 }
+

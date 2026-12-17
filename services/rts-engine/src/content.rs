@@ -1,9 +1,3 @@
-//! M4: Content pack loader and content hash.
-//!
-//! Loads entity type definitions from a YAML file at startup and computes a
-//! deterministic content hash from the canonicalized JSON representation.
-//! The YAML format is for human authoring only — all derived artifacts (hash,
-//! API responses, client bundles) use JSON.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -12,126 +6,81 @@ use anyhow::{Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A loaded content pack with entity and resource type definitions and a content hash.
 #[derive(Clone, Debug)]
 pub struct ContentPack {
     pub entity_types: HashMap<String, EntityTypeDef>,
-    /// M7: Resource type definitions for display (id → display_name, order).
     pub resource_types: HashMap<String, ResourceTypeDef>,
     pub technologies: HashMap<String, TechnologyDef>,
-    /// SHA256 of canonical definitions, or the immutable manifest revision when activated.
     pub content_hash: String,
 }
 
-/// Per-entity-type definition loaded from the content YAML.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntityTypeDef {
-    /// Client behavior when this entity leaves sensor coverage.
     pub fog_memory: FogMemory,
-    /// Maximum movement speed in world units per second.
     pub speed: f32,
-    /// Distance from a movement target at which this entity stops, in world units.
     pub stop_radius: f32,
-    /// Mass used to convert random physics forces to acceleration (force / mass). Use a positive value.
     pub mass: f32,
-    /// Hull hit points before the entity is destroyed.
     pub health: f32,
-    /// Per-resource physical depot stock or carrier cargo capacity. Ordinary consumers may omit this.
     #[serde(default)]
     pub max_capacity: HashMap<String, f32>,
-    /// Spendable resource amounts granted once at creation, never on restore or content reload.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub initial_resources: HashMap<String, f64>,
-    /// Stock-dependent growth credited directly to spendable inventory, capped by max_capacity.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub inventory_regeneration: HashMap<String, ResourceRegenerationDef>,
-    /// Enables a physical stockpile that nearby friendly consumers may spend from.
     #[serde(default)]
     pub depot: bool,
-    /// Service radius; required and positive when depot is true. Hubs draw from shareable storage within this radius.
     #[serde(default)]
     pub depot_range: f32,
-    /// Resource IDs whose stock this depot makes available to nearby same-owner hubs.
-    /// Empty means this depot is itself a hub.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shareable_with_hub: Vec<String>,
-    /// DEPRECATED: ignored by depot logistics. Cargo has no protected upkeep reserve.
     #[schemars(extend("deprecated" = true))]
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub resource_reserves: HashMap<String, f64>,
-    /// DEPRECATED: ignored. Configure depot and depot_range; ship stock between depots.
     #[schemars(extend("deprecated" = true))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_sharing: Option<ResourceSharingDef>,
-    /// Physical hull radius in world units used by contact attacks and projectile collisions. Defaults to 0.
-    /// Independent of visual scale and movement-order stop radius.
     #[serde(default)]
     pub hull_radius: f32,
-    /// Optional autonomous-combat profile. When present, the server acquires
-    /// nearby hostile entities and drives the unit according to its strategy.
     #[serde(default)]
     pub combat: Option<CombatDef>,
-    /// Whether autonomous combat may select this entity type as a target.
-    /// Defaults to false so scenery and resource entities are safe by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub combat_targetable: bool,
-    /// Client-only presentation settings for the entity's rendered sprite.
     #[serde(default, skip_serializing_if = "VisualDef::is_default")]
     pub visual: VisualDef,
-    /// Draw order within the world layer. Higher values render in front.
     #[serde(default, skip_serializing_if = "is_default_z_index")]
     pub z_index: i32,
-    /// Whether the client should suppress hover UI for this entity type.
     #[serde(default, skip_serializing_if = "is_false")]
     pub suppress_hover: bool,
-    /// Optional automatic resource collection capabilities. Omit to disable collection.
     #[serde(default)]
     pub collector: Option<CollectorDef>,
-    /// Optional resource-powered repair ability.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair: Option<RepairDef>,
-    /// Optional resource source that collectors can gather from.
     #[serde(default)]
     pub resource_node: Option<ResourceNodeDef>,
-    /// DEPRECATED: ignored. Depot status and positive max_capacity define collection drop-offs.
     #[schemars(extend("deprecated" = true))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refinery: Option<RefineryDef>,
-    /// Environmental hazard emitters attached to this entity type.
     #[serde(default)]
     pub radiation_sources: Vec<RadiationSourceDef>,
-    /// Shielding keyed by radiation type ID. Missing types use zero distance offset and a damage multiplier of 1.
     #[serde(default)]
     pub radiation_shielding: HashMap<String, RadiationShieldingDef>,
-    /// Total construction or upgrade cost, paid upfront from one depot (and its linked storage) or remote carrier cargo.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub build_cost: HashMap<String, f32>,
-    /// Upkeep in resource units per minute, keyed by resource ID. Added to sensor operating costs.
-    /// Paid atomically from the associated depot and, for hubs, linked storage. Shortage pauses powered capabilities without damage or debt.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub maintenance_cost_per_minute: HashMap<String, f32>,
-    /// Optional area sensor. Its depot-paid operating costs are charged continuously; unpaid sensors pause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<SensorDef>,
-    /// Distance in world units at which this entity can be detected from an owned sensor source.
-    /// Detection uses the larger of this value and the source's sensor range. Omitted means 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility_range: Option<f32>,
-    /// Units this entity type can produce.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub builds: Vec<BuildOptionDef>,
-    /// Entity types this entity may transform into through an upgrade channel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub upgrades: Vec<UpgradeOptionDef>,
-    /// Optional in-place colonization the entity can perform on a neutral target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colonizes: Option<ColonizeOptionDef>,
-    /// Technologies the player must own before building or upgrading into this type.
-    /// Use a technology ID or nested all/any groups; omitted means no prerequisites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_technologies: Option<TechnologyRequirement>,
-    /// Technology IDs this entity can research. Omitted or empty means it cannot perform research.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub researches: Vec<String>,
 }
@@ -139,15 +88,12 @@ pub struct EntityTypeDef {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceSharingDef {
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub range: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub wireless_receives: Vec<String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub resources: HashMap<String, ResourceSharingPolicy>,
 }
@@ -155,20 +101,15 @@ pub struct ResourceSharingDef {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceSharingPolicy {
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub priority: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub overflow_priority: Option<i32>,
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub refill_below: f64,
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub fill_to: f64,
-    /// DEPRECATED: retained for legacy content decoding; ignored by depot logistics.
     #[schemars(extend("deprecated" = true))]
     pub reserve: f64,
 }
@@ -176,14 +117,11 @@ pub struct ResourceSharingPolicy {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum TechnologyRequirement {
-    /// ID of a technology the player must own.
     Technology(String),
     All {
-        /// All listed prerequisites must be satisfied. Use a non-empty list of technology IDs or nested all/any groups.
         all: Vec<TechnologyRequirement>,
     },
     Any {
-        /// At least one listed prerequisite must be satisfied. Use a non-empty list of technology IDs or nested all/any groups.
         any: Vec<TechnologyRequirement>,
     },
 }
@@ -205,24 +143,15 @@ impl TechnologyRequirement {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TechnologyDef {
-    /// Player-facing name shown in the research UI.
     pub display_name: String,
-    /// Grant this technology to every player at spawn; it cannot have a research cost.
     #[serde(default)]
     pub granted_on_spawn: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Prerequisite technology or an all/any group of prerequisites.
     pub requires: Option<TechnologyRequirement>,
-    /// Total research cost, keyed by resource ID. Spent progressively at research_rates until research completes.
-    /// Spawn-granted technologies must omit this; researchable technologies need a non-empty cost.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub research_cost: HashMap<String, f32>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    /// Research spending in resource units per second, keyed by resource ID. Missing resources default to 1/s.
-    /// Completion time is the largest cost/rate; insufficient resources pause progress.
     pub research_rates: HashMap<String, f32>,
-    /// Ordered effects used when calculating the owning player's sensor coverage while this technology is owned,
-    /// including technologies granted at spawn. Omitted means no stat changes (the technology can still unlock prerequisites).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<TechnologyEffect>,
 }
@@ -230,60 +159,41 @@ pub struct TechnologyDef {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TechnologyEffect {
-    /// Property modified for the owning player. Only `entity.sensor.range` is supported.
-    /// Applied to every owned entity's base sensor range (0 if absent), so an additive effect can create sensor coverage.
     pub target: String,
-    /// How the value changes the target: add, multiply, set, or cap.
     pub operation: TechnologyEffectOperation,
-    /// Finite operand: world units for add/set/cap of sensor range, or a dimensionless factor for multiply.
     pub value: f32,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TechnologyEffectOperation {
-    /// Adds value to the current target value.
     Add,
-    /// Multiplies the current target value by value.
     Multiply,
-    /// Replaces the current target value with value.
     Set,
-    /// Sets the target to the smaller of its current value and value (an upper limit).
     Cap,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CollectionEffect {
-    /// Solar collection particle presentation. Visual only; does not select the resource collection mode.
     SolarProximity,
-    /// Mineral transport particle presentation. Visual only; does not select the resource collection mode.
     MineralTransport,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FogMemory {
-    /// Keep the last observed entity state after it leaves sensor coverage.
     RetainLastKnown,
-    /// Remove the entity from the client's visible state when it leaves sensor coverage.
     #[default]
     ForgetWhenHidden,
 }
 
-/// Data needed for server-authoritative autonomous combat.
-///
-/// Timings are ticks, rather than seconds, so a combat replay is a pure
-/// function of the content version and tick stream.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CombatDef {
-    /// Maximum distance at which this unit acquires a hostile target.
     pub acquisition_range: f32,
-    /// How this unit responds after acquiring a nearby hostile.
     #[serde(default)]
     pub on_near_enemy_strategy: NearEnemyStrategy,
-    /// Weapons available to this entity. Their stable IDs also key cooldowns.
     pub attacks: Vec<AttackDef>,
 }
 
@@ -302,25 +212,17 @@ pub struct CombatDef {
     "else" = serde_json::json!({"not": {"required": ["projectile"]}})
 ))]
 pub struct AttackDef {
-    /// Stable weapon ID within this entity type; identifies its cooldown and breaks equal-priority ties alphabetically.
     pub id: String,
-    /// Weapon behavior: laser and kinetic use range; dismantle uses both hull radii plus contact_tolerance.
     #[serde(rename = "type")]
     pub attack_type: AttackType,
-    /// Maximum center-to-center laser distance or kinetic firing distance in world units. Defaults to 0; ignored for dismantle.
     #[serde(default)]
     pub range: f32,
-    /// Hit points removed per successful attack, not per second.
     pub damage: f32,
-    /// Simulation ticks before this weapon can fire again. Values below 1 are treated as 1.
     pub cooldown_ticks: u64,
-    /// Higher numbers win among weapons in range; ties use the alphabetically first ID. Defaults to 0.
     #[serde(default)]
     pub priority: i32,
-    /// Extra distance in world units beyond the sum of both hull radii for dismantle. Defaults to 0; negative values act as 0.
     #[serde(default)]
     pub contact_tolerance: f32,
-    /// Ballistic flight parameters. Required for kinetic attacks; omit for laser and dismantle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<ProjectileDef>,
 }
@@ -328,26 +230,16 @@ pub struct AttackDef {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectileDef {
-    /// Entity type spawned for each shot. Must name a defined entity type and
-    /// is the single authored source for the projectile type ID.
     pub entity_type_id: String,
-    /// Projectile speed in world units per second.
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub speed: f32,
-    /// Maximum distance from the muzzle in world units, independent of firing range.
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub max_travel_distance: f32,
-    /// Maximum aim deviation in radians, sampled uniformly from
-    /// `[-error_radians, +error_radians]` for each shot. Defaults to 0.
     #[serde(default)]
     #[schemars(extend("minimum" = 0))]
     pub error_radians: f32,
 }
 
-/// Deserialize a retained manifest that predates `entity_type_id` without
-/// weakening the authored schema: the field stays required in
-/// `entity.schema.json`, but a missing value deserializes as empty and is
-/// rejected by `validate_gameplay_content` (v1 manifests are migrated first).
 impl<'de> Deserialize<'de> for ProjectileDef {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -376,88 +268,59 @@ impl<'de> Deserialize<'de> for ProjectileDef {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AttackType {
-    /// Ranged attack using the weapon's range in world units.
     Laser,
-    /// Ballistic attack that spawns a projectile instead of dealing damage immediately.
     Kinetic,
-    /// Contact attack within attacker hull radius + target hull radius + contact_tolerance.
     Dismantle,
 }
 
-/// Autonomous movement response to a nearby hostile entity.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NearEnemyStrategy {
-    /// Move into weapon range, then fire. This preserves existing NPC behavior.
     #[default]
     Approach,
-    /// Move directly away from the nearest hostile without firing.
     Flee,
-    /// Do not move; fire only if the hostile is already in weapon range.
     Stay,
 }
 
-/// One content-defined production option available to a builder.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BuildOptionDef {
-    /// ID of the entity type this entity can build.
     pub entity_type_id: String,
-    /// DEPRECATED: legacy build-time fallback only. Use duration_seconds; construction is paid upfront.
     #[schemars(extend("deprecated" = true))]
     #[serde(default)]
     pub spend_rates: HashMap<String, f32>,
-    /// Seconds to construct/upgrade after upfront payment. Required for new content.
     #[serde(default)]
     pub duration_seconds: Option<f32>,
 }
 
-/// One content-defined in-place transformation available to an entity.
-///
-/// The target type's build_cost is paid upfront; duration_seconds controls progress.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpgradeOptionDef {
-    /// ID of the entity type this entity transforms into.
     pub entity_type_id: String,
-    /// DEPRECATED: legacy upgrade-time fallback only. Use duration_seconds; upgrades are paid upfront.
     #[schemars(extend("deprecated" = true))]
     #[serde(default)]
     pub spend_rates: HashMap<String, f32>,
-    /// Seconds to construct/upgrade after upfront payment. Required for new content.
     #[serde(default)]
     pub duration_seconds: Option<f32>,
 }
 
-/// One content-defined in-place colonization available to an entity.
-///
-/// The actor is consumed; the target keeps its id and position and becomes
-/// `becomes`. `duration_seconds` controls the channel and `range` gates
-/// how close the actor must stay.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ColonizeOptionDef {
-    /// ID of the resulting entity type after consuming the actor.
     pub becomes: String,
-    /// ID of the entity type this entity can colonize.
     pub entity_type_id: String,
-    /// Seconds the colonization channel takes. Must be positive and finite.
     pub duration_seconds: f32,
-    /// Maximum center distance in world units. Must be positive and finite.
     pub range: f32,
 }
 
-/// Client-only sprite presentation settings.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VisualDef {
-    /// Multiplier for the entity's rendered size.
     #[serde(
         default = "default_visual_scale",
         skip_serializing_if = "is_default_visual_scale"
     )]
     pub scale: f32,
-    /// Clockwise rotation in degrees from the asset's native right-facing direction. Defaults to 0.
     #[serde(default, skip_serializing_if = "is_default_rotate_deg")]
     pub rotate_deg: f32,
 }
@@ -477,30 +340,22 @@ impl VisualDef {
     }
 }
 
-/// Content-defined sensor available to any entity type.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensorDef {
-    /// Per-resource operating cost, in units per minute.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub cost_per_minute: HashMap<String, f32>,
-    /// Circular detection radius in world units. For autonomous combat units,
-    /// this should be at least `combat.acquisition_range`.
     pub range: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RepairDef {
-    /// Maximum center-to-center repair distance in world units.
     pub range: f32,
-    /// Resource costs while actively repairing, in units per minute.
     pub cost_per_min: HashMap<String, f32>,
-    /// Health restored per total resource unit consumed.
     pub efficiency: f32,
 }
 
-/// M7: Per-resource-type definition for display (name, order) in HUD.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceTypeDef {
@@ -529,85 +384,59 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Collection mode for a resource source.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CollectionMode {
-    /// Gather into the collector's cargo, then deliver to an accepting refinery to credit the owner's resources.
     Transport,
-    /// Credit the owner's resources directly while a collector remains within the source's effective distance band.
     Proximity,
 }
 
-/// Automatic resource collector capabilities and rates.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollectorDef {
-    /// Client presentation profile for collection particle effects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vfx: Option<CollectionEffect>,
-    /// Resource type ids this collector can gather.
     #[serde(default)]
     pub collects: Vec<String>,
-    /// Units/second gathered into local inventory in transport mode while in gather band.
-    /// Zero disables transport collection and maintained resource transport. Limited by max_capacity.
     #[serde(default = "default_transport_rate_per_second")]
     pub transport_rate_per_second: f32,
-    /// Units/second gathered in proximity mode while in effective band.
     #[serde(default = "default_proximity_rate_per_second")]
     pub proximity_rate_per_second: f32,
-    /// DEPRECATED: ignored. Collectors deliver to any compatible same-owner depot.
     #[schemars(extend("deprecated" = true))]
     #[serde(default)]
     pub deposit_entity_types: Vec<String>,
-    /// Optional same-owner spacing required before proximity collection credits resources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_distance: Option<MinimumDistanceDef>,
 }
 
-/// Same-owner entity types a collector must remain away from while collecting.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MinimumDistanceDef {
-    /// Inclusive center-to-center distance in world units.
     pub value: f32,
-    /// Entity types that participate in the same-owner distance check.
     pub entity_types: Vec<String>,
-    /// Delay before retrying collection after another collector blocks it.
     pub retry_after_ms: u64,
 }
 
-/// Resource source profile for entity types that can be gathered from.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceNodeDef {
-    /// DEPRECATED: legacy fallback for initial stock. Configure resource_amounts in spawn.yaml instead.
-    /// A source without either setting is unlimited. Existing saved deposits retain their stock.
     #[schemars(extend("deprecated" = true))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<f64>,
-    /// Optional stock-dependent regeneration; omitted means no regrowth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regeneration: Option<ResourceRegenerationDef>,
-    /// Replace this entity in place when its finite deposit reaches zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depleted_entity_type_id: Option<String>,
-    /// Resource ID produced by this source; must be included in the collector's collects list.
     pub resource_type: String,
-    /// Whether gathering fills cargo for delivery (transport) or credits resources directly (proximity).
     pub collection_mode: CollectionMode,
-    /// Maximum transport collectors gathering at this resource entity at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_simultaneous_collectors: Option<u32>,
-    /// Inner center-to-center gathering distance in world units, inclusive. Defaults to 0.
     #[serde(default)]
     pub min_effective_distance: f32,
-    /// Outer center-to-center gathering distance in world units, inclusive. Proximity production falls linearly from full rate at the inner distance to zero here; transport production is constant within the band. Defaults to 120 and is clamped to at least the inner distance.
     #[serde(default = "default_max_effective_distance")]
     pub max_effective_distance: f32,
 }
 
-/// Linear proximity production strength; a zero-width band produces nothing.
 pub fn proximity_collection_efficiency(distance: f32, min_distance: f32, max_distance: f32) -> f32 {
     if distance < min_distance || distance >= max_distance || max_distance <= min_distance {
         return 0.0;
@@ -615,19 +444,14 @@ pub fn proximity_collection_efficiency(distance: f32, min_distance: f32, max_dis
     ((max_distance - distance) / (max_distance - min_distance)).clamp(0.0, 1.0)
 }
 
-/// Regeneration uses x = current stock / maximum stock, for deposits or inventory.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResourceRegenerationDef {
     Hill {
-        /// Rate at full stock for the normalized Hill curve, in resource units/second.
         #[schemars(extend("exclusiveMinimum" = 0))]
         max_rate_per_second: f64,
-        /// Underlying Hill half-saturation fraction; normalization makes the rate
-        /// here slightly greater than half the rate at full stock.
         #[schemars(range(max = 1.0), extend("exclusiveMinimum" = 0))]
         half_saturation_fraction: f64,
-        /// Positive Hill exponent controlling the steepness of the decline.
         #[schemars(extend("exclusiveMinimum" = 0))]
         exponent: f64,
     },
@@ -650,8 +474,6 @@ impl ResourceRegenerationDef {
             Self::Hill { max_rate_per_second, half_saturation_fraction, exponent } => {
                 let x = fraction.clamp(0.0, 1.0);
                 if x <= 0.0 { return 0.0; }
-                // Equivalent to x^n(1+a^n)/(x^n+a^n), avoiding 0/0
-                // when both powers underflow for large valid exponents.
                 max_rate_per_second * (1.0 + half_saturation_fraction.powf(exponent))
                     / (1.0 + (half_saturation_fraction / x).powf(exponent))
             }
@@ -659,71 +481,45 @@ impl ResourceRegenerationDef {
     }
 }
 
-/// Drop-off point for transported resources.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RefineryDef {
-    /// DEPRECATED: ignored. Positive depot max_capacity entries define accepted resources.
     #[schemars(extend("deprecated" = true))]
     #[serde(default)]
     pub accepts: Vec<String>,
 }
 
-/// Environmental radiation emitted by an entity type.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RadiationSourceDef {
-    /// Radiation type ID used to look up the target's radiation_shielding entry.
     pub radiation_type: String,
-    /// Optional min-effective-distance range outline color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no outline; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_effective_distance_border_color: Option<String>,
-    /// Optional min-effective-distance range fill color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no fill; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_effective_distance_fill_color: Option<String>,
-    /// Optional full-damage-distance range outline color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no outline; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_damage_distance_border_color: Option<String>,
-    /// Optional full-damage-distance range fill color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no fill; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_damage_distance_fill_color: Option<String>,
-    /// Optional max-effective-distance range outline color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no outline; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_effective_distance_border_color: Option<String>,
-    /// Optional max-effective-distance range fill color: 3 or 6 hex digits, e.g. "#f80" or "#ff8800".
-    /// Quote values beginning with # in YAML. Omitted means no fill; visual only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_effective_distance_fill_color: Option<String>,
-    /// Inner damage radius in world units; targets closer than this take no damage. Defaults to 0. Shielding adjusts distance first.
     #[serde(default)]
     pub min_effective_distance: f32,
-    /// Outer damage radius in world units; targets beyond this take no damage. Defaults to 120; clamped to at least the inner radius.
     #[serde(default = "default_max_effective_distance")]
     pub max_effective_distance: f32,
-    /// End of the full-strength damage band in world units. Damage then falls linearly to zero at max_effective_distance.
-    /// Defaults to 0 and is clamped between the inner and outer radii.
     #[serde(default)]
     pub full_damage_distance: f32,
-    /// Hit points removed per second within the full-strength band, before shielding. Defaults to 0 (no damage).
     #[serde(default)]
     pub damage_per_second: f32,
 }
 
-/// Per-radiation-type shielding profile for an entity type.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RadiationShieldingDef {
-    /// World units added to actual source distance before checking radiation bands and falloff.
-    /// Defaults to 0; negative values act as 0.
     #[serde(default)]
     pub distance_offset: f32,
-    /// Multiplier for incoming radiation damage after distance adjustment. Defaults to 1; 0 gives immunity.
-    /// Negative values act as 0.
     #[serde(default = "default_damage_multiplier")]
     pub damage_multiplier: f32,
 }
@@ -744,7 +540,6 @@ fn default_damage_multiplier() -> f32 {
     1.0
 }
 
-/// Raw deserialization target matching the YAML structure.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ContentFile {
@@ -755,10 +550,6 @@ struct ContentFile {
     technologies: HashMap<String, TechnologyDef>,
 }
 
-/// Pre-v2 retained manifests predate authored `projectile.entity_type_id`;
-/// they all used the engine's former hardcoded projectile type. Inject it before
-/// deserializing a pinned v1 revision so it stays loadable. Authored content
-/// must provide the field itself and fails validation otherwise.
 pub(crate) fn migrate_legacy_projectile_ids(
     definitions: &mut serde_json::Value,
 ) -> Result<()> {
@@ -798,7 +589,6 @@ pub(crate) fn migrate_legacy_projectile_ids(
 }
 
 impl ContentPack {
-    /// Load a content pack from a YAML file.
     pub fn load(path: &Path) -> Result<Self> {
         let raw = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read content pack: {}", path.display()))?;
@@ -807,9 +597,7 @@ impl ContentPack {
         Self::from_definitions(definitions)
     }
 
-    /// Validate authored definitions without normalizing the immutable manifest.
     pub fn from_definitions(definitions: serde_json::Value) -> Result<Self> {
-        // Preserve the acting type in diagnostics for this required nested field.
         if let Some(entities) = definitions.get("entity_types").and_then(serde_json::Value::as_object) {
             for (id, definition) in entities {
                 if let Some(option) = definition.get("colonizes").filter(|value| !value.is_null()) {
@@ -837,7 +625,6 @@ impl ContentPack {
         })
     }
 
-    /// Serialize entity and resource type definitions to JSON (for API responses).
     pub fn to_json(&self) -> Result<String> {
         let wrapper = serde_json::json!({
             "entity_types": &self.entity_types,
@@ -847,7 +634,6 @@ impl ContentPack {
         Ok(serde_json::to_string_pretty(&wrapper)?)
     }
 
-    /// Look up an entity type definition, returning `None` for unknown types.
     pub fn get(&self, entity_type_id: &str) -> Option<&EntityTypeDef> {
         self.entity_types.get(entity_type_id)
     }
@@ -856,12 +642,10 @@ impl ContentPack {
         self.technologies.get(id)
     }
 
-    /// Look up a resource type definition, returning `None` for unknown types.
     pub fn get_resource_type(&self, resource_type_id: &str) -> Option<&ResourceTypeDef> {
         self.resource_types.get(resource_type_id)
     }
 
-    /// Entity type IDs spawned as kinetic projectiles, authored on kinetic attacks.
     pub fn projectile_entity_type_ids(&self) -> HashSet<&str> {
         self.entity_types
             .values()
@@ -1069,7 +853,6 @@ fn validate_technologies(
     Ok(())
 }
 
-/// Verify that upgrades form a one-way, content-valid progression graph.
 fn validate_upgrades(entity_types: &HashMap<String, EntityTypeDef>) -> Result<()> {
     for (source_id, source) in entity_types {
         let mut targets = HashSet::new();
@@ -1130,7 +913,6 @@ fn validate_upgrades(entity_types: &HashMap<String, EntityTypeDef>) -> Result<()
     Ok(())
 }
 
-/// Compute the SHA256 canonical definition hash (activation uses the whole manifest).
 fn canonical_hash(
     entity_types: &HashMap<String, EntityTypeDef>,
     resource_types: &HashMap<String, ResourceTypeDef>,
@@ -1238,8 +1020,6 @@ fn validate_gameplay_content(
                     .iter().all(|v| v.is_finite() && *v >= 0.0), "entity {id}: invalid radiation");
         }
     }
-    // The web client receives one generated projectile constant, so content may
-    // only name one kinetic projectile type across all attacks.
     let mut projectile_ids: Vec<&str> = entities.values()
         .filter_map(|def| def.combat.as_ref())
         .flat_map(|combat| combat.attacks.iter())
@@ -1703,7 +1483,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn regeneration_schema_rejects_invalid_parameters_and_depletion_targets() {
         let pack = ContentPack::load(&std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1735,7 +1514,6 @@ mod tests {
         assert!(serde_json::from_value::<ResourceNodeDef>(json).is_err());
     }
 
-
     #[test]
     fn loads_explicit_fog_memory_policy() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -1758,7 +1536,6 @@ mod tests {
         })).map(|_| ())
     }
 
-    /// Validate one actor against the shipped pack's other definitions.
     fn validate_colonize(actor: &EntityTypeDef, pack: &ContentPack) -> Result<()> {
         let mut entity_types = pack.entity_types.clone();
         entity_types.insert("actor".into(), actor.clone());
@@ -1790,7 +1567,6 @@ mod tests {
         assert!(planet_builds.contains(&"planet_ice"));
         assert!(planet_builds.contains(&"dead_planet_blue"));
 
-        // The option is optional and omitted options do not serialize.
         let plain: EntityTypeDef = serde_yaml::from_str(
             "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\n",
         ).unwrap();
@@ -1862,7 +1638,6 @@ mod tests {
         );
         assert!(unknown_field.is_err(), "colonize options reject unknown fields");
 
-        // The pack loader runs the same validation as startup on minimal types.
         let actor: EntityTypeDef = serde_yaml::from_str(
             "fog_memory: forget_when_hidden\nspeed: 0\nstop_radius: 1\nmass: 1\nhealth: 1\ncolonizes:\n  entity_type_id: planet_blue\n  becomes: planet_blue_inhabitated\n  duration_seconds: 5\n  range: 100\n",
         )
@@ -1877,7 +1652,6 @@ mod tests {
         assert!(ContentPack::from_definitions(definitions(&actor)).is_ok());
         let mut invalid = actor.clone();
         invalid.colonizes.as_mut().unwrap().entity_type_id = "missing_planet".into();
-        // `from_definitions` adds context, so format the whole source chain.
         let error = format!("{:#}", ContentPack::from_definitions(definitions(&invalid)).unwrap_err());
         assert!(error.contains("colonizes unknown type"), "unexpected error: {error}");
     }
@@ -1893,7 +1667,6 @@ mod tests {
             let error = validate_entity(&def).unwrap_err().to_string();
             assert!(error.contains("hull_radius"), "unexpected error: {error}");
         }
-        // JSON cannot carry non-finite numbers; validate those directly.
         for radius in [f32::NAN, f32::INFINITY] {
             def.hull_radius = radius;
             let error = validate_gameplay_content(
@@ -1929,8 +1702,6 @@ mod tests {
             .unwrap_err().to_string();
         assert!(error.contains("projectile entity_type_id"), "unexpected error: {error}");
 
-        // One kinetic projectile type only: the web client receives a single
-        // generated constant and cannot classify a second projectile type.
         let mut split = pack.entity_types.clone();
         let second = {
             let fighter = split.get_mut("kinetic_fighter").unwrap();
@@ -1990,3 +1761,4 @@ mod tests {
         assert!(message.contains("entity_type_id"), "unexpected error: {message}");
     }
 }
+

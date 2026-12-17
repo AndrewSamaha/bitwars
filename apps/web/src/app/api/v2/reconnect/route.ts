@@ -10,36 +10,6 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_GAME_ID = "demo-001";
 
-/**
- * M2 Reconnect Handshake Endpoint
- *
- * GET /api/v2/reconnect
- *
- * Returns the server-side tracking state for the authenticated player so the
- * client can reconcile its local intent queue after a reconnect without
- * duplicating or skipping intents.
- *
- * Response shape:
- * {
- *   server_tick:                number,   // tick from the latest snapshot metadata
- *   protocol_version:          number,   // engine protocol major
- *   content_version:           string,   // M4: xxh3 hex hash of content pack ("" if none)
- *   player_id:                 string,   // M7: current player id (for resource ledger display)
- *   last_processed_client_seq: number,   // last client_seq the server applied for this player
- *   active_intents: [                    // per-entity active intents belonging to this player
- *     {
- *       entity_id:      number,
- *       intent_id:      string,          // dashed UUID
- *       client_cmd_id:  string,          // dashed UUID
- *       player_id:      string,
- *       started_tick:   number,
- *       intent_kind:    string,          // move|attack|build|collect
- *       move_target?:   { x:number, y:number },
- *     },
- *     ...
- *   ]
- * }
- */
 export async function GET() {
   try {
     const { auth, res } = await requireAuthOr401();
@@ -55,7 +25,6 @@ export async function GET() {
     const runtimeValue = await redis.get(`rts:match:${GAME_ID}:runtime`);
     const gameRuntime = runtimeValue ? JSON.parse(runtimeValue) : {};
 
-    // Read server_tick from the latest snapshot metadata
     const snapshotMetaKey = `snapshot_meta:${GAME_ID}`;
     const meta: Record<string, string> = await (redis as any).hgetall(snapshotMetaKey) ?? {};
     const serverTick = Number(meta?.tick ?? 0);
@@ -63,12 +32,10 @@ export async function GET() {
     const acceptedContent = await readAcceptedContent();
     const contentVersion: string = acceptedContent?.content_revision ?? "";
 
-    // Read last_processed_client_seq for this player
     const playerSeqKey = `rts:match:${GAME_ID}:player_seq`;
     const seqVal: string | null = await (redis as any).hget(playerSeqKey, playerId);
     const lastProcessedClientSeq = seqVal ? Number(seqVal) : 0;
 
-    // Read per-entity active intents, filter to this player
     const activeIntentsKey = `rts:match:${GAME_ID}:active_intents`;
     const allFields: Record<string, string> = await (redis as any).hgetall(activeIntentsKey) ?? {};
 
@@ -125,7 +92,6 @@ export async function GET() {
           });
         }
       } catch {
-        // Skip malformed entries
       }
     }
 
@@ -160,3 +126,4 @@ export async function GET() {
     return NextResponse.json({ error: e?.message ?? String(e) }, { status: 500 });
   }
 }
+

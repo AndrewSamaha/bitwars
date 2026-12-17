@@ -2,7 +2,6 @@ import { ColonizeRejectionReason as Reason } from "@bitwars/shared/gen/intent_pb
 import type { Entity } from "@/features/gamestate/world";
 import type { EntityTypeDef } from "@/features/content/contentManager";
 
-/** Presentation-only preflight from player-visible server state. Acceptance is always the engine's. */
 export function colonizeBlocker(
   actor: Entity | undefined, target: Entity | undefined,
   definition: EntityTypeDef | undefined, playerId: string | null | undefined,
@@ -51,3 +50,4 @@ export function planetColonizableHint(planet: Entity, entities: Entity[], getDef
   if (planet.entity_type_id !== "planet_blue" || planet.remembered) return false;
   return entities.some(actor => colonizeBlocker(actor, planet, getDefinition(actor.entity_type_id ?? ""), playerId) === null);
 }
+

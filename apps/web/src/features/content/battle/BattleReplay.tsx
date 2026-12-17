@@ -15,7 +15,6 @@ function replayAt(frames: Frame[], tick: number, tps: number): BoardReplay {
   if (!current) return { hulls: [], shots: [], effects: [] };
   const next = frames[index + 1];
   const effects: BoardReplay["effects"] = [];
-  // Rebuild effects from the timeline every time, including backward seeks.
   if (tick > 0) {
     const window = Math.max(1, Math.min(24, tps * 0.28));
     const last = Math.min(alpha > 0 ? index + 1 : index, frames.length - 1);
@@ -74,8 +73,6 @@ export default function BattleReplay({ draft, units, ready, frames }: { draft: D
     let last = performance.now();
     let request: number;
     function animate(now: number) {
-      // The first animation frame can carry a timestamp earlier than the
-      // effect's setup time; never step the cursor backward below tick 0.
       const elapsed = Math.min(100, Math.max(0, now - last));
       last = now;
       setCursor(tick => Math.min(ready.last_tick, Math.max(0, tick + elapsed * ready.tps * speed / 1000)));
@@ -129,3 +126,4 @@ export default function BattleReplay({ draft, units, ready, frames }: { draft: D
     </div>
   </section>;
 }
+

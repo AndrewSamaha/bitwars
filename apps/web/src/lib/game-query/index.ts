@@ -72,7 +72,6 @@ export function getGameId(): string {
   return getEnv("GAME_ID", DEFAULT_GAME_ID);
 }
 
-/** Temporary development gate for external game-query endpoints. */
 export function assertGameQueryAccess(): void {
   if (["1", "true"].includes(getEnv("GAME_QUERY_REQUIRE_AUTH", "false").toLowerCase())) {
     throw new Error("Game-query M2M authentication is required but not implemented");
@@ -98,7 +97,6 @@ export function isScriptOwnerId(ownerId: string): boolean {
   return /^[a-zA-Z0-9_-]{1,128}$/.test(ownerId);
 }
 
-/** Latest authoritative state, for server-side tools rather than the live UI stream. */
 export async function getCurrentSnapshot(gameId = getGameId()): Promise<Snapshot | null> {
   const data = await (redis as any).getBuffer?.(gameQueryKeys(gameId).snapshot) as Buffer | null | undefined;
   return data ? decodeSnapshotBinary(data) : null;
@@ -128,7 +126,6 @@ export async function getGameplayEvents(
       const { recipients: _recipients, ...visibleEvent } = event;
       events.push({ event_id: entry.id, ...visibleEvent });
     } catch {
-      // Ignore malformed history records rather than breaking reconnect.
     }
   }
   return {
@@ -146,7 +143,6 @@ export async function getScriptDebugState(ownerId: string, gameId = getGameId())
     try {
       snapshot = JSON.parse(data);
     } catch {
-      // A malformed debug record should not make the terminal unusable.
     }
   }
   return { enabled: setting === "1", snapshot };
@@ -156,7 +152,7 @@ export async function setScriptDebugEnabled(ownerId: string, enabled: boolean, g
     await redis.set(gameQueryKeys(gameId).scriptDebugEnabled(ownerId), enabled ? "1" : "0", "EX", 3600);
 }
 
-/** Enqueue an explicit development request; the engine creates the entities on its next tick. */
 export async function enqueueRaiderSpawn(count: number, gameId = getGameId()) {
   await redis.rpush(gameQueryKeys(gameId).pendingRaiderSpawns, String(count));
 }
+

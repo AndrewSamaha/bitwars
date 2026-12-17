@@ -1,4 +1,3 @@
-//! Offline response-loss injection at the real transaction/publication planning seam.
 use super::*;
 use std::collections::HashMap;
 
@@ -77,8 +76,6 @@ struct Sink {
     published: HashMap<Vec<u8>, pb::ConvoyOrderState>,
 }
 impl Sink {
-    // Execute the production RESP transaction in memory, then optionally lose
-    // its response. No Redis connection, duplicate editor or recovery model.
     fn persist(
         &mut self,
         updates: &[pb::ConvoyOrderState],
@@ -158,7 +155,6 @@ fn lost_response_then_retire(replace: bool, lose_persistence: bool) {
     }
     assert_eq!(sink.published.len(), 1);
     assert_eq!(sink.hashes["roots"].len(), 1);
-    // Only the successful channel is acknowledged. Detach member 2 to newer work.
     manager.finish(2);
     manager.detach_convoy_member(2);
     activate(&mut manager, 2, 9);
@@ -200,7 +196,6 @@ fn lost_response_then_retire(replace: bool, lose_persistence: bool) {
         }],
         "an unacknowledged creation may already have reached its owner"
     );
-    // Deletions/removals can also commit with a lost response. Both retry.
     assert!(sink.persist(&updates, &removed, &members, true).is_err());
     assert!(sink.publish(&removal, true).is_err());
     let (updates2, removed2, members2) = manager.convoy_persistence_changes();
@@ -211,7 +206,6 @@ fn lost_response_then_retire(replace: bool, lose_persistence: bool) {
         removal2.convoy_order_removals,
         removal.convoy_order_removals
     );
-    // Exercise the two acknowledgement orders; one channel must not clear the other.
     if replace {
         sink.publish(&removal2, false).unwrap();
         manager.acknowledge_convoy_changes(&removal2);
@@ -265,3 +259,4 @@ fn committed_publication_with_lost_response_remains_retirable_after_completion()
 fn committed_publication_with_lost_response_remains_retirable_after_replacement() {
     lost_response_then_retire(true, false);
 }
+

@@ -2,8 +2,6 @@ import { loader } from "@monaco-editor/react";
 
 let initialization: Promise<void> | undefined;
 
-// Load one local Monaco instance before mounting any editors. In particular,
-// configure the workers before Monaco can try to initialize a language service.
 export function initializeMonaco(): Promise<void> {
   if (!initialization) {
     window.MonacoEnvironment = {
@@ -29,3 +27,4 @@ export function initializeMonaco(): Promise<void> {
   }
   return initialization;
 }
+

@@ -1,21 +1,13 @@
-/**
- * M5.2: deterministic procedural background grid and starfield inputs.
- * Pure functions of cell coordinates + SEED only. No Date, no Math.random().
- */
 
 export const CELL_SIZE = 1200;
 export const SEED = 0xb1_74_75_35;
 
-/** Screen-space sample grid step (pixels). Bigger = faster, more low-fi. */
 export const SAMPLE_SPACING = 10;
 
-/** Squared-distance gap below which we treat sample as on a Voronoi edge (draw border). */
 export const EDGE_THRESHOLD_SQ = 80_000;
 
-/** Color for Voronoi border dots (screen-space overlay). */
 export const BORDER_COLOR = 0x4a_55_66;
 
-/** Fixed palette (hex). Sector color = palette[hash(sectorId) % palette.length]. */
 export const DEFAULT_PALETTE = [
   0x2d_3a_4a,
   0x3d_4e_5e,
@@ -27,7 +19,6 @@ export const DEFAULT_PALETTE = [
   0x28_38_48,
 ] as const;
 
-/** Deterministic 32-bit mix from (cellX, cellY, seed). Integer-only. */
 function cellHash(cellX: number, cellY: number, seed: number): number {
   const x = (cellX | 0) >>> 0;
   const y = (cellY | 0) >>> 0;
@@ -36,10 +27,6 @@ function cellHash(cellX: number, cellY: number, seed: number): number {
   return (h >>> 0) & 0x7fff_ffff;
 }
 
-/**
- * Deterministic offset (u, v) in [0, 1) for cell (cellX, cellY).
- * Derived from integer hash only.
- */
 function cellOffset(cellX: number, cellY: number, seed: number): { u: number; v: number } {
   const h = cellHash(cellX, cellY, seed);
   const u = (h & 0xffff) / 65536;
@@ -47,7 +34,6 @@ function cellOffset(cellX: number, cellY: number, seed: number): { u: number; v:
   return { u, v };
 }
 
-/** Independent avalanche-mixed samples for star counts and each position axis. */
 function starSample(cellX: number, cellY: number, seed: number, stream: number): number {
   let h = Math.imul(cellX, 0x9e3779b1) ^ Math.imul(cellY, 0x85ebca77)
     ^ seed ^ Math.imul(stream, 0xc2b2ae3d);
@@ -56,7 +42,6 @@ function starSample(cellX: number, cellY: number, seed: number, stream: number):
   return ((h ^ (h >>> 16)) >>> 0) / 0x1_0000_0000;
 }
 
-/** Capped geometric count: 40% empty cells, with a decreasing tail up to 10. */
 export function getStarCountForCell(cellX: number, cellY: number, seed: number): number {
   const sample = starSample(cellX, cellY, seed, 0);
   return Math.min(10, Math.floor(Math.log1p(-sample) / Math.log(0.6)));
@@ -74,10 +59,6 @@ export function getStarForCell(
   return { x: (cellX + x) * cellSize, y: (cellY + y) * cellSize };
 }
 
-/**
- * World position of the Voronoi site for cell (cellX, cellY).
- * site = ((cellX + u) * S, (cellY + v) * S).
- */
 export function getSiteForCell(
   cellX: number,
   cellY: number,
@@ -93,10 +74,6 @@ export function getSiteForCell(
 
 export type SectorId = { cx: number; cy: number };
 
-/**
- * Sector at world point (x, y): the cell that owns the nearest site in the 3×3 neighborhood.
- * Returns the winning (cellX, cellY).
- */
 export function getSectorAt(
   x: number,
   y: number,
@@ -126,10 +103,6 @@ export function getSectorAt(
   return bestCell;
 }
 
-/**
- * Nearest and second-nearest squared distances from world point to Voronoi sites.
- * Used for edge test: (d2 - d1) small → near boundary.
- */
 export function getVoronoiDistancesAt(
   xWorld: number,
   yWorld: number,
@@ -163,16 +136,12 @@ export function getVoronoiDistancesAt(
   return { d1Sq, d2Sq };
 }
 
-/** Deterministic numeric hash for sector ID (for palette index). Integer-only. */
 function sectorIdHash(cx: number, cy: number): number {
   const x = (cx | 0) >>> 0;
   const y = (cy | 0) >>> 0;
   return ((x * 31 + y) * 127 + SEED) >>> 0;
 }
 
-/**
- * Hex color for a sector. palette[hash(sectorId) % palette.length].
- */
 export function getSectorColor(
   sector: SectorId,
   palette: readonly number[],
@@ -186,11 +155,6 @@ export type WorldAABB = { minX: number; minY: number; maxX: number; maxY: number
 
 type PointLike = { x: number; y: number };
 
-/**
- * Visible world AABB from camera transform and screen size.
- * Transforms four screen corners with camera.toLocal and takes min/max.
- * Adds margin so panning doesn't reveal empty edges.
- */
 export function getViewportWorldAABB(
   camera: { toLocal: (p: PointLike) => PointLike },
   screenWidth: number,
@@ -222,9 +186,6 @@ export function getViewportWorldAABB(
   };
 }
 
-/**
- * Cell range (inclusive) that covers the given world AABB, with optional extra margin in cells.
- */
 export function getVisibleCellRange(
   aabb: WorldAABB,
   cellSize: number,
@@ -236,3 +197,4 @@ export function getVisibleCellRange(
   const maxCy = Math.floor(aabb.maxY / cellSize) + marginCells;
   return { minCx, maxCx, minCy, maxCy };
 }
+

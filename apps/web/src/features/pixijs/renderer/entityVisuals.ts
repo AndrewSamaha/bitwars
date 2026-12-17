@@ -59,7 +59,6 @@ async function loadBundle(id: string, hashes: EntityContentHashes): Promise<Bund
     for (const url of objectUrls) URL.revokeObjectURL(url);
   };
   try {
-    // Settle all fetch/decode jobs before disposing a failed bundle.
     const loaded = await Promise.allSettled(Object.entries(hashes.files).map(async ([file, expected]) => {
       if (ASSET_FILES[file] !== true || !/^[a-z0-9_-]+$/i.test(id) || !/^[a-f0-9]{64}$/.test(expected)) {
         throw assetError(id, hashes, file, "invalid_bundle_file", `Invalid asset manifest file ${id}/${file}`);
@@ -153,7 +152,6 @@ function releaseBundleLease(key: string, lease: BundleLease): void {
   }, () => {});
 }
 
-/** Fragments share a texture source after the entity sprite has been replaced. */
 export function retainGameEntityTexture(texture: Texture): () => void {
   const entry = leaseBySource.get(texture.source);
   if (!entry) return () => {};
@@ -207,14 +205,12 @@ function addPlayerColorSprites(visual: EntityVisual, textureCache: EntityTexture
   visual.playerColorSprites = { primary, secondary };
 }
 
-/** The camera/world transform used by the live game and isolated Pixi labs. */
 export function createGameWorldContainer() {
   const worldContainer = new Container();
   worldContainer.scale.set(GAME_WORLD_SCALE);
   return worldContainer;
 }
 
-/** Live caches use immutable manifests; explicit ID arrays are isolated art previews. */
 export async function loadGameEntityTextures(
   content: ContentData | readonly string[] = PRELOAD_ENTITY_TYPES,
 ): Promise<EntityTextureCache> {
@@ -240,8 +236,6 @@ export async function loadGameEntityTextures(
     for (const result of loaded) {
       if (result.status !== "fulfilled") continue;
       const [id, bundle] = result.value;
-      // Authored mask/settings-only bundles have no sprite to apply them to.
-      // Verify their immutable bytes but keep the standard fallback visual.
       if (!bundle.texture) continue;
       cache.set(id, bundle.texture);
       cache.bundleKeysByType.set(id, leases.get(id)!.key);
@@ -274,8 +268,6 @@ async function loadPreviewTextures(entityTypeIds: readonly string[]): Promise<En
     try {
       return [id, await Assets.load(`/assets/${id}/idle.png`)] as const;
     } catch {
-      // Content can introduce a server-only entity before bespoke art ships.
-      // Keep the match playable by rendering the standard ship texture.
       return [id, fallback] as const;
     }
   }));
@@ -330,7 +322,6 @@ export function gameEntityBundleKey(cache: EntityTextureCache, typeId: string): 
   return cache.bundleKeysByType.get(typeId) ?? cache.bundleKeysByType.get(DEFAULT_ENTITY_TYPE) ?? "";
 }
 
-/** Create the standard entity container/sprite pair used by GameStage. */
 export function createGameEntityVisual(
   textureCache: EntityTextureCache,
   entityTypeId: string | undefined,
@@ -355,7 +346,6 @@ export function createGameEntityVisual(
   return visual;
 }
 
-/** Keep overlays aligned when an entity changes type through an upgrade. */
 export function setGameEntityVisualType(visual: EntityVisual, textureCache: EntityTextureCache, typeId: string) {
   visual.sprite.texture = getGameEntityTexture(textureCache, typeId);
   if (visual.invariantColorSprite) {
@@ -372,7 +362,7 @@ export function setGameEntityVisualType(visual: EntityVisual, textureCache: Enti
   visual.lastAssetKey = gameEntityBundleKey(textureCache, typeId);
 }
 
-/** Advance an entity visual's optional time-based presentation. */
 export function updateGameEntityVisual(visual: EntityVisual, elapsedMs: number) {
   visual.update?.(elapsedMs);
 }
+

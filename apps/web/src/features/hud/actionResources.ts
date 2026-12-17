@@ -18,7 +18,6 @@ function withinRange(entity: Entity, depot: Entity, range: number): boolean {
   return dx * dx + dy * dy <= range * range;
 }
 
-/** A storage depot is linked only to a living hub of the same owner within that hub's own radius. */
 export function linkedStorageAmount(hub: Entity, resource: string, entities: readonly Entity[], entityTypes: Record<string, LogisticsDefinition>): number {
   const hubDefinition = entityTypes[hub.entity_type_id ?? ""];
   const range = hubDefinition?.depot_range ?? 0;
@@ -34,13 +33,11 @@ export function linkedStorageAmount(hub: Entity, resource: string, entities: rea
   return amount;
 }
 
-/** Physical inventory remains separate from the hub's spendable linked storage. */
 export function spendableResourceAmount(source: Entity, resource: string, entities: readonly Entity[], entityTypes: Record<string, LogisticsDefinition>): number {
   return (source.resources?.find(entry => entry.resource_type === resource)?.amount ?? 0)
     + linkedStorageAmount(source, resource, entities, entityTypes);
 }
 
-/** Include configured resources and any additional stock or shareable resources visible locally. */
 export function resourceDisplayKeys(
   source: Entity | undefined,
   entities: readonly Entity[],
@@ -62,7 +59,6 @@ export function resourceDisplayKeys(
     - (resourceTypes[b]?.order ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b));
 }
 
-/** Prefer a hub over a container, preserving an eligible binding within the same class. */
 export function actionResourceSource(actorId: string, entities: readonly Entity[], entityTypes: Record<string, LogisticsDefinition>): Entity | undefined {
   const actor = entities.find(e => String(e.id) === actorId);
   if (!actor?.owner_player_id || !liveOwned(actor, actor.owner_player_id)) return undefined;
@@ -107,3 +103,4 @@ export function canAffordAction(actorId: string, entities: readonly Entity[], en
   const source = actionResourceSource(actorId, entities, entityTypes);
   return Object.entries(costs).every(([resource, cost]) => (source ? spendableResourceAmount(source, resource, entities, entityTypes) : 0) + 1e-9 >= cost);
 }
+

@@ -8,7 +8,6 @@ export type Expression =
   | { kind: "binary"; op: string; left: Expression; right: Expression }
   | { kind: "call"; name: "sum" | "max"; argument: Expression };
 
-// Recursive descent keeps expressions independent of JavaScript execution.
 export function parseExpression(source: string): Expression {
   if (source.length > 4096)
     throw new Error("Expression exceeds 4096 characters");
@@ -289,3 +288,4 @@ export const balanceExamples = [
     yaml: "version: 1\nid: maintenance-by-entity\nname: Maintenance by entity\nvisualization_type: bar_chart\nvalue:\n  expression: sum(maintenance_cost_per_minute.*)\n  label: Maintenance per minute\norder: descending\n",
   },
 ];
+

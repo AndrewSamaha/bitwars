@@ -22,7 +22,6 @@ type ExpectedPanCodes = {
 type ExpectedPanCode = ExpectedPanCodes[keyof ExpectedPanCodes][number];
 type _PanAliases = Assert<Equal<typeof panCodes, ExpectedPanCodes>>;
 
-// Compiled by typecheck, not executed. Payload contracts live with the owner.
 export function checkInputActionContract(token: "buildOption" | "selectOnly", code: string) {
   const activateEntity = (_id: EntityActionId) => {};
   const panelActions = {
@@ -89,3 +88,4 @@ export function checkInputActionContract(token: "buildOption" | "selectOnly", co
   // @ts-expect-error Default glyphs are readonly.
   hudKeys.entity["entity.move"] = "m";
 }
+

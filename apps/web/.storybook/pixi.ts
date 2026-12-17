@@ -1,9 +1,5 @@
 import { Application, type ApplicationOptions } from "pixi.js";
 
-/**
- * Shared Pixi setup for Storybook labs. Match the game's high-DPI renderer
- * settings so a visual tuned in a story has the same canvas density on screen.
- */
 export async function createPixiStoryApplication(options: Partial<ApplicationOptions>) {
   const app = new Application();
   await app.init({
@@ -14,3 +10,4 @@ export async function createPixiStoryApplication(options: Partial<ApplicationOpt
   });
   return app;
 }
+

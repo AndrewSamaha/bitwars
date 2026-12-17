@@ -36,7 +36,6 @@ async function boundedJson(request: NextRequest): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-/** Client-observed pre-submit refusals, not authoritative intent rejections. */
 export async function POST(request: NextRequest) {
   const { auth, res } = await requireAuthOr401();
   if (res) return res;
@@ -69,8 +68,6 @@ export async function POST(request: NextRequest) {
   if (!snapshot) return NextResponse.json({ error: "snapshot unavailable" }, { status: 503 });
   const actor = snapshot.entities.find(entity => entity.id === BigInt(entityId));
   if (!actor || actor.ownerPlayerId !== playerId) return NextResponse.json({ error: "actor not owned" }, { status: 403 });
-  // Discovery is the authoritative collection-source set; knowledge entries
-  // may be absent in checkpoints predating last-known observations.
   let discovered: unknown;
   try { discovered = JSON.parse(snapshot.discoveredEntitiesJson || "{}"); }
   catch { discovered = {}; }
@@ -96,7 +93,6 @@ export async function POST(request: NextRequest) {
   if (snapshotRun !== currentRun || snapshotTick !== snapshot.tick.toString()) {
     return NextResponse.json({ error: "snapshot changed; wait for the new snapshot" }, { status: 409 });
   }
-  // A per-actor server guard bounds deliberately noisy clients; browser-side dedupe is by blocked transition.
   const throttleKey = `rts:match:${gameId}:collection_routing_blocked:${playerId}:${entityId}`;
   const accepted = await redis.set(throttleKey, "1", "EX", 2, "NX");
   if (!accepted) return NextResponse.json({ ok: true, recorded: false });
@@ -110,3 +106,4 @@ export async function POST(request: NextRequest) {
   const eventId = await redis.xadd(gameQueryKeys(gameId).gameplayEvents, "MAXLEN", "~", 100000, "*", "data", JSON.stringify(event));
   return NextResponse.json({ ok: true, recorded: true, event_id: eventId });
 }
+

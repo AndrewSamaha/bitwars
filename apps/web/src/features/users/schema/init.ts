@@ -5,7 +5,6 @@ import { Command } from "ioredis";
 export async function createPlayerIndex() {
     try {
       await redis.sendCommand(new Command('FT.INFO', [PLAYER_INDEX]));
-      // index exists
     } catch {
       await redis.sendCommand(new Command('FT.CREATE', [
         PLAYER_INDEX,

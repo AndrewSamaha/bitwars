@@ -16,7 +16,6 @@ function countWorldEntities(): number {
       return n;
     }
   } catch {}
-  // Fallback: try common queries to approximate
   try {
     let n = 0;
     for (const _ of w.with?.("id") ?? []) n++;
@@ -48,3 +47,4 @@ export default function EcsEntityCount({ intervalMs = 500 }: { intervalMs?: numb
     </div>
   );
 }
+

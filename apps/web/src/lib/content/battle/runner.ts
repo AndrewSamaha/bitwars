@@ -5,11 +5,10 @@ import { CONTENT_ROOT, contentSha256 } from "../contentRevisionFiles";
 import { battleError } from "./access";
 
 export const BATTLE_REVISION_ROOT = path.join(CONTENT_ROOT, ".battle-revisions");
-// Keep in sync with Rust's battle::draft::load_revision.
 const MIB = 1024 * 1024;
 export const BATTLE_REVISION_LIMITS = { manifestBytes: MIB / 2, assetBytes: 2 * MIB, totalAssetBytes: 16 * MIB };
 export const MAX_DRAFT_BYTES = 128 * 1024;
-const MAX_RESPONSE = 256 * 1024 + 4; // Body plus three status digits and newline.
+const MAX_RESPONSE = 256 * 1024 + 4;
 
 export async function boundedBody(request: Request, limit: number) {
   const declared = Number(request.headers.get("content-length"));
@@ -88,3 +87,4 @@ export async function runnerRequest(owner: string, command: Command, signal: Abo
     return battleError(503, "runner_unavailable", "Battle runner unavailable. Check the @bitwars/battle-runner dev task and retry.");
   }
 }
+

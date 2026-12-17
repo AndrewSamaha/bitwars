@@ -97,8 +97,6 @@ function setup(viewer: string) {
   const destroy = vi.fn();
   Object.assign(entity(1)!, { sprite: { destroy } });
   const errors = vi.fn();
-  // Run actual protobuf decoding, JSON mapping, and per-viewer projection before
-  // delivering the SSE event to the bridge, not just to its lifecycle presenter.
   const send = async (record: EventsStreamRecord) => {
     const write = vi.fn(async (frame: string) => {
       const type = frame.match(/^event: (.*)$/m)![1]!;
@@ -239,3 +237,4 @@ it("applies explicit supply clears while sparse omissions retain existing deposi
   expect(h.exploded).not.toHaveBeenCalled();
   expect(h.completed).not.toHaveBeenCalled();
 });
+

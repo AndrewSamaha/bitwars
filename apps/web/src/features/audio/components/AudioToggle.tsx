@@ -9,7 +9,6 @@ const getAudioSnapshot = () => audio.getStatus();
 const SERVER_AUDIO_STATUS = { muted: true, musicPlaying: false };
 const getServerAudioSnapshot = () => SERVER_AUDIO_STATUS;
 
-/** Master music/SFX toggle. Its click is also the user gesture that unlocks audio. */
 export function AudioToggle() {
   const { muted, musicPlaying } = useSyncExternalStore(
     subscribeToAudio,
@@ -24,8 +23,6 @@ export function AudioToggle() {
       return;
     }
 
-    // Start the Web Audio unlock request and playback while this direct user
-    // gesture is still active; do not defer either behind an awaited promise.
     void audio.unlock().catch(() => audio.setMuted(true));
     audio.setMuted(false);
     if (!audio.isPlayingMusic()) audio.playMusic();
@@ -46,3 +43,4 @@ export function AudioToggle() {
     </button>
   );
 }
+

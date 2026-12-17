@@ -1,4 +1,3 @@
-//! Authoritative discovery and last-seen values survive sensor loss and checkpoints.
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
@@ -11,8 +10,6 @@ use crate::{
     spawn_config::is_player_owner,
 };
 
-/// Keep collection's monotonic discovery API and legacy JSON independently of
-/// observations, which may legitimately be forgotten.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct Discoveries {
@@ -48,7 +45,6 @@ impl Discoveries {
         }).collect()
     }
 
-    /// Restoring never consults live entities, including hidden survivors.
     pub fn restore_knowledge(&mut self, players: Vec<pb::PlayerKnowledge>, checkpoint_tick: u64) {
         self.players.clear();
         for player in players {
@@ -76,7 +72,6 @@ impl Discoveries {
         }));
     }
 
-    /// Called only after successful delta publication; failed writes retain dirt.
     pub fn acknowledge_changes(&mut self) {
         for knowledge in self.players.values_mut() {
             knowledge.dirty.clear();
@@ -99,7 +94,6 @@ impl Knowledge {
             observation.pos = entity.pos;
             self.dirty.insert(entity.id);
         }
-        // Exact for checkpoints, without publishing unchanged visible entities.
         observation.last_seen_tick = tick;
         self.removed.remove(&entity.id);
     }
@@ -151,7 +145,6 @@ impl Default for Visibility {
 }
 
 impl Visibility {
-    /// Test only the remembered position/type, never the hidden entity's values.
     fn covers(&self, observation: &pb::EntityObservation, content: &ContentPack) -> bool {
         let Some(pos) = observation.pos.as_ref() else { return false; };
         let target_range = content.get(&observation.entity_type_id)
@@ -162,7 +155,6 @@ impl Visibility {
             (sensor.x - pos.x).powi(2) + (sensor.y - pos.y).powi(2) <= radius * radius
         };
         if target_range > CELL_SIZE {
-            // Sparse wide targets avoid enumerating thousands of empty cells.
             (0..self.sensors.len()).any(contains)
         } else {
             if self.coverage.at(pos.x, pos.y).chain(self.wide.iter().copied()).any(&contains) {
@@ -173,8 +165,6 @@ impl Visibility {
     }
 }
 
-/// One spatial discovery pass includes already-discovered targets. Borrow world
-/// data; only visible indices and compact sensor positions are materialized.
 fn visibility<'a>(state: &'a GameState, content: &ContentPack) -> BTreeMap<&'a str, Visibility> {
     let mut points = SpatialIndex::new();
     let mut extended = SpatialIndex::new();
@@ -225,8 +215,6 @@ fn visibility<'a>(state: &'a GameState, content: &ContentPack) -> BTreeMap<&'a s
     players
 }
 
-/// Collection may refresh monotonic discovery before accepting a route, without
-/// advancing last-seen values in the middle of a simulation tick.
 pub fn update(state: &mut GameState, content: &ContentPack) {
     let players = visibility(state, content);
     let discovered: Vec<_> = players.into_iter().map(|(owner, player)| {
@@ -237,10 +225,7 @@ pub fn update(state: &mut GameState, content: &ContentPack) {
     }
 }
 
-/// Run after movement and destruction, once per simulation tick, even offline.
 pub fn observe(state: &mut GameState, content: &ContentPack) {
-    // Split the borrow so visibility can borrow immutable world data while
-    // knowledge is updated in-place, without cloning historic observations.
     let mut discoveries = std::mem::take(&mut state.discovered_entities);
     let players = visibility(state, content);
     for (owner, player) in &players {
@@ -250,7 +235,6 @@ pub fn observe(state: &mut GameState, content: &ContentPack) {
         for i in &player.seen {
             let entity = &state.entities[*i];
             history.insert(entity.id);
-            // Acquisition uses the previous tick's visibility, not source order.
             if previous_visible.contains(&entity.id) { knowledge.visible.insert(entity.id); }
             knowledge.observe(entity, state.tick);
         }
@@ -260,14 +244,11 @@ pub fn observe(state: &mut GameState, content: &ContentPack) {
             if player.covers(observation, content) {
                 forgotten.push(*id);
             } else if previous_visible.contains(id) {
-                // Final visible tick is needed when this sighting becomes hidden.
                 knowledge.dirty.insert(*id);
             }
         }
         for id in forgotten { knowledge.forget(id); }
     }
-    // Players with no remaining units retain hidden memories, including unseen
-    // destruction; losing all sensors is not evidence of absence.
     for (owner, knowledge) in &mut discoveries.players {
         if !players.contains_key(owner.as_str()) {
             knowledge.dirty.append(&mut knowledge.visible);
@@ -276,8 +257,6 @@ pub fn observe(state: &mut GameState, content: &ContentPack) {
     state.discovered_entities = discoveries;
 }
 
-/// Coverage at a sub-tick impact uses actual sensor motion, never last-seen
-/// knowledge. Build before removing any casualties from the projectile sweep.
 pub(super) struct ImpactSensors<'a> {
     sources: Vec<(&'a str, Motion, f64)>,
 }
@@ -320,9 +299,6 @@ impl<'a> ImpactSensors<'a> {
     }
 }
 
-/// Players that already knew the victim at tick start. Impact-time coverage is
-/// the precision layer for sub-tick motion; prior published visibility is added
-/// so an interpolated impact just outside coverage still reports the kill.
 pub(super) fn prior_visibility_witnesses(state: &GameState, id: u64) -> BTreeSet<String> {
     state.discovered_entities.players.iter()
         .filter(|(_, knowledge)| knowledge.visible.contains(&id))
@@ -330,13 +306,9 @@ pub(super) fn prior_visibility_witnesses(state: &GameState, id: u64) -> BTreeSet
         .collect()
 }
 
-/// Rare destruction paths can invalidate a moved victim at its witnessed death
-/// position rather than guessing from the previous tick's remembered location.
 fn destruction_witnesses(state: &GameState, content: &ContentPack, victim: &pb::Entity) -> BTreeSet<String> {
     let mut witnesses = BTreeSet::new();
     if is_player_owner(&victim.owner_player_id) { witnesses.insert(victim.owner_player_id.clone()); }
-    // Previous published visibility still witnesses a destruction when the
-    // observing sensor is itself destroyed during this same simulation tick.
     for (owner, knowledge) in &state.discovered_entities.players {
         if knowledge.visible.contains(&victim.id) { witnesses.insert(owner.clone()); }
     }
@@ -370,7 +342,6 @@ pub(super) fn forget_witnessed(state: &mut GameState, id: u64, witnesses: &BTree
     }
 }
 
-/// Before removal, borrow the target and its sensors rather than cloning it.
 pub fn forget_self_destruct(state: &mut GameState, content: &ContentPack, owner: &str, id: u64) {
     let Some(victim) = state.entities.iter()
         .find(|entity| entity.id == id && entity.owner_player_id == owner && entity.health > 0.0) else { return; };
@@ -560,7 +531,6 @@ mod tests {
         observe(&mut state, &content);
         assert!(!state.discovered_entities.players["alice"].observations.contains_key(&2));
         assert_eq!(changes(&state).player_knowledge_updates[0].removed_entity_ids, vec![2]);
-        // Collection discovery remains monotonic even after a sighting is disproven.
         assert!(state.discovered_entities["alice"].contains(&2));
     }
 
@@ -610,7 +580,6 @@ mod tests {
         assert!(state.discovered_entities.players["alice"].visible.contains(&2));
         let impact = Impact { fraction: 0.5, position: (100.0, 0.0) };
 
-        // A Move snap happened before the interval; previous visibility is stale.
         state.entities[0].pos.as_mut().unwrap().x = 20_000.0;
         let starts = std::collections::HashMap::from([
             (1, state.entities[0].pos.unwrap()), (2, state.entities[1].pos.unwrap()),
@@ -618,7 +587,6 @@ mod tests {
         let sensors = ImpactSensors::new(&state, &content, &starts, &std::collections::HashMap::new());
         assert!(!sensors.witnesses(impact, 0.0).contains("alice"));
 
-        // An in-range sensor killed by another shot still witnesses this sweep.
         state.entities[0].pos.as_mut().unwrap().x = 200.0;
         state.entities[0].health = 0.0;
         let starts = std::collections::HashMap::from([
@@ -646,13 +614,9 @@ mod tests {
             (1, start), (2, state.entities[1].pos.unwrap()),
         ]);
 
-        // Alice reaches her stop boundary at 20% of the tick; at impact time
-        // she is at x=700, outside sensor range of the hit at x=100.
         let sensors = ImpactSensors::new(&state, &content, &starts, &clamped);
         assert!(!sensors.witnesses(impact, 0.0).contains("alice"));
 
-        // Treating the same displacement as linear over the tick would place
-        // her at x=350 and falsely report coverage.
         let sensors = ImpactSensors::new(&state, &content, &starts, &std::collections::HashMap::new());
         assert!(sensors.witnesses(impact, 0.0).contains("alice"));
     }
@@ -731,7 +695,6 @@ mod tests {
         observe(&mut restored, &content);
         assert_eq!(observation(&restored, "alice", 2).pos.unwrap().x, 100.0);
         assert_eq!(observation(&restored, "alice", 2).last_seen_tick, 100);
-        // Fresh match state carries neither discoveries nor private sightings.
         let (_, fresh) = setup(Vec::new());
         assert!(fresh.discovered_entities.knowledge_for_snapshot().is_empty());
         assert!(fresh.discovered_entities.is_empty());
@@ -837,3 +800,4 @@ mod index_comparison_tests {
         assert_eq!(state.discovered_entities, expected);
     }
 }
+

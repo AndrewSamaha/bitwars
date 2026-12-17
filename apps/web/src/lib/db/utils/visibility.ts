@@ -57,9 +57,7 @@ type DeltaPayload = {
   type: "delta";
   tick: number | string;
   removed_entity_ids?: Array<number | string>;
-  /** Authoritative world removals that must not produce destruction cues. */
   non_destructive_removed_entity_ids?: Array<number | string>;
-  /** Connection-local visibility loss, not an authoritative world removal. */
   hidden_entity_ids?: Array<number | string>;
   updates: StreamEntity[];
   remembered_entity_updates?: EntityObservation[];
@@ -77,7 +75,6 @@ const forClient = (entity: StreamEntity, playerId: string, withinSensors: boolea
   return visible;
 };
 
-/** Projects authoritative state into one player's visible world. */
 export class VisibilityFilter {
   private entities = new Map<string, StreamEntity>();
   private visible = new Set<string>();
@@ -90,7 +87,6 @@ export class VisibilityFilter {
     private technologies: Record<string, TechnologyDef> = {},
   ) {}
 
-  /** Adopt accepted content without changing authoritative observation memory. */
   updateContent(entityTypes: Record<string, EntityType>, technologies: Record<string, TechnologyDef>) {
     this.entityTypes = entityTypes;
     this.technologies = technologies;
@@ -124,8 +120,6 @@ export class VisibilityFilter {
     for (const id of delta.removed_entity_ids ?? []) {
       const key = idOf(id);
       if (wasVisible.has(key)) {
-        // A shot leaving coverage and a shot terminating outside it must
-        // produce the same signal. Missing witness metadata fails closed for shots.
         const witnessed = kineticRemovals?.get(key) ?? (this.entities.get(key)?.entity_type_id !== KINETIC_PROJECTILE_ENTITY_TYPE);
         (witnessed ? removed : hidden).push(id);
       }
@@ -152,14 +146,11 @@ export class VisibilityFilter {
     for (const update of delta.updates) {
       const key = idOf(update.id);
       if (!wasVisible.has(key) || !nowVisible.has(key)) continue;
-      // Sparse deltas usually omit owner_player_id, so use the merged entity
-      // state above when deciding whether this client may receive inventory.
       const entity = this.entities.get(key)!;
       const projected = forClient({ ...update, owner_player_id: entity.owner_player_id }, this.playerId, nowWithinSensors.has(key));
       if (update.owner_player_id === undefined) delete projected.owner_player_id;
       updates.push(projected);
     }
-    // Merge range loss and unwitnessed removal in a canonical order.
     if (hidden.length > 1) hidden.sort();
     this.visible = nowVisible;
     this.withinSensors = nowWithinSensors;
@@ -257,3 +248,4 @@ export class VisibilityFilter {
 
   private ownedTechnologies = new Set<string>();
 }
+

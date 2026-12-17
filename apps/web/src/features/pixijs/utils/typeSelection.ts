@@ -2,7 +2,6 @@ import type { Entity } from "@/features/gamestate/world";
 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
-/** Select current, owned entities whose sprites intersect the viewport. */
 export function selectEntitiesOfTypeInView(
   candidates: Iterable<{ entity: Entity; bounds: Bounds }>,
   entityTypeId: string,
@@ -18,3 +17,4 @@ export function selectEntitiesOfTypeInView(
   }
   return ids;
 }
+

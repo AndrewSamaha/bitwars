@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Archives the two exact SHAs, instruments only a test module, never checks out
-// or changes main, starts services, or reads environment files.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -20,15 +18,12 @@ function run(cmd,args,cwd,env=process.env){
 }
 for(const [label,sha] of [["baseline",baseline],["candidate",candidate]]){
   const checkout=resolve(dir,label);mkdirSync(checkout);
-  // Use a binary archive; never round-trip tar through UTF-8.
   const tar=spawnSync("git",["archive","--format=tar",sha],{cwd:root,maxBuffer:64*1024*1024});
   if(tar.status!==0)throw new Error("git archive failed");
   const unpack=spawnSync("tar",["-xf","-","-C",checkout],{input:tar.stdout});
   if(unpack.status!==0)throw new Error("archive extraction failed");
   writeFileSync(resolve(checkout,"services/rts-engine/src/engine/destination_chaining_bench.rs"),harness);
   if(label==="baseline") {
-    // Extract the ACTUAL old replacement-only preflight verbatim, adapting only
-    // receiver references to borrowed fixture inputs. No timing a fake rejection.
     const source=readFileSync(resolve(checkout,"services/rts-engine/src/engine/convoy.rs"),"utf8");
     const from=source.indexOf("        // Validate the entire order before preempting any member.");
     const to=source.indexOf("        if let Some(reason) = reason {",from);
@@ -47,3 +42,4 @@ for(const [label,sha] of [["baseline",baseline],["candidate",candidate]]){
 }
 writeFileSync(resolve(dir,"manifest.json"),JSON.stringify({baseline,candidate,harness:"services/rts-engine/src/engine/destination_chaining_bench.rs",harness_sha256:createHash("sha256").update(harness).digest("hex"),configuration:{deterministic:true,entities:1152,convoy_groups:20,large_groups:4,large_members:256,small_members:2,move_controls:64,sentry_groups:2,sentry_members:16,waypoint_limit:256,tps:20,budget_ms:50,snapshot_ticks:40,max_commands_per_tick:192,warmup:50,samples_per_repeat:600,repeats:3,workloads:["one-leg","mixed-near-limit"]},host:run("uname",["-a"],root).stdout,toolchain:run("rustc",["-Vv"],root).stdout},null,2));
 console.log(`Raw CSV timings and compiler logs: ${dir}`);
+

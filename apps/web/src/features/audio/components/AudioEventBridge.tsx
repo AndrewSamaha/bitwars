@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import { COLONIZE_COMPLETED_EVENT, BUILD_COMPLETED_EVENT, ENTITY_DETECTED_EVENT, ENTITY_EXPLODED_EVENT, ENTITY_UNDER_ATTACK_EVENT } from "@/features/gamestate/events";
 import { audio, SoundEffect } from "@/features/audio/audioManager";
 
-/** Connects semantic game presentation events to their audio responses. */
 export default function AudioEventBridge() {
   useEffect(() => {
     let active = true;
@@ -51,3 +50,4 @@ export default function AudioEventBridge() {
 
   return null;
 }
+

@@ -30,14 +30,12 @@ enum Event {
     Casualty { victim: u64, attacker: u64, cause: AttackType, x: f32, y: f32, fraction: f64 },
 }
 
-/// (Hull ID, post-pursuit start, integrated stop, moving fraction).
 #[derive(Serialize)]
 struct HullMotion(u64, [f32; 2], [f32; 2], f64);
 
 #[derive(Serialize)]
 struct Frame<'a> {
     tick: u32,
-    // Small numeric IDs never encode the reserved high bit on the wire.
     hulls: Vec<(u64, f32, f32, f32)>,
     shots: Vec<(u64, f32, f32)>,
     #[serde(skip_serializing_if = "<[HullMotion]>::is_empty")]
@@ -102,7 +100,6 @@ impl Capture {
 }
 
 fn inset(arena: CombatRect, r: f32) -> CombatRect {
-    // Round the permitted center position inward, not the hull through the wall.
     fn representable(n: f64) -> f64 {
         let f = n as f32;
         f64::from(if f64::from(f) > n { f.next_down() } else { f })
@@ -187,21 +184,17 @@ impl<'a> Battle<'a> {
         for e in self.entities.iter().take_while(|e| e.projectile.is_none()) {
             before[e.id as usize - 1] = e.pos.unwrap();
         }
-        // Frame 0 is the pre-Go setup; production's first combat tick is numbered 0.
         let combat = self.combat.tick(&mut self.entities, self.pack, u64::from(replay_tick - 1), self.dt);
         self.events.extend(combat.laser_shots.into_iter().map(|s| Event::Laser {
             attacker: s.attacker_id, target: s.target_id, from: [s.origin.x, s.origin.y], to: [s.target.x, s.target.y],
         }));
         for mut death in combat.destructions {
             let i = death.victim.id as usize - 1;
-            // Instant damage is attributed by production after any pursuit snap.
             contain(&mut death.victim, before[i], self.hull_bounds[i]);
             self.events.push(casualty(death));
         }
         self.entities.retain(|e| e.health > 0.0);
         for e in self.entities.iter_mut().take_while(|e| e.projectile.is_none()) {
-            // Production pursuit can snap into firing range before physics. A
-            // snap is still instantaneous here, but cannot cross the inset wall.
             let i = e.id as usize - 1;
             contain(e, before[i], self.hull_bounds[i]);
             self.starts.insert(e.id, e.pos.unwrap());
@@ -215,9 +208,6 @@ impl<'a> Battle<'a> {
                 fraction = clamped.fraction;
                 self.clamped.insert(e.id, clamped);
             }
-            // Record before the sweep, which can replace a casualty's pose with
-            // its impact position. Ordinary paths use the two frame poses; a
-            // hull already pinned at the wall needs no repeated override.
             let stop = e.pos.unwrap();
             if (fraction < 1.0 && start != stop) || start != before[i] {
                 self.hull_motion.push(HullMotion(e.id, [start.x, start.y], [stop.x, stop.y], fraction));
@@ -352,7 +342,7 @@ mod tests {
         let cfg = GameConfig { tps: 37, ..GameConfig::default() };
         let replay = simulate(&pack, Bounds { width: 500.0, height: 500.0 }, entities, &cfg).unwrap();
         let frames: serde_json::Value = serde_json::from_slice(&replay.pages[0]).unwrap();
-        assert!(frames[1].get("hull_motion").is_none()); // Full-step movement.
+        assert!(frames[1].get("hull_motion").is_none());
         let frame = &frames[2];
         let motion = &frame["hull_motion"][0];
         let stop_fraction = motion[3].as_f64().unwrap();
@@ -397,3 +387,4 @@ mod tests {
         }));
     }
 }
+

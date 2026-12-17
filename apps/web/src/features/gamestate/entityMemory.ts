@@ -2,7 +2,6 @@ import type { World } from "miniplex";
 import type { RememberedEntity } from "./minimapMemory";
 import type { Entity } from "./world";
 
-/** Project server knowledge into the world without replacing a currently visible entity. */
 export function reconcileRememberedEntity(
   world: World<Entity>,
   byId: Map<string, Entity>,
@@ -22,7 +21,6 @@ export function reconcileRememberedEntity(
     return;
   }
   if (existing) {
-    // Preserve UI references, but never retain hidden live state or movement/actions.
     if (!existing.remembered) {
       for (const component of [
         "vel", "authoritative_pos", "health", "supply", "resources", "resource_deposit", "collector_state",
@@ -47,3 +45,4 @@ export function reconcileRememberedEntity(
   world.add(entity);
   byId.set(key, entity);
 }
+

@@ -1,5 +1,3 @@
-//! Service-free production-path tick composition, not a live-engine benchmark.
-//! See docs/destination-chaining-performance.md for scope and reproducibility.
 use super::{
     formation::formation_layout,
     intent::{IntentManager, IntentMetadata},
@@ -86,8 +84,6 @@ fn submit_edit(
     meta.policy = pb::IntentPolicy::Append;
     meta.client_cmd_id = serial.to_le_bytes().repeat(2);
     let ids: Vec<u64> = template.slots.iter().map(|s| s.entity_id).collect();
-    // Alternate coincident and distinct short legs to measure both one-advance
-    // bounds and real member-target transaction writes near the route limit.
     let root = u64::from_le_bytes(template.intent_id[..8].try_into().unwrap());
     let destination = point(
         100000.0
@@ -125,8 +121,6 @@ fn submit_edit(
         let _ = (ids, &manager, state, pack);
         Err(pb::LifecycleReason::EntityBusy)
     };
-    // Serialize the same gameplay lifecycle payloads to an in-memory sink.
-    // Envelope sequencing, Redis/telemetry/network and wall-clock stamps are excluded.
     let mut bytes = 0;
     let states: &[pb::LifecycleState] = if result.is_ok() {
         &[pb::LifecycleState::Accepted, pb::LifecycleState::Finished]
@@ -155,8 +149,6 @@ fn submit_edit(
         };
         bytes += event.encode_to_vec().len();
     }
-    // activate_convoy persists EACH accepted append before emitting its events;
-    // do not coalesce a burst into one cheaper end-of-tick root write.
     let (transaction_bytes, rows) = if result.is_ok() {
         persist_to_memory(manager)
     } else {
@@ -220,7 +212,6 @@ fn fixture(chains: bool) -> (IntentManager, GameState, ContentPack) {
         }
         manager.convoys.push(order);
     }
-    // Same 256-point finite Move and ping-pong Sentry controls on both versions.
     for i in 0..64 {
         id += 1;
         state.entities.push(pb::Entity {
@@ -294,7 +285,6 @@ fn offline_destination_cost() {
             let (mut manager, mut state, pack) = fixture(chains);
             let original = manager.convoys.clone();
             if chains {
-                // identical prefill trace; candidate retains origin + 255 endpoints.
                 for (group, template) in original.iter().enumerate() {
                     for leg in 0..(if group < 4 {
                         238
@@ -318,8 +308,6 @@ fn offline_destination_cost() {
             let mut combat = crate::combat::CombatSystem::default();
             let mut previous = state.clone_for_delta();
             for tick in 0..650 {
-                // Replenish roots baseline finished, outside the measured interval.
-                // Both versions always enter each sample with identical entity/group counts.
                 for template in &templates {
                     if !manager
                         .convoys
@@ -348,8 +336,6 @@ fn offline_destination_cost() {
                 }
                 let arrival = tick % 100 == 99;
                 let burst = chains && tick % 100 == 0;
-                // Instrumentation outside the timer identifies real transitions,
-                // including natural/duplicate arrivals, not just injected arrivals.
                 let markers = |manager: &IntentManager| {
                     manager
                         .convoys
@@ -395,7 +381,6 @@ fn offline_destination_cost() {
                     }
                 }
                 if tick == 200 {
-                    // Detach a member without moving survivor slots.
                     manager.finish(1);
                     manager.detach_convoy_member(1);
                 }
@@ -489,3 +474,4 @@ fn offline_destination_cost() {
     }
     std::fs::write(output,format!("label,chains,repeat,tick,kind,ns,delta_bytes,snapshot_bytes,convoy_transaction_bytes,convoy_rows,accepted,rejected,lifecycle_bytes\n{}\n",rows.join("\n"))).unwrap();
 }
+

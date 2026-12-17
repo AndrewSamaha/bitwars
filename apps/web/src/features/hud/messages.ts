@@ -8,7 +8,6 @@ import type { MessageLogEntry } from "./messageLog";
 
 export const WAYPOINT_MIGRATION_MESSAGE = "Saved waypoints were cleared during this update. Reissue any remaining destinations.";
 
-/** Each case represents a distinct source event, not a display title or delivery channel. */
 export type MessageInput =
   | { kind: "entity-under-attack" | "entity-detected" | "colonize-completed" | "build-completed" | "entity-exploded"; entityId?: string; label: string; count?: number }
   | { kind: "laser-fired"; origin: { x: number; y: number }; target: { x: number; y: number }; count?: number; attacker?: EntityMention; targetEntity?: EntityMention }
@@ -40,7 +39,6 @@ type MessageContent = Omit<MessageLogEntry, "timestamp" | "kind">;
 type EntityMention = { label: string; entityId: string };
 const entity = (entityId: string | number, label: string): EntityMention => ({ entityId: String(entityId), label });
 
-/** Build text and exact occurrence spans together, without parsing IDs from prose. */
 function linked(strings: TemplateStringsArray, ...parts: (string | number | EntityMention)[]): Pick<MessageContent, "message" | "entityLinks"> {
   let message = strings[0];
   const entityLinks: NonNullable<MessageContent["entityLinks"]> = [];
@@ -185,3 +183,4 @@ export function formatMessage(input: MessageInput): MessageContent {
       return { title: "Escort", message: "Choose another owned mobile ship to escort." };
   }
 }
+

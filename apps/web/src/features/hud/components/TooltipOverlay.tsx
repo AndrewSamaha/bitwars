@@ -1,4 +1,3 @@
-// TooltipOverlay.tsx
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import * as PIXI from "pixi.js";
@@ -44,7 +43,6 @@ export function TooltipOverlay() {
           }
         }
       } catch {
-        // The current player name is still available if the active-player lookup fails.
       }
 
       if (mounted) setPlayerNamesById(names);
@@ -164,3 +162,4 @@ export function TooltipOverlay() {
     </div>
   );
 }
+

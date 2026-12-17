@@ -55,7 +55,6 @@ function drawTargetHaloAccent(graphics: Graphics, x: number, y: number, pulse: n
     .stroke({ width: 1.5 * effect.sizeMultiplier, color: effect.glowColor, alpha: 0.4 + pulse * 0.18 });
 }
 
-/** Solar collector's pulse shape and timing, tinted red for hostile entities. */
 export function drawEnemyHalo(graphics: Graphics, nowMs: number) {
   const pulse = pulseAt(nowMs);
   graphics.clear();
@@ -119,8 +118,6 @@ export function resolveParticleFlowEffects(
   const pos = entity.pos;
   if (!pos) return [];
 
-  // Combat takes precedence over gathering: workers retain their collector
-  // telemetry while an autonomous contact attack is active.
   const combatEffect = entity.combat_effect_state;
   if (combatEffect?.activity === "dismantling" || combatEffect?.activity === "repairing") {
     const target = Array.from(world.entities()).find(
@@ -240,3 +237,4 @@ export function drawParticleFlowEffect(
 
   if (effect.showTargetHalo !== false) drawTargetHaloAccent(graphics, targetLocal.x, targetLocal.y, pulse, effect);
 }
+

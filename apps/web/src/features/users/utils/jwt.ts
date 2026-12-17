@@ -14,7 +14,6 @@ export async function verifyToken(token: string) {
     });
     return payload;
   } catch (err) {
-    // Token invalid or expired
     return null;
   }
 }

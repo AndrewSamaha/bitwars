@@ -40,7 +40,6 @@ async function writeLibrarySprite(relativePath: string, image: Buffer) {
   await Promise.all([writeFile(publicPath, image), ...(resolvedContentPath ? [writeFile(resolvedContentPath, image)] : [])]);
 }
 
-/** Publish related sprite files as one revision, never a partially transformed bundle. */
 export async function saveLibrarySprites(sprites: { path: string; image: Buffer }[], options: ReloadOptions = {}) {
   const { content_reload } = await mutateContentAndReload(
     async () => { await Promise.all(sprites.map((sprite) => writeLibrarySprite(sprite.path, sprite.image))); }, options,
@@ -51,3 +50,4 @@ export async function saveLibrarySprites(sprites: { path: string; image: Buffer 
 export async function transformLibrarySprite(image: Buffer, operation: { kind: "downsample"; size: 192 | 512 } | { kind: "rotate"; front: SpriteFront }) {
   return operation.kind === "downsample" ? resizeSprite(image, operation.size) : orientSprite(image, operation.front);
 }
+

@@ -11,7 +11,6 @@ type ManagedOrder = {
   assignment: Assignment;
   send: (plan?: TravelPlan) => void;
   plan?: TravelPlan;
-  /** Authoritatively failed sources remain excluded until observed with a changed, positive deposit. */
   excludedSources?: Map<number, number | null>;
   accepted: boolean;
   pending: boolean;
@@ -67,7 +66,6 @@ class CollectionRouting implements CollectionRouter {
     return () => { this.listeners.delete(listener); };
   };
   getStatus(entityId: number) { return this.statuses.get(entityId) ?? ""; }
-  /** Accepted collection circuit for an active order; never expose a held or superseded plan. */
   getPlan(entityId: number): TravelPlan | undefined {
     const order = this.orders.get(entityId);
     return order?.accepted && !order.holding && !order.excludedSources?.has(order.plan?.sourceEntityId ?? 0)
@@ -91,8 +89,6 @@ class CollectionRouting implements CollectionRouter {
     dispatchCollectionRoutingBlocked({ entityId, reasonCode: result.reasonCode, reason: result.reason,
       resourceTypeId: result.resourceTypeId, sourceEntityId: result.sourceEntityId, depotEntityId: result.depotEntityId });
     const runId = this.runId;
-    // The server authenticates the actor and stamps authoritative tick/recipient.
-    // Reporting failure must never delay or change collection routing.
     void Promise.resolve().then(() => fetch("/api/v2/collection-routing/diagnostics", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entity_id: entityId, reason_code: result.reasonCode, message: result.reason,
@@ -121,8 +117,6 @@ class CollectionRouting implements CollectionRouter {
       const entityId = Number(detail.actorEntityId), sourceId = Number(detail.sourceEntityId);
       const order = this.orders.get(entityId);
       if (!Number.isSafeInteger(sourceId) || sourceId <= 0 || !order?.accepted || order.plan?.sourceEntityId !== sourceId) return;
-      // The rejected command has no active route to adopt during reconciliation.
-      // Keep this request pending until its replacement has been submitted.
       order.accepted = false;
       this.excludeSource(order, sourceId);
       this.refresh();
@@ -243,7 +237,6 @@ class CollectionRouting implements CollectionRouter {
     const definitions = contentManager.getContent()?.entity_types;
     if (!definitions) return;
     const entities = new Map<number, RouteEntity>();
-    // Server knowledge includes remembered hazards independently of world fog_memory policy.
     for (const entity of minimapMemory.entries()) entities.set(Number(entity.id), { ...entity, id: Number(entity.id) });
     for (const entity of game.world.with("id", "pos")) entities.set(Number(entity.id), {
       id: Number(entity.id), pos: { ...entity.pos }, entity_type_id: entity.entity_type_id,
@@ -286,8 +279,6 @@ class CollectionRouting implements CollectionRouter {
       const waitingDropoff = worker.collector_state?.activity === "waiting_for_dropoff";
       const becameWaiting = waitingDropoff && !order.waitingDropoff;
       order.waitingDropoff = waitingDropoff;
-      // Track eligibility, not raw inventory: spending and partial deposits only
-      // wake this order when a depot crosses its remaining-cargo fit threshold.
       const resource = order.assignment.resourceTypeId
         ?? definitions[currentSource?.entity_type_id ?? ""]?.resource_node?.resource_type;
       const cargo = worker.resources?.find(entry => entry.resource_type === resource)?.amount ?? 0;
@@ -373,8 +364,6 @@ class CollectionRouting implements CollectionRouter {
       this.block(pending.entityId, result, order); return;
     }
     if (result.kind === "proximity") { order.send(); this.cancel(pending.entityId); return; }
-    // Geometry can require replanning even when the only viable route is unchanged.
-    // Replacing that active Collect would restart it on every capacity/position update.
     if (order.accepted && !order.holding && order.plan
       && intentQueue.getEntityState(pending.entityId).active?.kind === "collect"
       && sameTravelPlan(order.plan, result.travelPlan)) {
@@ -398,3 +387,4 @@ class CollectionRouting implements CollectionRouter {
 }
 
 export const collectionRouting = new CollectionRouting();
+

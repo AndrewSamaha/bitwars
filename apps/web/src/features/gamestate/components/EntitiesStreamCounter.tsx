@@ -14,7 +14,6 @@ export default function EntitiesStreamCounter() {
   const router = useRouter();
 
   useEffect(() => {
-    // Use the v2 SSE endpoint which emits named events: 'snapshot' and 'delta'
     const es = new EventSource("/api/v2/gamestate/stream");
     esRef.current = es;
 
@@ -25,7 +24,6 @@ export default function EntitiesStreamCounter() {
     const onError = async () => {
       setConnected(false);
       errorCountRef.current += 1;
-      // Probe auth status to distinguish between transient network errors and 401
       try {
         const resp = await fetch('/api/players/me', { method: 'GET', headers: { Accept: 'application/json' } });
         if (resp.status === 401 || resp.status === 403) {
@@ -34,26 +32,20 @@ export default function EntitiesStreamCounter() {
           return;
         }
       } catch {
-        // network hiccup; fall through and let EventSource retry
       }
-      // If EventSource has definitively closed, navigate to login as a fallback
       if (es.readyState === EventSource.CLOSED && errorCountRef.current > 1) {
         console.log('[EntitiesStreamCounter] redirect: EventSource CLOSED and errorCount > 1');
         router.push('/');
       }
     };
-    // Count both snapshot (bootstrap) and delta (live/gap) events separately
     const onSnapshot = () => setSnapshotCount((c) => c + 1);
     const onDelta = () => setDeltaCount((c) => c + 1);
-    // Fallback for any default 'message' events if server ever sends them
     const onMessage = () => setDeltaCount((c) => c + 1);
 
     es.addEventListener("open", onOpen as EventListener);
     es.addEventListener("error", onError as EventListener);
-    // v2 server emits named events: 'snapshot' and 'delta'
     es.addEventListener("snapshot", onSnapshot as EventListener);
     es.addEventListener("delta", onDelta as EventListener);
-    // If server ever falls back to default 'message' events, count them too
     es.addEventListener("message", onMessage as EventListener);
 
     return () => {
@@ -74,3 +66,4 @@ export default function EntitiesStreamCounter() {
     </div>
   );
 }
+

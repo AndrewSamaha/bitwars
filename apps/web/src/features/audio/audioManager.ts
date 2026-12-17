@@ -7,7 +7,6 @@ export { SoundEffect } from "@/features/audio/sfxCatalog";
 
 export type AudioSource = string | string[];
 
-/** Semantic world states that select a background music track. */
 export enum BackgroundMusicState {
   Exploration = "exploration",
 }
@@ -17,16 +16,12 @@ const backgroundMusicSources: Record<BackgroundMusicState, AudioSource> = {
 };
 
 type MusicOptions = {
-  /** Volume before the music bus is applied, from 0 to 1. */
   volume?: number;
-  /** Fade-in duration. Set to 0 when an immediate start is desired. */
   fadeInMs?: number;
 };
 
 type SfxOptions = {
-  /** Volume before the SFX bus is applied, from 0 to 1. */
   volume?: number;
-  /** Number of simultaneous instances this effect may retain for reuse. */
   pool?: number;
 };
 
@@ -42,13 +37,6 @@ export type AudioStatus = {
 
 const clampVolume = (volume: number) => Math.min(1, Math.max(0, volume));
 
-/**
- * Owns the client audio mix. Keep gameplay code semantic: register an effect once,
- * then call `playSfx("entity-explosion")` instead of passing asset URLs around the game.
- *
- * Howler exposes one browser-level output. The music and SFX buses are logical
- * submixes whose levels are applied to their sounds before that master output.
- */
 class AudioManager {
   private masterVolume = 1;
   private musicVolume = 0.35;
@@ -78,10 +66,7 @@ class AudioManager {
     return () => this.listeners.delete(listener);
   }
 
-  /** Call directly from a click, tap, or key-submit handler before any await. */
   async unlock(): Promise<void> {
-    // Accessing the Howler volume creates its AudioContext when it does not yet
-    // exist. Do that inside the gesture too, rather than during module import.
     Howler.volume(this.masterVolume);
     if (Howler.ctx.state !== "running") {
       await Howler.ctx.resume();
@@ -112,7 +97,6 @@ class AudioManager {
     this.emitChange();
   }
 
-  /** Replaces the current music track, fading in the replacement by default. */
   playMusic(
     state: BackgroundMusicState = BackgroundMusicState.Exploration,
     { volume = 1, fadeInMs = 750 }: MusicOptions = {},
@@ -143,7 +127,6 @@ class AudioManager {
     this.emitChange();
   }
 
-  /** Stops and releases the active music asset. */
   stopMusic(): void {
     this.music?.stop();
     this.music?.unload();
@@ -179,7 +162,6 @@ class AudioManager {
     });
   }
 
-  /** Registers an effect loaded from the editable audio catalog. */
   registerSoundEffect(effect: string, definition: SfxDefinition): void {
     if (!definition.sources.length) return;
     this.registerSfxSources(effect, definition.sources.map(audioUrl), { volume: definition.volume, pool: definition.pool });
@@ -191,7 +173,6 @@ class AudioManager {
     this.effects.delete(name);
   }
 
-  /** Plays one overlapping instance of a previously registered effect. */
   playSfx(name: string): number | undefined {
     const sounds = this.effects.get(name)?.sounds;
     return sounds?.[Math.floor(Math.random() * sounds.length)]?.play();
@@ -203,5 +184,5 @@ class AudioManager {
   }
 }
 
-/** One persistent mixer for the lifetime of the browser tab. */
 export const audio = new AudioManager();
+

@@ -1,13 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock the redis connection used by the module under test
 vi.mock("../src/lib/db/connection", () => {
   return {
     redis: {},
   };
 });
 
-// Import after mocking so the module picks up the mock
 import { xRangeWithBuffers, xReadWithBuffers } from "../src/lib/db/utils/redis-streams";
 import { redis } from "../src/lib/db/connection";
 
@@ -96,3 +94,4 @@ describe("redis-streams utils", () => {
     });
   });
 });
+

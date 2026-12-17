@@ -11,8 +11,6 @@ import {
 import path from "node:path";
 import { parseBalance } from "./balance";
 
-// A fixed-length digest handles every public ID without path interpretation or
-// filename length limits. Verify the embedded ID when reading an existing file.
 export function balanceStore(
   directory = path.resolve(process.cwd(), "../../packages/content/balance"),
 ) {
@@ -57,7 +55,6 @@ export function balanceStore(
     try {
       await writeFile(temporary, yaml, { flag: "wx" });
       if (overwrite) {
-        // Check an existing file before replacing it; missing files are new saves.
         try {
           await read(config.id);
         } catch (error) {
@@ -72,3 +69,4 @@ export function balanceStore(
   }
   return { read, list, save };
 }
+

@@ -234,7 +234,7 @@ function parseSseFrame(frame: string): { event: string; id?: string; data: unkno
   if (lines.length === 0) return undefined;
   const raw = lines.join("\n");
   let data: unknown = raw;
-  try { data = JSON.parse(raw); } catch { /* An SSE payload need not be JSON. */ }
+  try { data = JSON.parse(raw); } catch {  }
   return { event, id, data };
 }
 
@@ -374,7 +374,6 @@ export class PlayerGateway {
     if (!login.ok) throw new Error(`login failed: HTTP ${login.status}`);
     const cookie = login.headers.get("set-cookie")?.match(/(?:^|,\s*)player_token=([^;]+)/)?.[1];
     if (!cookie) throw new Error("login returned no player_token cookie");
-    // Recheck after the network await: concurrent calls may have used the same name.
     if (this.sessions.size >= this.maxPlayers) throw new Error("player limit reached");
     if ([...this.sessions.values()].some(session => session.username === username)) {
       throw new Error("test username is already connected");
@@ -404,7 +403,6 @@ export class PlayerGateway {
     if (!data || session.closed || session.generation !== generation) return;
     const handshakeRunId = String(data.run_id ?? "");
     if (session.runId && handshakeRunId && session.runId !== handshakeRunId) {
-      // A snapshot from a newer run won the race. Reopen and handshake again.
       session.abort?.abort();
       return;
     }
@@ -845,7 +843,7 @@ export class PlayerGateway {
       });
       const body = await response.text();
       let result: unknown = body;
-      try { result = JSON.parse(body); } catch { /* Preserve non-JSON errors. */ }
+      try { result = JSON.parse(body); } catch {  }
       const command: CommandStatus = {
         client_cmd_id: clientCmdId, run_id: session.runId, entity_id: input.entity_id,
         intent_type: input.type, client_seq: clientSeq, accepted_http: response.ok,
@@ -878,3 +876,4 @@ export class PlayerGateway {
     for (const handle of [...this.sessions.keys()]) this.disconnectPlayer(handle);
   }
 }
+

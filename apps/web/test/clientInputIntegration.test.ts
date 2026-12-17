@@ -4,10 +4,6 @@ import { mountClient, unit } from "./fixtures/stageInputFixture";
 import { gestureId } from "@/features/input-actions";
 import { minimapOffsetToWorld } from "@/features/pixijs/utils/minimap";
 
-// Service-free integration evidence for the combined HUD capture and Stage bubble
-// adapters on one phase-aware window. The window double models DOM capture/bubble
-// ordering; native browser propagation, Pixi hit testing and native disabled
-// controls remain unverified here.
 type Client = Awaited<ReturnType<typeof mountClient>>;
 const start = { x: 220, y: 145 };
 const destination = { x: 1280, y: 800 };
@@ -45,7 +41,6 @@ const clickAction = async (h: Client, name: string) => {
 const panelButtons = (h: Client) => h.root.root.findAllByType("button");
 const buttonWith = (h: Client, text: string) => panelButtons(h).find(button => textOf(button).includes(text))!;
 const clickPanelButton = async (button: { props: { disabled?: boolean; onClick?: (event: { shiftKey: boolean }) => void } }, shiftKey = false) => {
-  // The test renderer does not deliver events to native-disabled buttons.
   if (button.props.disabled) return;
   await act(async () => { button.props.onClick?.({ shiftKey }); });
 };
@@ -53,19 +48,15 @@ const clickPanelButton = async (button: { props: { disabled?: boolean; onClick?:
 describe("combined HUD capture and Stage bubble", () => {
   it("lets the panel claim A before Stage pans, and leaves A to the camera when no entity owns it", async () => {
     const h = await mountClient([unit(1), unit(2)], ["1"]);
-    // Both reviewed owners register their own window listener: HUD in capture phase
-    // (re-registered per render with cleanup), Stage once in bubble phase.
     const keydownRegistrations = h.windowRegistrations.mock.calls.filter(([type]) => type === "keydown");
     const captureRegistrations = keydownRegistrations.filter(([, , options]) =>
       options && typeof options === "object" && options.capture);
     expect(captureRegistrations.length).toBeGreaterThan(0);
     expect(keydownRegistrations.filter(([, , options]) => !options)).toHaveLength(1);
-    // Capture claim: the panel claims before the Stage bubble listener sees the key.
     expect(await h.deliverKey("a", { code: "KeyA" })).toEqual({ claimed: true, stopped: false, prevented: true });
     expect(h.hud.selectors.selectedAction).toBe("Assign");
     await h.tick();
     expect(cameraPosition(h)).toEqual([200, 120]);
-    // A claimed repeat still prevents default without a second execution.
     expect(await h.deliverKey("a", { code: "KeyA", repeat: true })).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("Assign");
     await h.key("keyup", "a", "KeyA");
@@ -73,7 +64,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(h.hud.selectors.selectedAction).toBeNull();
     expect(orders(h)).toEqual([]);
 
-    // A selected non-collector cannot open Assign, so the same physical code reaches Stage.
     h.content.entity_types.worker = { ...h.content.entity_types.worker, collector: { collects: [] } };
     await h.select("1", "2");
     await h.refresh();
@@ -92,11 +82,9 @@ describe("combined HUD capture and Stage bubble", () => {
     const h = await mountClient([unit(1, 1280, 800, { health: 50 })], ["1"]);
     expect(await h.deliverKey("s", { code: "KeyS" })).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("SelfDestruct");
-    // The shortcut only opens the local four-step confirmation; nothing is sent.
     const steps = panelButtons(h).filter(button => /^\[[a-z]\] /.test(textOf(button)));
     expect(steps).toHaveLength(4);
     expect(orders(h)).toEqual([]);
-    // Escape is consumed by the confirmation and clears the mode without a send.
     expect(await h.deliverKey("Escape")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBeNull();
     expect(orders(h)).toEqual([]);
@@ -107,7 +95,6 @@ describe("combined HUD capture and Stage bubble", () => {
     await h.key("keyup", "d", "KeyD");
     expect(cameraPosition(h)).toEqual([200, 120]);
 
-    // A foreign owner disables Self-Destruct; two selected entities disable Measure.
     h.player("other");
     await h.select("1", "2");
     await h.refresh();
@@ -134,8 +121,6 @@ describe("combined HUD capture and Stage bubble", () => {
       expect(highlighted(h)).toEqual(["move"]);
       expect(orders(h)).toEqual([]);
     };
-    // Both entries leave the same mode and the same single highlight: the shortcut
-    // toggles off what it opened, and Escape clears either one.
     await enter("key");
     expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBeNull();
@@ -143,8 +128,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(await h.deliverKey("Escape")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBeNull();
 
-    // Drive each entry through its own world tap at the nonidentity fixture camera.
-    // The two ordered call arrays must match exactly, and each tap projects once.
     const tapped = {} as Record<"key" | "button", unknown[][]>;
     for (const entry of ["key", "button"] as const) {
       vi.mocked(h.queue.handleMoveCommand).mockClear();
@@ -153,9 +136,6 @@ describe("combined HUD capture and Stage bubble", () => {
       await tap(h);
       expect(h.hud.selectors.selectedAction).toBeNull();
       expect(h.world.toLocal).toHaveBeenCalledTimes(1);
-      // The panel's own per-render scan is baseline and runs alongside; Stage itself
-      // resolves targets from the selection it already holds.
-      // Snapshot the calls: mockClear may reset the backing array in place.
       tapped[entry] = [...vi.mocked(h.queue.handleMoveCommand).mock.calls];
     }
     expect(tapped.key).toEqual([
@@ -204,7 +184,6 @@ describe("combined HUD capture and Stage bubble", () => {
     await tap(h, { ...start, shiftKey: true });
     expect(orders(h)).toEqual([first]);
 
-    // Press the next destination, let go of Shift, then release the mouse.
     await h.pointer("pointerdown", { x: 222, y: 146, shiftKey: true });
     await h.key("keyup", "Shift", "ShiftLeft");
     await h.pointer("pointerup", { x: 222, y: 146 });
@@ -212,7 +191,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(h.hud.selectors.selectedAction).toBeNull();
     expect(h.hud.selectors.selectedEntities).toEqual(["1"]);
 
-    // A press that begins after the release is an ordinary selection click.
     await tap(h, { x: 224, y: 147 });
     expect(orders(h)).toEqual([first]);
     expect(h.hud.selectors.selectedEntities).toEqual([]);
@@ -236,7 +214,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
     await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
     await h.pointer("pointerdown", { ...start, shiftKey: true });
-    // The panel claims Escape in the capture phase before Stage's bubble handler.
     expect(await h.deliverKey("Escape", { shiftKey: true })).toMatchObject({ claimed: true });
     await act(async () => {});
     await h.pointer("pointerup", { ...start, shiftKey: true });
@@ -252,12 +229,6 @@ describe("combined HUD capture and Stage bubble", () => {
       expect(await h.deliverKey("m", { code: "KeyM" })).toMatchObject({ claimed: true });
       await h.pointer("pointerup", { ...start, shiftKey });
       expect(orders(h)).toEqual([]);
-      // Decision 4: the press began with no HUD action, so it keeps its ordinary
-      // select/pan/box outcome. A plain blank tap clears; a Shift press is a box
-      // gesture whose empty short release selects nothing and clears nothing.
-      // Either way it is never a destination and never a replacement route, and
-      // arming Move during the press stands.
-      // Move stores the HUD kind "Move"; the seed text reads "move" (lowercase).
       expect(h.hud.selectors.selectedAction).toBe("Move");
       expect(h.hud.selectors.selectedEntities).toEqual(shiftKey ? ["1"] : []);
     }
@@ -268,8 +239,6 @@ describe("combined HUD capture and Stage bubble", () => {
     await clickAction(h, "move");
     expect(highlighted(h)).toEqual(["move"]);
     await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
-    // No keyup: the pointerup's own Shift-up evidence discards the click and the
-    // visible Move state with it, or the next blank click would send a route.
     await h.pointer("pointerdown", { ...start, shiftKey: true });
     await h.pointer("pointerup", { ...start, shiftKey: false });
     expect(orders(h)).toEqual([]);
@@ -290,8 +259,6 @@ describe("combined HUD capture and Stage bubble", () => {
       await h.key("keydown", "Shift", "ShiftLeft", { shiftKey: true });
       await tap(h, { ...start, shiftKey: true });
       expect(orders(h)).toHaveLength(ids.length);
-      // Focus switches away and back; the Shift keyup is never delivered, so the
-      // committed chain is still the live Stage activation.
       await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
       await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
       expect(h.hud.selectors.selectedAction).toBe("Move");
@@ -301,8 +268,6 @@ describe("combined HUD capture and Stage bubble", () => {
       ["v", "Convoy", "convoy", ["1", "2"]],
     ] as const) {
       await startChain([...ids]);
-      // The HUD claims this key in capture; Stage's stale-key reconciliation must
-      // not write a Shift dismissal over the action the HUD just armed.
       expect(await h.deliverKey(key)).toMatchObject({ claimed: true });
       expect(h.hud.selectors.selectedAction).toBe(action);
       expect(h.hud.selectors.selectedAction).not.toBeNull();
@@ -311,7 +276,6 @@ describe("combined HUD capture and Stage bubble", () => {
       await act(async () => {});
       expect(h.hud.selectors.selectedAction).toBe(action);
       expect(orders(h)).toHaveLength(ids.length);
-      // Leave the mode through the HUD, still without a delivered keyup.
       await act(async () => { h.hud.actions.setSelectedAction(null); });
       await h.key("keyup", "Shift", "ShiftLeft");
     }
@@ -326,8 +290,6 @@ describe("combined HUD capture and Stage bubble", () => {
     await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
     await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
     expect(h.hud.selectors.selectedAction).toBe("Move");
-    // No HUD action owns Q, so the keydown's Shift-up flag is plain release
-    // evidence: the chain closes and only Move is deselected.
     expect(await h.deliverKey("q")).toMatchObject({ claimed: false });
     expect(h.hud.selectors.selectedAction).toBeNull();
     expect(highlighted(h)).toEqual([]);
@@ -343,7 +305,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(orders(h)).toHaveLength(1);
     await act(async () => { h.browser.dispatchEvent(new Event("blur")); });
     await act(async () => { h.browser.dispatchEvent(new Event("focus")); });
-    // Switch away through the HUD, then re-arm Move from Sentry by its shortcut.
     expect(await h.deliverKey("p")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("Sentry");
     expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
@@ -366,26 +327,21 @@ describe("combined HUD capture and Stage bubble", () => {
     });
     h.content.entity_types["unit-0"] = { build_cost: { ore: 500 } };
     await h.refresh();
-    // Build and Upgrade shortcuts reach the same activation body, and B switches
-    // pickers before the Upgrade slot claims it.
     expect(await h.deliverKey("u")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("Upgrade");
     expect(await h.deliverKey("b")).toMatchObject({ claimed: true });
     expect(h.hud.selectors.selectedAction).toBe("Build");
     expect(textOf(buttonWith(h, "unit-13"))).toContain("[B] unit-13");
 
-    // An unaffordable populated slot is claimed without a send and consumes repeats.
     expect(await h.deliverKey("q", { repeat: true })).toMatchObject({ claimed: true, prevented: true });
     expect(orders(h)).toEqual([]);
     expect(await h.deliverKey("q")).toMatchObject({ claimed: true, prevented: true });
     expect(orders(h)).toEqual([]);
-    // A disabled native button stays disabled: the modeled click is ignored.
     expect(buttonWith(h, "unit-0").props.disabled).toBe(true);
     await clickPanelButton(buttonWith(h, "unit-0"), true);
     expect(orders(h)).toEqual([]);
     expect(h.hud.selectors.selectedAction).toBe("Build");
 
-    // An affordable click sends the concrete option with the button's Shift flag.
     h.content.entity_types["unit-0"] = { build_cost: { ore: 5 } };
     await h.refresh();
     await clickPanelButton(buttonWith(h, "unit-0"));
@@ -395,8 +351,6 @@ describe("combined HUD capture and Stage bubble", () => {
     await clickPanelButton(buttonWith(h, "unit-0"), true);
     expect(orders(h)).toEqual([[1, "unit-0", false], [1, "unit-0", true]]);
 
-    // The shared keyboard slot path carries real modifier booleans, so Q and
-    // Shift+Q record the same append flags production sends, not `undefined`.
     vi.mocked(h.queue.handleBuildCommand).mockClear();
     await h.setMode("Build");
     expect(await h.deliverKey("q", { code: "KeyQ" })).toMatchObject({ claimed: true, prevented: true });
@@ -410,8 +364,6 @@ describe("combined HUD capture and Stage bubble", () => {
 
   it("keeps a minimap click and drag off the world path while Move is active", async () => {
     const click = { x: 740, y: 130 };
-    // A distinct id keeps the hauler visual and the disk sprite separate in
-    // GameStage's id-keyed live/render maps.
     const underMap = unit(3, (click.x - 200) * 64, (click.y - 120) * 32);
     const h = await mountClient([unit(1), unit(2, 0, 0, { entity_type_id: "hauler" }), underMap], ["1"]);
     expect(await h.deliverKey("m")).toMatchObject({ claimed: true });
@@ -426,10 +378,7 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(orders(h)).toEqual([]);
     expect(gestureId).toHaveBeenCalledWith("minimap", "click");
 
-    // No Stage scan on a minimap gesture. The panel's own render scan is baseline,
-    // so compare against the count captured after the mode was already set.
     const queriesAfterClick = h.query.mock.calls.length;
-    // The drag anchors on the camera center the click just established.
     const anchor = { x: cameraCenter.x + clickedOffset.x, y: cameraCenter.y + clickedOffset.y };
     const down = { x: 740, y: 132 };
     const grabbedOffset = offsetAt(down);
@@ -451,8 +400,6 @@ describe("combined HUD capture and Stage bubble", () => {
     expect(vi.mocked(gestureId).mock.calls.filter(([surface]) => surface === "minimap"))
       .toEqual([["minimap", "click"], ["minimap", "drag"], ["minimap", "drag"]]);
 
-    // The same pending Move target tap still sends exactly one order per actor,
-    // projected once through the current camera (which the dragged minimap moved).
     const [cameraX, cameraY] = cameraPosition(h);
     await tap(h);
     expect(orders(h)).toEqual([[
@@ -514,3 +461,4 @@ describe("destination follow-up capture/bubble ownership", () => {
       await tap(h); expect(orders(h)).toHaveLength(2);
     });
 });
+

@@ -57,14 +57,12 @@ export async function writeSpriteCandidateRequest(manifest: SpriteCandidateManif
   ]);
 }
 
-/** Creates a request manifest before its sequentially generated candidates arrive. */
 export async function createSpriteCandidateRequest(manifest: SpriteCandidateManifest) {
   const directory = spriteCandidateDirectory(manifest.entityId, manifest.requestId);
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, "request.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/** Stores one candidate and advances the on-disk manifest for live review. */
 export async function appendSpriteCandidate(manifest: SpriteCandidateManifest, image: Buffer) {
   const candidate = manifest.candidates.at(-1);
   if (!candidate) throw new Error("Cannot append a sprite without candidate metadata.");
@@ -97,3 +95,4 @@ export async function readSpriteCandidateSize(entityId: string, requestId: strin
     return resizeSprite(await readSpriteCandidate(entityId, requestId, candidateId), size);
   }
 }
+

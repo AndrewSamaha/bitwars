@@ -15,13 +15,10 @@ import GameplayMessageBridge from "@/features/hud/components/GameplayMessageBrid
 import LifecycleToasts from "@/features/hud/components/LifecycleToasts";
 import { SessionProvider } from "@/features/users/components/identity/SessionContext";
 
-// Pixi accesses browser globals while its modules are initialized, so it must
-// never be included in Next's server-rendered bundle.
 const GameStage = dynamic(() => import("@/features/pixijs/components/GameStage"), {
   ssr: false,
 });
 
-/** Server passes serialized player (dates as ISO strings); PlayerProvider parses with PlayerSchema. */
 type ClientGamePageProps = {
   initialPlayer: unknown;
 };
@@ -63,8 +60,8 @@ function GameClientShell() {
           </div>
         </GameStreamGate>
       </div>
-      {/* Login must remain usable before an authenticated stream can connect. */}
       <TerminalPanel />
     </div>
   );
 }
+

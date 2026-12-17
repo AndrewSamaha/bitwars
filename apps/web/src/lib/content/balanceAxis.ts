@@ -23,7 +23,6 @@ function automaticDomain(values: number[], zero: boolean): [number, number] {
   ];
 }
 
-/** Outliers occupy fixed slots, never a second numeric scale. */
 export function balanceAxis(
   values: number[],
   bounds: AxisBounds = {},
@@ -48,7 +47,6 @@ export function balanceAxis(
   let min = bounds.min ?? automatic[0];
   let max = bounds.max ?? automatic[1];
   if (min >= max) {
-    // One-sided bounds can leave no in-range values to infer the other end.
     if (bounds.min === undefined) {
       const span = Math.abs(max) * 0.1 || 1;
       min = Number.isFinite(max - span) ? max - span : max;
@@ -63,7 +61,6 @@ export function balanceAxis(
   function position(value: number): number {
     if (below && value < min) return 0;
     if (above && value > max) return 1;
-    // Divide before subtraction to avoid overflow for opposite finite extremes.
     const magnitude = Math.max(Math.abs(min), Math.abs(max), 1);
     const range = max / magnitude - min / magnitude;
     const ratio =
@@ -86,3 +83,4 @@ export function balanceAxis(
     breaks.push({ position: 0.94, side: "above", bound: max, slot: 1 });
   return { min, max, position, ticks, breaks };
 }
+

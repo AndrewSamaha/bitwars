@@ -16,7 +16,6 @@ fn main() -> Result<()> {
     let snapshot_file = &args[1];
     let intent_files = &args[2..];
 
-    // Load snapshot
     let mut snapshot_data = Vec::new();
     fs::File::open(snapshot_file)?.read_to_end(&mut snapshot_data)?;
 
@@ -29,15 +28,12 @@ fn main() -> Result<()> {
         engine.state.tick
     );
 
-    // Process intents
     for intent_file in intent_files {
         let mut intent_data = Vec::new();
         fs::File::open(intent_file)?.read_to_end(&mut intent_data)?;
 
-        // Decode intent envelope
         let envelope = IntentEnvelope::decode(&intent_data[..])?;
 
-        // Apply intent
         if let Err(e) = engine.accept(&envelope) {
             eprintln!("Failed to apply intent from {}: {}", intent_file, e);
             continue;
@@ -46,13 +42,11 @@ fn main() -> Result<()> {
         println!("Applied intent from {}", intent_file);
     }
 
-    // Run simulation for a few ticks
     for _i in 0..10 {
         engine.tick();
         engine.state.tick += 1;
     }
 
-    // Generate final hash
     let json = to_sorted_json(&engine.state)?;
     let hash = xxhash_rust::xxh3::xxh3_64(json.as_bytes());
 
@@ -61,3 +55,4 @@ fn main() -> Result<()> {
 
     Ok(())
 }
+

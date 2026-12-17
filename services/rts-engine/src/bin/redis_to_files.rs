@@ -1,6 +1,3 @@
-// services/rts-engine/src/bin/redis_to_files.rs
-// Generic tool that reads gamestate from Redis at two points in time and outputs them to files
-// for ingestion by the offline replay engine
 
 use anyhow::Result;
 use prost::Message;
@@ -29,17 +26,14 @@ fn get_env(name: &str, fallback: &str) -> String {
 }
 
 fn parse_timestamp(timestamp_str: &str) -> Result<i64> {
-    // Try parsing as Unix timestamp (seconds)
     if let Ok(ts) = timestamp_str.parse::<i64>() {
-        return Ok(ts * 1000); // Convert to milliseconds
+        return Ok(ts * 1000);
     }
 
-    // Try parsing as Unix timestamp (milliseconds)
     if let Ok(ts) = timestamp_str.parse::<i64>() {
         return Ok(ts);
     }
 
-    // Try parsing as "now" or "current"
     if timestamp_str == "now" || timestamp_str == "current" {
         return Ok(SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -61,7 +55,6 @@ async fn read_snapshot_at_time(
     let snap_key = format!("snapshot:{}", game_id);
     let meta_key = format!("snapshot_meta:{}", game_id);
 
-    // Read snapshot metadata to check if it's recent enough
     let meta: redis::RedisResult<redis::Value> =
         redis::cmd("HGETALL").arg(&meta_key).query_async(conn).await;
 
@@ -69,7 +62,6 @@ async fn read_snapshot_at_time(
         let mut _snapshot_tick: Option<i64> = None;
         let mut updated_at_ms: Option<i64> = None;
 
-        // Parse metadata fields
         let mut i = 0;
         while i + 1 < meta_fields.len() {
             if let (redis::Value::BulkString(key), redis::Value::BulkString(value)) =
@@ -92,17 +84,14 @@ async fn read_snapshot_at_time(
             i += 2;
         }
 
-        // Check if snapshot is recent enough (within 1 hour of target time)
         if let Some(snap_updated_at) = updated_at_ms {
             let time_diff = (timestamp_ms - snap_updated_at).abs();
             if time_diff > 3600_000 {
-                // 1 hour in milliseconds
                 println!("Warning: Snapshot is {}ms away from target time", time_diff);
             }
         }
     }
 
-    // Read snapshot data
     let snapshot_bytes: Option<Vec<u8>> =
         redis::cmd("GET").arg(&snap_key).query_async(conn).await?;
 
@@ -126,7 +115,6 @@ async fn read_events_stream_range(
     let mut deltas = Vec::new();
     let mut intents = Vec::new();
 
-    // Read events stream
     let events_res: redis::Value = redis::cmd("XRANGE")
         .arg(&events_stream)
         .arg("-")
@@ -146,7 +134,6 @@ async fn read_events_stream_range(
                     _ => continue,
                 };
 
-                // Parse timestamp from stream ID (format: timestamp-sequence)
                 let stream_timestamp = if let Some(dash_pos) = id.find('-') {
                     if let Ok(ts) = id[..dash_pos].parse::<i64>() {
                         ts
@@ -157,12 +144,10 @@ async fn read_events_stream_range(
                     continue;
                 };
 
-                // Check if this entry is within our time range
                 if stream_timestamp < start_timestamp_ms || stream_timestamp > end_timestamp_ms {
                     continue;
                 }
 
-                // Extract data field
                 if let redis::Value::Array(fields) = &pair[1] {
                     let mut i = 0;
                     while i + 1 < fields.len() {
@@ -176,10 +161,8 @@ async fn read_events_stream_range(
                                             deltas.push(delta);
                                         }
                                         Some(Record::Lifecycle(_)) => {
-                                            // Skip lifecycle events for now
                                         }
                                         Some(Record::LaserShot(_)) => {
-                                            // Visual combat event; this tool exports state deltas only.
                                         }
                                         None => {}
                                     }
@@ -194,7 +177,6 @@ async fn read_events_stream_range(
         }
     }
 
-    // Read intents stream
     let intents_res: redis::Value = redis::cmd("XRANGE")
         .arg(&intents_stream)
         .arg("-")
@@ -214,7 +196,6 @@ async fn read_events_stream_range(
                     _ => continue,
                 };
 
-                // Parse timestamp from stream ID
                 let stream_timestamp = if let Some(dash_pos) = id.find('-') {
                     if let Ok(ts) = id[..dash_pos].parse::<i64>() {
                         ts
@@ -225,12 +206,10 @@ async fn read_events_stream_range(
                     continue;
                 };
 
-                // Check if this entry is within our time range
                 if stream_timestamp < start_timestamp_ms || stream_timestamp > end_timestamp_ms {
                     continue;
                 }
 
-                // Extract data field
                 if let redis::Value::Array(fields) = &pair[1] {
                     let mut i = 0;
                     while i + 1 < fields.len() {
@@ -266,10 +245,8 @@ async fn read_gamestate_at_time(
         timestamp_ms, start_time, end_time
     );
 
-    // Read snapshot
     let snapshot = read_snapshot_at_time(conn, game_id, timestamp_ms).await?;
 
-    // Read events and intents in time window
     let (deltas, intents) = read_events_stream_range(conn, game_id, start_time, end_time).await?;
 
     Ok(TimePoint {
@@ -283,7 +260,6 @@ async fn read_gamestate_at_time(
 fn write_timepoint_to_files(timepoint: &TimePoint, output_dir: &str, prefix: &str) -> Result<()> {
     fs::create_dir_all(output_dir)?;
 
-    // Write snapshot
     if let Some(snapshot) = &timepoint.snapshot {
         let snapshot_path = format!("{}/{}_snapshot.bin", output_dir, prefix);
         let mut file = fs::File::create(&snapshot_path)?;
@@ -291,7 +267,6 @@ fn write_timepoint_to_files(timepoint: &TimePoint, output_dir: &str, prefix: &st
         println!("Wrote snapshot to {}", snapshot_path);
     }
 
-    // Write deltas
     if !timepoint.deltas.is_empty() {
         let deltas_path = format!("{}/{}_deltas.bin", output_dir, prefix);
         let mut file = fs::File::create(&deltas_path)?;
@@ -301,7 +276,6 @@ fn write_timepoint_to_files(timepoint: &TimePoint, output_dir: &str, prefix: &st
         println!("Wrote {} deltas to {}", timepoint.deltas.len(), deltas_path);
     }
 
-    // Write intents
     if !timepoint.intents.is_empty() {
         let intents_path = format!("{}/{}_intents.bin", output_dir, prefix);
         let mut file = fs::File::create(&intents_path)?;
@@ -315,7 +289,6 @@ fn write_timepoint_to_files(timepoint: &TimePoint, output_dir: &str, prefix: &st
         );
     }
 
-    // Write summary
     let summary_path = format!("{}/{}_summary.txt", output_dir, prefix);
     let mut file = fs::File::create(&summary_path)?;
     writeln!(file, "TimePoint Summary for {}", prefix)?;
@@ -385,3 +358,4 @@ async fn main() -> Result<()> {
 
     Ok(())
 }
+

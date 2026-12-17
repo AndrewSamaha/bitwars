@@ -1,5 +1,3 @@
-// services/rts-engine/examples/read_snapshot.rs
-// Reads the latest snapshot and snapshot_meta from Redis and decodes using prost
 
 use std::env;
 
@@ -29,7 +27,6 @@ async fn main() -> anyhow::Result<()> {
     let snap_key = format!("snapshot:{}", game_id);
     let meta_key = format!("snapshot_meta:{}", game_id);
 
-    // Read snapshot as raw bytes
     let snapshot_bytes: Option<Vec<u8>> = redis::cmd("GET")
         .arg(&snap_key)
         .query_async(&mut conn)
@@ -44,7 +41,6 @@ async fn main() -> anyhow::Result<()> {
                     snap.tick,
                     snap.entities.len()
                 );
-                // print a couple of entities for sanity
                 for e in snap.entities.iter().take(2) {
                     println!(
                         "  entity id={} pos={:?} vel={:?} force={:?}",
@@ -60,7 +56,6 @@ async fn main() -> anyhow::Result<()> {
         println!("no snapshot found at key {snap_key}");
     }
 
-    // Read meta
     let meta: redis::RedisResult<redis::Value> = redis::cmd("HGETALL")
         .arg(&meta_key)
         .query_async(&mut conn)
@@ -75,3 +70,4 @@ async fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+

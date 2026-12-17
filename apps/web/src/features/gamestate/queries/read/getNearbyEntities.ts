@@ -8,14 +8,13 @@ import { Command } from "ioredis";
 type NearbyEntity = { entity: Entity; distance: number };
 
 export async function getNearbyEntities(
-  centers: Array<[number, number]>,   // [[cx, cy], ...]
-  radius: number,                     // in your world units
+  centers: Array<[number, number]>,
+  radius: number,
   limit = 200,
-  extraFilter?: string                // e.g. '@gameId:{g123}'
+  extraFilter?: string
 ): Promise<NearbyEntity[]> {
   if (!centers.length) return [];
 
-  // 1) Build one big bounding box (MBR) around all centers, expanded by radius
   const xs = centers.map(c => c[0]);
   const ys = centers.map(c => c[1]);
   const minX = Math.min(...xs) - radius;
@@ -23,7 +22,6 @@ export async function getNearbyEntities(
   const minY = Math.min(...ys) - radius;
   const maxY = Math.max(...ys) + radius;
 
-  // 2) RediSearch query: numeric ranges on x/y (+ optional extra filter)
   const clauses = [
     `@x:[${minX} ${maxX}]`,
     `@y:[${minY} ${maxY}]`,
@@ -31,8 +29,6 @@ export async function getNearbyEntities(
   if (extraFilter && extraFilter.trim().length) clauses.unshift(extraFilter.trim());
   const query = clauses.join(" ");
   console.log({query})
-  // 3) Fetch only candidates inside the box; load JSON and x/y
-  // Use a generous pre-limit so we don't miss candidates before we filter by radius.
   const preLimit = String(Math.max(limit * 10, 1000));
   const args = [
     ENTITY_INDEX, query,
@@ -46,12 +42,10 @@ export async function getNearbyEntities(
   if (!Array.isArray(resp)) return [];
   const rows = (resp as any[]).slice(1);
 
-  // 4) Parse, validate (storage schema), map to domain, compute min distance to any center
   const r2 = radius * radius;
   const results: NearbyEntity[] = [];
 
   for (const row of rows) {
-    // normalize row -> field map
     let map: Record<string, any> = {};
     if (Array.isArray(row)) {
       for (let i = 0; i < row.length; i += 2) map[String(row[i])] = row[i + 1];
@@ -67,20 +61,18 @@ export async function getNearbyEntities(
     const raw = JSON.parse(typeof rawJson === "string" ? rawJson : String(rawJson));
     const docLike = Array.isArray(raw) ? raw[0] : raw;
 
-    // storage validation -> domain mapping
     const doc = EntityDocSchema.parse(docLike);
     const entity = fromEntityDoc(doc);
 
-    const {x: ex, y: ey} = entity; // your domain uses pos: [x,y]
+    const {x: ex, y: ey} = entity;
 
-    // min distance to any provided center
     let minD2 = Infinity;
     for (const [cx, cy] of centers) {
       const dx = ex - cx;
       const dy = ey - cy;
       const d2 = dx * dx + dy * dy;
       if (d2 < minD2) minD2 = d2;
-      if (minD2 <= r2) break; // early exit if already within radius
+      if (minD2 <= r2) break;
     }
 
     if (minD2 <= r2) {
@@ -88,7 +80,7 @@ export async function getNearbyEntities(
     }
   }
 
-  // 5) Sort by distance and enforce final limit
   results.sort((a, b) => a.distance - b.distance);
   return results.slice(0, limit);
 }
+

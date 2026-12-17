@@ -35,7 +35,6 @@ vi.mock("@/features/content/contentManager", () => ({
   },
 }));
 
-// The app uses Next's automatic JSX runtime; Vitest uses the classic runtime.
 vi.stubGlobal("React", React);
 afterAll(() => vi.unstubAllGlobals());
 
@@ -125,3 +124,4 @@ describe("selected entity resource banner", () => {
     expect(render()).toContain('aria-label="Resources: food 40, minerals 0, energy 30, crystals 20"');
   });
 });
+

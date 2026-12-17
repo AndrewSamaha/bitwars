@@ -16,7 +16,6 @@ type SuggestedLoginContextValue = {
   suggestedLoginDetails: SuggestedLoginDetails | null;
   loading: boolean;
   error: string | null;
-  /** Refetch from the server (GET meEndpoint). */
   refresh: (opts?: { signal?: AbortSignal }) => Promise<SuggestedLoginDetails | null>;
 };
 
@@ -25,23 +24,10 @@ const SuggestedLoginContext = createContext<SuggestedLoginContextValue | undefin
 type SuggestedLoginProviderProps = {
   children: React.ReactNode;
 
-  /**
-   * Optional server-provided initial value (e.g., from a server component).
-   * It will be validated with PlayerSchema. If validation fails, it’s ignored.
-   */
   initialPlayer?: unknown;
 
-  /**
-   * Endpoint that returns the current player JSON.
-   * Should respond with 200 + Player or 204/404 when not logged in.
-   * Default: /api/players/me
-   */
   meEndpoint?: string;
 
-  /**
-   * Optional polling interval (ms) to auto-refresh the player (e.g., keep lastSeen fresh).
-   * Omit/0 to disable polling. Example: 30_000 for 30s.
-   */
   pollMs?: number;
 };
 
@@ -53,7 +39,7 @@ export function SuggestedLoginProvider({
 }: SuggestedLoginProviderProps) {
   const parsed = useMemo(() => SuggestedLoginDetailsSchema.safeParse(getSuggestedLoginDetails()), []);
   const [suggestedLoginDetails, setSuggestedLoginDetails] = useState<SuggestedLoginDetails | null>(parsed.success ? parsed.data : null);
-  const [loading, setLoading] = useState<boolean>(!parsed.success); // if no valid initial value, we’ll fetch
+  const [loading, setLoading] = useState<boolean>(!parsed.success);
   const [error, setError] = useState<string | null>(null);
 
   const endpointRef = useRef(meEndpoint);
@@ -91,7 +77,6 @@ export function SuggestedLoginProvider({
       return check.data;
     } catch (e: any) {
       if (e?.name === 'AbortError') {
-        // ignore cancellation noise
       } else {
         setError(e?.message ?? 'Failed to load player');
       }
@@ -100,7 +85,6 @@ export function SuggestedLoginProvider({
     }
   }, []);
 
-  // Initial fetch if we didn’t get a valid initial player from the server.
   useEffect(() => {
     if (parsed.success) return;
     const ctrl = new AbortController();
@@ -108,7 +92,6 @@ export function SuggestedLoginProvider({
     return () => ctrl.abort();
   }, [parsed.success, refresh]);
 
-  // Optional polling to keep the player fresh (e.g., to reflect lastSeen updates).
   useEffect(() => {
     if (!pollMs) return;
     let cancelled = false;
@@ -135,16 +118,15 @@ export function SuggestedLoginProvider({
   return <SuggestedLoginContext.Provider value={value}>{children}</SuggestedLoginContext.Provider>;
 }
 
-/** Hook to read the current player (can be null), plus loading/error/refresh. */
 export function useSuggestedLoginDetails() {
   const ctx = useContext(SuggestedLoginContext);
   if (!ctx) throw new Error('useSuggestedLoginDetails must be used within a SuggestedLoginProvider');
   return ctx;
 }
 
-/** Convenience hook that throws if there is no logged-in player. */
 export function useRequiredSuggestedLoginDetails() {
   const ctx = useSuggestedLoginDetails();
   if (!ctx.suggestedLoginDetails) throw new Error('No suggested login details in context');
   return ctx.suggestedLoginDetails;
 }
+

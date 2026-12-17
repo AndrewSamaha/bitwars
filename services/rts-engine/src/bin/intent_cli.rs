@@ -1,12 +1,11 @@
 use std::env;
 
-use rts_engine::io::redis::RedisClient; // if this path differs, adjust accordingly
+use rts_engine::io::redis::RedisClient;
 use rts_engine::pb;
 use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Usage: intent_cli <redis_url> <game_id> move <entity_id> <x> <y> <client_cmd_id> <player_id>
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
         eprintln!("Usage:\n  intent_cli <redis_url> <game_id> move <entity_id> <x> <y> <client_cmd_id> <player_id> <client_seq>");
@@ -55,3 +54,4 @@ async fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+

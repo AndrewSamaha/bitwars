@@ -83,7 +83,6 @@ void main(void) {
   vTextureCoord = aPosition * (uOutputFrame.zw * uInputSize.zw);
 }`;
 
-/** A restrained animated filter for the painted star texture. */
 export function createStarYellowFilter(): Filter {
   return new Filter({
     glProgram: GlProgram.from({
@@ -106,3 +105,4 @@ export function createStarYellowFilter(): Filter {
 export function setStarYellowFilterTime(filter: Filter, elapsedMs: number) {
   filter.resources.starUniforms.uniforms.uTime = elapsedMs / 1000;
 }
+

@@ -11,7 +11,6 @@ const entityByKey: ReadonlyMap<string, EntityActionId> = new Map(
   (Object.keys(hudKeys.entity) as EntityActionId[]).map((id) => [hudKeys.entity[id], id] as const),
 );
 
-// Accumulate the zero-based indices of the shipped key string as a literal union.
 type SlotIndex<Keys extends string, Slots extends number[] = []> =
   Keys extends `${infer _First}${infer Rest}`
     ? SlotIndex<Rest, [...Slots, Slots["length"]]>
@@ -30,7 +29,6 @@ const resourceMatches = slotMatches(hudKeys.resourceSlots, "picker.resourceSlot"
 type OptionMatch = (typeof optionMatches)[number] | typeof nearestMatch;
 type TransferMatch = (typeof resourceMatches)[number] | typeof selectAllMatch;
 
-/** Match only within the given scope; callers decide priority and whether to claim. */
 export function lookupHudKey(scope: "mode", exactKey: string): typeof cancelId | undefined;
 export function lookupHudKey(scope: "entity", lowerKey: string): EntityActionId | undefined;
 export function lookupHudKey(scope: "option", lowerKey: string): OptionMatch | undefined;
@@ -44,7 +42,6 @@ export function lookupHudKey(scope: "mode" | "entity" | "option" | "transfer", k
       return entityByKey.get(key);
     case "option": {
       if (key === hudKeys.nearest) return nearestMatch;
-      // The old picker uses indexOf, including for synthetic empty or substring keys.
       const slot = hudKeys.optionSlots.indexOf(key);
       return slot >= 0 ? optionMatches[slot] : undefined;
     }
@@ -136,3 +133,4 @@ export function gestureId<S extends keyof Gestures, G extends keyof Gestures[S]>
   }
   return gestureDefaults[surface][recognized];
 }
+

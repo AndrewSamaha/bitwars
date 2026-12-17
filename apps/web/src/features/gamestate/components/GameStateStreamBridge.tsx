@@ -20,7 +20,6 @@ import { reconcileRememberedEntity } from "../entityMemory";
 import { collectionRouting } from "@/features/collection-routing/collectionRouting";
 import { moveRouting } from "@/features/collection-routing/moveRouting";
 
-// Types that match the SSE payload emitted by /api/v2/gamestate/stream
 type Pos = { x: number; y: number };
 type CollectorStatePayload = {
   activity: string;
@@ -118,10 +117,6 @@ const LIFECYCLE_REASON_MINIMUM_DISTANCE_VIOLATION = 9;
 const DEBUG_LOG_GAMESTATE_ENTITIES =
   process.env.NEXT_PUBLIC_DEBUG_LOG_GAMESTATE_ENTITIES === "1";
 
-/**
- * The stream does not identify a damage source. Classify a health decrease as
- * radiation only when the target is within a configured source's outer range.
- */
 function isWithinRadiationRange(target: Entity): boolean {
   const targetPos = target.pos;
   if (!targetPos) return false;
@@ -136,24 +131,18 @@ function isWithinRadiationRange(target: Entity): boolean {
   return false;
 }
 
-// Bridges the SSE stream to the miniplex world by handling snapshot and delta events.
-// - On snapshot: clears previously-streamed entities and repopulates them
-// - On delta: upserts entities by id and patches provided components
 export default function GameStateStreamBridge() {
   const [worldGeneration, setWorldGeneration] = useState(0);
   const log = useLogger();
   const hud = useHUD();
   const { effectivePlayerId, actingAsId } = useSession();
-  // Track entities we added so we can update/remove them precisely
   const byIdRef = useRef<Map<string, Entity>>(new Map());
   const knownEntityIdsRef = useRef<Set<string>>(new Set());
   const underAttackEntityIdsRef = useRef<Set<string>>(new Set());
   const streamIdRef = useRef<string>(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
   const firstDeltaLoggedRef = useRef<number>(0);
   const mountedAtRef = useRef<number>(Date.now());
-  /** Current effective player ID, with reconnect handshake fallback. */
   const currentPlayerIdRef = useRef<string | null>(null);
-  /** M8b: authoritative active intent overlays keyed by entity id. */
   const activeIntentByEntityRef = useRef<Map<string, ActiveIntentOverlay>>(new Map());
   log.info("GameStateStreamBridge:init", { streamId: streamIdRef.current });
 
@@ -169,7 +158,6 @@ export default function GameStateStreamBridge() {
     const world = game.world;
     const colonization = new ColonizeLifecyclePresentation();
 
-    // No server boot delay needed now that we gate rendering until snapshot is applied
     const streamParams = new URLSearchParams({ sid: streamIdRef.current });
     if (actingAsId) streamParams.set("as", actingAsId);
     const streamUrl = `/api/v2/gamestate/stream?${streamParams}`;
@@ -264,7 +252,6 @@ export default function GameStateStreamBridge() {
       intentQueue.applyConvoyOrders(payload.convoys ?? [], [], true);
       intentQueue.applyEscortOrders(payload.escort_orders ?? [], [], true);
       syncRouteOverlays([...(payload.convoys ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.escort_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...(payload.sentry_orders ?? []).flatMap((order) => order.slots.map((slot) => slot.entity_id)), ...activeIntentByEntityRef.current.keys(), ...(payload.move_orders ?? []).map((order) => order.entity_id)]);
-      // Remove old streamed entities (and destroy any attached sprites)
       for (const [id, ent] of byId) {
         try {
           // @ts-ignore - sprite is optional
@@ -280,7 +267,6 @@ export default function GameStateStreamBridge() {
         (payload.combat_effect_states ?? []).map((state) => [normalizeId(state.entity_id), state]),
       );
 
-      // Add new ones
       for (const s of payload.entities) {
         if (s.entity_type_id !== projectileType) knownEntityIdsRef.current.add(normalizeId(s.id));
         const collectorState = collectorStateByEntity.get(normalizeId(s.id));
@@ -297,7 +283,6 @@ export default function GameStateStreamBridge() {
           ...(s.vel ? { vel: { x: s.vel.x, y: s.vel.y } } : {}),
           ...(collectorState ? { collector_state: collectorStateFromStream(collectorState) } : {}),
           ...(combatEffectState ? { combat_effect_state: combatEffectState } : {}),
-          // force exists but is currently unused by systems
         };
         world.add(ent);
         byId.set(normalizeId(s.id), ent);
@@ -310,7 +295,6 @@ export default function GameStateStreamBridge() {
         colonization.flush(byId, currentPlayerIdRef.current);
         dispatchGameStateUpdated(Array.from(byId.keys()));
       }
-      // Signal that the world is ready for ticking/rendering
       if (!game.ready) {
         game.ready = true;
         log.info("GameStateStreamBridge:world:ready", { streamId: streamIdRef.current });
@@ -355,7 +339,6 @@ export default function GameStateStreamBridge() {
       let existingEntities = 0;
       let newEntities = 0;
       const newlyKnown: Entity[] = [];
-      // Fog-of-war loss only removes local presentation; it is not a death.
       for (const id of payload.hidden_entity_ids ?? []) {
         syncMemory(id, true);
         activeIntentByEntityRef.current.delete(normalizeId(id));
@@ -364,8 +347,6 @@ export default function GameStateStreamBridge() {
           hud.actions.setTooltip(null);
         }
       }
-      // Consumption is server-marked for all viewers, independently of private
-      // intent history or lifecycle delivery order. Unmarked deaths still explode.
       const nonDestructiveRemovals = payload.non_destructive_removed_entity_ids?.length
         ? new Set(payload.non_destructive_removed_entity_ids.map(normalizeId)) : undefined;
       for (const id of payload.removed_entity_ids ?? []) {
@@ -417,8 +398,6 @@ export default function GameStateStreamBridge() {
                 dispatchEntityUnderAttack(existing);
               }
             }
-            // Health decreases arrive every engine tick. Refresh liveness, but
-            // only start a new particle timeline after the prior plume expires.
             if (existing.health !== undefined && u.health < existing.health && isWithinRadiationRange(existing)) {
               const nowMs = performance.now();
               if (existing.radiation_damage_last_at === undefined || nowMs - existing.radiation_damage_last_at >= RADIATION_DAMAGE_VISUAL_LINGER_MS) {
@@ -431,9 +410,7 @@ export default function GameStateStreamBridge() {
           applyIntentOverlayToEntity(existing, activeIntentByEntityRef.current.get(key));
           if (firstSeen) newlyKnown.push(existing);
           existingEntities++;
-          // force currently ignored; add when systems need it
         } else {
-          // Upsert: create a new entity if it doesn't exist yet
           const ent: Entity = {
             id: u.id,
             ...(u.entity_type_id ? { entity_type_id: u.entity_type_id } : {}),
@@ -563,7 +540,6 @@ export default function GameStateStreamBridge() {
       }
     };
 
-    // M1: Listen for lifecycle events to drive intent queue draining.
     const onLifecycle = (e: MessageEvent) => {
       try {
         const payload = JSON.parse(e.data);
@@ -688,7 +664,6 @@ export default function GameStateStreamBridge() {
       }
     };
 
-    // Track whether we've connected before (to distinguish initial vs reconnect)
     let hasConnectedBefore = false;
 
     let lastHealthAt = -Infinity;
@@ -714,8 +689,6 @@ export default function GameStateStreamBridge() {
         window.dispatchEvent(new CustomEvent("bitwars:stream-open"));
       }
 
-      // M2: On every open (initial + reconnect), reconcile the intent queue
-      // with the server's tracking state so we don't duplicate or skip intents.
       intentQueue.reconcileWithServer().then(async (handshake) => {
         if (disposed || generation !== openGeneration) return;
         if (handshake && es.readyState !== EventSource.CLOSED) {
@@ -731,7 +704,6 @@ export default function GameStateStreamBridge() {
             isReconnect: hasConnectedBefore,
           });
 
-          // M8b: hydrate active intent overlays from server-tracked reconnect data.
           const nextIntentMap = new Map<string, ActiveIntentOverlay>();
           for (const ai of handshake.active_intents ?? []) {
             const entityKey = String(ai.entity_id);
@@ -751,7 +723,6 @@ export default function GameStateStreamBridge() {
           refreshIntentOverlays();
           dispatchGameStateUpdated(Array.from(byId.keys()));
 
-          // A delayed handshake must not overwrite a newer named content event.
           const serverContentVersion = handshake.content_version ?? "";
           if (serverContentVersion && contentGeneration === contentManager.getSyncGeneration()) {
             const ok = await contentManager.validateAndSync(serverContentVersion);
@@ -781,7 +752,6 @@ export default function GameStateStreamBridge() {
       ++openGeneration;
       gameConnection.disconnect();
       buildProgressStore.streamDisconnected();
-      // EventSource suppresses details; log readyState to detect disconnects.
       // @ts-ignore
       const rs: number | undefined = es?.readyState;
       log.warn("GameStateStreamBridge:es:error", { streamId: streamIdRef.current, readyState: rs });
@@ -809,8 +779,6 @@ export default function GameStateStreamBridge() {
       try {
         const payload = JSON.parse(event.data);
         const healthy = payload.healthy === true && payload.run_id === game.runId;
-        // A silent stall may recover without EventSource reopening. Bootstrap
-        // again rather than treating the pre-stall snapshot as current.
         if (healthy && Number.isFinite(lastHealthAt) && performance.now() - lastHealthAt >= 2500) {
           es.close();
           setWorldGeneration(generation => generation + 1);
@@ -858,7 +826,6 @@ export default function GameStateStreamBridge() {
       es.removeEventListener("runtime", onRuntime as EventListener);
       es.close();
 
-      // Clean up streamed entities we created (and destroy sprites)
       for (const [, ent] of byId) {
         try {
           // @ts-ignore - sprite is optional
@@ -870,7 +837,6 @@ export default function GameStateStreamBridge() {
       minimapMemory.clear();
       knownEntityIdsRef.current.clear();
       activeIntentByEntityRef.current.clear();
-      // Reset readiness so a subsequent mount waits for the next snapshot
       if (game.ready) {
         game.ready = false;
         log.info("GameStateStreamBridge:world:not-ready", { streamId: streamIdRef.current });
@@ -878,6 +844,6 @@ export default function GameStateStreamBridge() {
     };
   }, [actingAsId, effectivePlayerId, worldGeneration]);
 
-  // This component does not render anything; it just wires data into the ECS.
   return null;
 }
+

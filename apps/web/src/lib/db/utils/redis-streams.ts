@@ -2,13 +2,9 @@ import { redis, streamRedis } from "@/lib/db/connection";
 
 export type StreamEntry = { id: string; data?: Buffer };
 
-// Extract the `data` Buffer field from a Redis Streams fields payload that may
-// be represented either as an array of pairs [[field, value], ...] or a flat
-// alternating array [field, value, field, value, ...].
 function extractDataField(fields: any): Buffer | undefined {
   if (!Array.isArray(fields) || fields.length === 0) return undefined;
 
-  // Pair form
   if (Array.isArray(fields[0])) {
     for (const pair of fields) {
       const f = pair?.[0];
@@ -18,7 +14,6 @@ function extractDataField(fields: any): Buffer | undefined {
       }
     }
   } else {
-    // Flat alternating form
     for (let i = 0; i + 1 < fields.length; i += 2) {
       const f = fields[i];
       const v = fields[i + 1];
@@ -30,7 +25,6 @@ function extractDataField(fields: any): Buffer | undefined {
   return undefined;
 }
 
-// XRANGE helper that returns ids and data buffers only.
 export async function xRangeWithBuffers(
   key: string,
   start: string,
@@ -45,7 +39,6 @@ export async function xRangeWithBuffers(
     count
   )) as any[] | null;
   if (!res) return [];
-  // res: [ [idBuf, fields], ... ]
   return res.map((entry: any) => {
     const idBuf: Buffer = entry[0];
     const fields: any = entry[1] ?? [];
@@ -54,7 +47,6 @@ export async function xRangeWithBuffers(
   });
 }
 
-// XREAD helper that returns ids and data buffers only.
 export async function xReadWithBuffers(
   key: string,
   lastId: string,
@@ -72,7 +64,6 @@ export async function xReadWithBuffers(
   )) as any[] | null;
   if (!res) return [];
   const out: StreamEntry[] = [];
-  // res: [ [streamKeyBuf, [ [idBuf, fields], ... ] ] ]
   for (const stream of res) {
     const messages = stream?.[1] as any[] | undefined;
     if (!messages) continue;
@@ -85,3 +76,4 @@ export async function xReadWithBuffers(
   }
   return out;
 }
+

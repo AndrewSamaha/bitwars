@@ -21,7 +21,6 @@ type Schema = {
 type Path = (string | number)[];
 export const contentSchemas: Record<ContentKind, Schema> = { entity: entitySchema as Schema, technology: technologySchema as Schema, spawn: spawnSchema as Schema };
 
-// Expand only the current level: requirement schemas can refer to themselves.
 function variants(schema: Schema, root: Schema): Schema[] {
   if (schema.$ref) {
     const target = root.$defs?.[schema.$ref.replace("#/$defs/", "")];
@@ -41,7 +40,6 @@ export function schemasAt(kind: ContentKind, path: Path): Schema[] {
       const child = typeof key === "number" ? schema.items : schema.properties?.[key]
         ?? (typeof schema.additionalProperties === "object" ? schema.additionalProperties : undefined);
       if (!child) return [];
-      // Map entries and array items inherit their enclosing field's explanation.
       return variants({ description: schema.description, ...child }, root);
     });
   }
@@ -111,7 +109,6 @@ export function completionHelp(text: string, start: number, end: number, kind: C
     ? text.slice(text.lastIndexOf("\n", start - 1) + 1, start).match(/^\s*-\s+target:\s*([^\s]*)$/)?.[1]
     : undefined;
   if (targetPrefix !== undefined) return { suggestions: effectTargetCompletions(targetPrefix) };
-  // Parse a placeholder so incomplete keys/empty values still have a YAML path.
   const marker = "__bitwars_completion__";
   const draft = text.slice(0, start) + marker + text.slice(end);
   const at = location(draft, start);
@@ -120,7 +117,6 @@ export function completionHelp(text: string, start: number, end: number, kind: C
   const suffix = draft.slice(start + marker.length, lineEnd < 0 ? undefined : lineEnd);
   const parent = schemasAt(kind, at.path.slice(0, -1));
   const schemas = schemasAt(kind, at.path);
-  // An unfinished block key parses as a scalar; its schema is an object.
   const keySchemas = at.key ? parent : schemas.filter((schema) => schema.properties);
   const suggestions: HelpCompletion[] = keySchemas.flatMap((schema) => Object.entries(schema.properties ?? {}).map(([label, child]) => ({
     label,
@@ -146,3 +142,4 @@ export function completionHelp(text: string, start: number, end: number, kind: C
     : undefined;
   return { suggestions: [...new Map(suggestions.map((item) => [item.label, item])).values()], references };
 }
+

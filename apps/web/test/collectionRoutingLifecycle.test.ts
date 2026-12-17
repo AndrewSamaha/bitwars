@@ -64,7 +64,6 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup?.(); cleanup = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-// Dynamic imports deliberately recreate the browser-lifetime singleton after resetModules.
 it("does not submit a stale result after a newer command, disconnect, or world reset", async () => {
   const { collectionRouting } = await import("../src/features/collection-routing/collectionRouting");
   cleanup = collectionRouting.start("me");
@@ -180,7 +179,7 @@ it("coalesces moving-depot updates and keeps a valid collection intent without r
     window.dispatchEvent(new Event("bitwars:gamestate-updated")); vi.advanceTimersByTime(200);
   }
   expect(worker.postMessage).toHaveBeenCalledTimes(2);
-  finish(); // Stale result schedules one fresh computation, never a command.
+  finish();
   expect(worker.postMessage).toHaveBeenCalledTimes(3);
   finish();
   expect(send).toHaveBeenCalledOnce();
@@ -445,3 +444,4 @@ it.each([false, true])("bounds replacement sends across capacity cycles and wake
   expect(env.move).not.toHaveBeenCalled();
   expect(collectionRouting.getEffectiveDestinationId(1)).toBe(4);
 });
+

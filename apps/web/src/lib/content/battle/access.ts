@@ -6,7 +6,6 @@ const SESSION_SECONDS = 12 * 60 * 60;
 export const DASHED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const REVISION_HASH = /^[0-9a-f]{64}$/;
 const NO_STORE = { "Cache-Control": "private, no-store" };
-// Dev route modules may reload independently; share the key for the lifetime of Next.
 const sessionState = globalThis as typeof globalThis & { battleSessionKey?: Buffer };
 
 interface Config { origin: string; secure: boolean }
@@ -50,7 +49,6 @@ export async function authorizeBattle(request?: Request) {
   if (existingOwner) return existingOwner;
   if (!request) return battleError(401, "unauthorized", "Open Battle and start a new setup to establish a browser session, then retry.");
 
-  // A same-origin write can start a session. Reads never create one.
   const owner = randomUUID();
   const data = `${owner}.${Math.floor(Date.now() / 1000) + SESSION_SECONDS}`;
   (await cookies()).set(SESSION, `${data}.${sign(config, data).toString("hex")}`, {
@@ -58,3 +56,4 @@ export async function authorizeBattle(request?: Request) {
   });
   return owner;
 }
+

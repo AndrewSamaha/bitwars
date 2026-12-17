@@ -1,6 +1,3 @@
-// apps/web/test/write_and_read_redis.ts
-// Write a known-good snapshot and delta to Redis under a separate GAME_ID,
-// then read them back and decode using protobuf-es.
 
 import Redis from "ioredis";
 import fs from "node:fs";
@@ -18,7 +15,6 @@ function getEnv(name: string, fallback: string): string {
 }
 
 async function main() {
-  // Load env from common locations
   const envCandidates = [
     path.resolve(process.cwd(), ".env"),
     path.resolve(process.cwd(), ".env.local"),
@@ -52,7 +48,6 @@ async function main() {
   const keySnapshotMeta = `snapshot_meta:${TEST_GAME_ID}`;
   const streamEvents = `rts:match:${TEST_GAME_ID}:events`;
 
-  // Construct a simple snapshot (tick=100, two entities)
   const snapshot = create(SnapshotSchema, {
     tick: 100n,
     entities: [
@@ -63,7 +58,6 @@ async function main() {
   const snapshotBytes = Buffer.from(toBinary(SnapshotSchema, snapshot));
   try { fs.writeFileSync(wSnapPath, snapshotBytes); } catch {}
 
-  // Construct a simple delta (tick=101, update entity 1 pos)
   const delta = create(DeltaSchema, {
     tick: 101n,
     updates: [
@@ -75,7 +69,6 @@ async function main() {
 
   console.log("[write_and_read] writing snapshot and delta to", { TEST_GAME_ID, REDIS_URL });
 
-  // Write snapshot
   await client.set(keySnapshot, snapshotBytes);
   const exists = await client.exists(keySnapshot);
   console.log("[write_and_read] snapshot EXISTS=", exists);
@@ -86,7 +79,6 @@ async function main() {
     updated_at_ms: nowMs,
   });
 
-  // Append delta to stream
   const eventsRecord = create(EventsStreamRecordSchema, {
     record: { case: "delta", value: delta },
   });
@@ -95,7 +87,6 @@ async function main() {
   const xaddId = await client.xadd(streamEvents, "*", "data", eventsBytes);
   console.log("[write_and_read] XADD id=", Buffer.isBuffer(xaddId) ? xaddId.toString() : xaddId);
 
-  // Read back snapshot
   const snapRes = await client.getBuffer(keySnapshot);
   console.log("[write_and_read] GET type:", snapRes && typeof snapRes, Buffer.isBuffer(snapRes) ? `buffer(${(snapRes as Buffer).length})` : snapRes);
   const snapBuf = snapRes ?? null;
@@ -112,7 +103,6 @@ async function main() {
     console.log("[write_and_read] snapshot decoded:", { tick: snapDecoded.tick, entities: snapDecoded.entities.length });
   }
 
-  // Read back last delta
   const xrange = await (client as any).xrangeBuffer(streamEvents, "-", "+", "COUNT", 1);
   console.log("[write_and_read] XRANGE type:", Array.isArray(xrange) ? `array(${xrange.length})` : typeof xrange);
   if (!xrange || !Array.isArray(xrange) || xrange.length === 0) {
@@ -121,7 +111,6 @@ async function main() {
     const entry = xrange[xrange.length - 1];
     const fields = entry?.[1] ?? [];
     let data: Buffer | undefined;
-    // Fields as flat [field, value ...]
     if (Array.isArray(fields)) {
       for (let i = 0; i < fields.length - 1; i += 2) {
         const f = fields[i];
@@ -129,7 +118,6 @@ async function main() {
         if (Buffer.isBuffer(f) && f.toString() === "data" && Buffer.isBuffer(v)) { data = v; break; }
       }
       if (!data && fields.length > 0 && Array.isArray(fields[0])) {
-        // Or as pairs [[field, value] ...]
         for (const pair of fields) {
           const f = pair?.[0]; const v = pair?.[1];
           if (Buffer.isBuffer(f) && f.toString() === "data" && Buffer.isBuffer(v)) { data = v; break; }
@@ -166,3 +154,4 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+

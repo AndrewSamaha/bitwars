@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Reads packages/content/entities.yaml and generates preload-entity-types.ts
- * with PRELOAD_ENTITY_TYPES = list of entity_type_id keys. Run at build time
- * so the web app can import the list for texture preloading.
- */
 
 const fs = require("fs");
 const path = require("path");
@@ -48,7 +43,6 @@ function extractEntityTypes(yamlContent) {
       continue;
     }
     if (!inEntityTypes) continue;
-    // Top-level keys under entity_types are two spaces then key then colon
     const match = line.match(/^\s{2}([a-zA-Z_][a-zA-Z0-9_]*)\s*:/);
     if (match) {
       finishCurrent();
@@ -58,7 +52,6 @@ function extractEntityTypes(yamlContent) {
     } else if (line.trim() === "" || line.startsWith("#")) {
       continue;
     } else {
-      // less indent = we left entity_types
       break;
     }
   }
@@ -70,17 +63,14 @@ function indentOf(line) {
   return line.length - line.trimStart().length;
 }
 
-/** Column of a mapping key, accounting for the `- ` list marker. */
 function keyIndentOf(line) {
   return indentOf(line) + (/^-\s+/.test(line.trimStart()) ? 2 : 0);
 }
 
-/** Match a mapping key whether or not it is the first key after `- `. */
 function isKey(line, key) {
   return new RegExp(`^\\s*(?:-\\s+)?${key}:\\s*(?:#.*)?$`).test(line);
 }
 
-/** Split an entity definition into its `attacks:` list-item mapping blocks. */
 function attackBlocks(definition) {
   const lines = definition.split(/\r?\n/);
   const attacksAt = lines.findIndex((line) => /^\s*attacks:\s*(?:#.*)?$/.test(line));
@@ -107,15 +97,12 @@ function attackBlocks(definition) {
   return blocks;
 }
 
-/** Kinetic attacks author the projectile entity type once; export it for clients. */
 function kineticProjectileTypeOf(definition) {
   const ids = [];
   for (const block of attackBlocks(definition)) {
     const typeLine = block.find((line) =>
       /^\s*(?:-\s+)?type:\s*kinetic\s*(?:#.*)?$/.test(line));
     if (!typeLine) continue;
-    // Mapping order is not semantic, so locate `projectile:` anywhere in the
-    // attack item instead of scanning forward from `type:`.
     const baseIndent = keyIndentOf(typeLine);
     const projectileAt = block.findIndex((line) =>
       keyIndentOf(line) === baseIndent && isKey(line, "projectile"));
@@ -190,3 +177,4 @@ export const ENTITY_CONTENT = ${JSON.stringify(types, null, 2)} as const;
 if (require.main === module) main();
 
 module.exports = { extractEntityTypes, kineticProjectileTypeOf };
+

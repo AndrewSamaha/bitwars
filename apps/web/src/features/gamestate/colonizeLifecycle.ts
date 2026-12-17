@@ -12,7 +12,6 @@ type CommandLookup = {
   getColonizeTargetForClientCmd(id: string): number | undefined;
 };
 
-/** Joins live lifecycle delivery with world truth, in either arrival order. No replay or prediction. */
 export class ColonizeLifecyclePresentation {
   private delivered = new Set<string>();
   private pending = new Map<string, ColonizeStatusDetail>();
@@ -33,7 +32,6 @@ export class ColonizeLifecyclePresentation {
     const key = `${payload.clientCmdId}:${payload.state}`;
     if (this.delivered.has(key)) return;
     this.delivered.add(key);
-    // Bound live-delivery deduplication to recent events, not the lifetime of the match.
     if (this.delivered.size > 2048) this.delivered.delete(this.delivered.values().next().value!);
     const detail: ColonizeStatusDetail = {
       actorEntityId: String(actorId), planetEntityId: planetId ? String(planetId) : undefined,
@@ -63,3 +61,4 @@ export class ColonizeLifecyclePresentation {
     }
   }
 }
+

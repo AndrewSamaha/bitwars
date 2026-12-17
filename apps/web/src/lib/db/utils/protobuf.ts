@@ -5,7 +5,6 @@ import { type Snapshot } from "@bitwars/shared/gen/snapshot_pb";
 import type { StreamEntity } from "./visibility";
 import type { EntityObservation } from "@bitwars/shared/gen/player_knowledge_pb";
 
-// Helpers to convert protobuf-es messages into compact, client-friendly JSON
 export const biToNumOrStr = (v: bigint): number | string => {
   const num = Number(v);
   return Number.isSafeInteger(num) ? num : v.toString();
@@ -73,7 +72,6 @@ const mapKnowledgeUpdateToJson = (delta: Delta, playerId?: string) => {
   };
 };
 
-// Entity has entity_type_id (proto field 2); TS codegen may use camelCase
 export const mapDeltaToJson = (d: Delta, playerId?: string) => ({
   type: "delta" as const,
   tick: biToNumOrStr(d.tick),
@@ -182,3 +180,4 @@ export const mapSnapshotToJson = (s: Snapshot, playerId?: string) => {
     })),
   };
 };
+

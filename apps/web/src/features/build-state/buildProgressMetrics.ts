@@ -18,7 +18,6 @@ function timingValue(header: string | null, name: string): number | undefined {
   return Number.isFinite(value) && match ? value : undefined;
 }
 
-/** Opt-in, in-browser samples for comparing progress transports. */
 export class BuildProgressMetrics {
   private startedAt = 0;
   private stoppedAt = 0;
@@ -187,3 +186,4 @@ declare global {
 
 if (typeof window !== "undefined")
   window.bitwarsBuildProgressMetrics = buildProgressMetrics;
+

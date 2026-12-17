@@ -5,10 +5,6 @@ import { afterEach, expect, vi } from "vitest";
 import type { Entity } from "@/features/gamestate/world";
 import { HUDProvider, useHUD, type HUDState } from "@/features/hud/components/HUDContext";
 
-// Mount the actual effects and HUD state. Only renderer, transport and boot dependencies
-// are doubled. Delivery is explicit (child before Stage); this is not a Pixi hit test.
-// mountClient adds the real EntityDetailPanel so the window capture claim and the Stage
-// bubble handler run against the same phase-aware window, as they do in the browser.
 type Point = { x: number; y: number };
 type Modifiers = { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 type PixiPointer = Point & Modifiers;
@@ -93,9 +89,6 @@ class DetailEvent<T> extends Event {
 class InputElement {}
 class TextAreaElement {}
 
-// Model window-capture -> target -> window-bubble from actual registrations.
-// Capture registrations go to their own target; every other registration is a
-// bubble-phase listener on the window itself, so delivery order matches the DOM.
 class PhaseWindow extends EventTarget {
   private captures = new Map<string, EventTarget>();
 
@@ -118,7 +111,6 @@ class PhaseWindow extends EventTarget {
   }
 
   deliver(event: Event, target: EventTarget, stopped: () => boolean) {
-    // In a browser event.target is the same node at all three phases.
     Object.defineProperty(event, "target", { value: target, configurable: true });
     this.captures.get(event.type)?.dispatchEvent(event);
     const claimedBeforeBubble = event.defaultPrevented;
@@ -157,7 +149,6 @@ const makeEntityTypes = () => ({
   depot: { depot: true, depot_range: 100, health: 100, max_capacity: { ore: 100, gas: 100 } },
 });
 type EntityTypes = ReturnType<typeof makeEntityTypes> & Record<string, Record<string, unknown>>;
-// Mutable so combined fixtures can add blueprints and eligibility without a second mock set.
 const content = {
   entity_types: makeEntityTypes() as EntityTypes,
   technologies: {} as Record<string, Record<string, unknown>>,
@@ -205,15 +196,11 @@ vi.mock("@/features/hud/components/CoordsOverlay", () => ({ CoordsOverlay: () =>
 vi.mock("@/features/hud/components/FpsOverlay", () => ({ FpsOverlay: () => null }));
 vi.mock("@/features/hud/components/TooltipOverlay", () => ({ TooltipOverlay: () => null }));
 vi.mock("@/features/hud/components/CollectionAssignment", () => ({ CollectionAssignment: () => null }));
-// useSyncExternalStore needs a stable snapshot identity between publications.
-// Only mount resets it and setBuildProgress replaces it before notifying subscribers;
-// mutating it in place would prevent React from observing published progress.
 let buildProgressSnapshot: Record<string, { blueprint_id: string; progress: number }> = {};
 const progressListeners = new Set<() => void>();
 vi.mock("@/features/build-state/buildProgressStore", () => ({ buildProgressStore: {
   subscribe: (listener: () => void) => { progressListeners.add(listener); return () => progressListeners.delete(listener); },
   getSnapshot: () => buildProgressSnapshot,
-  // Track consumer registrations without polling; setBuildProgress supplies server values.
   setIds: vi.fn(), removeSource: vi.fn(),
 } }));
 vi.mock("@/features/build-state/buildProgressMetrics", () => ({ buildProgressMetrics: { recordRenderedFrame() {}, recordPanelPaint() {} } }));
@@ -311,7 +298,7 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
   const tick = async (deltaMS = 10) => { await act(async () => frame({ deltaMS })); };
   world.position.set(200, 120);
   world.scale.set(1 / 64, 1 / 32);
-  await tick(); // Materialize entity child listeners and the rendered minimap transform.
+  await tick();
   world.position.set.mockClear();
   world.toLocal.mockClear();
   minimap.toLocal.mockClear();
@@ -322,10 +309,8 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
     { x, y, ...suppliedModifiers }: PixiPointer,
     options: { child?: Entity; source?: "nativeEvent" | "originalEvent" | "federated" } = {},
   ) => {
-    // Real pointer events always report boolean modifier flags, at both ends.
     const modifiers = { ...noModifiers, ...suppliedModifiers };
     const ev = { global: { x, y }, ...modifiers };
-    // Pixi exposes both its federated modifier properties and an underlying event.
     const source = options.source ?? "nativeEvent";
     const delivered = source === "federated" ? ev : { ...ev, [source]: modifiers };
     await act(async () => {
@@ -336,13 +321,10 @@ async function mount({ entities, selected, includePanel = false }: MountOptions)
       expect(stage.emit(phase, delivered)).toBe(1);
     });
   };
-  // A browser KeyboardEvent always carries boolean modifier flags; a bare Event
-  // leaves them undefined, which would silently skip the handler's Shift branch
-  // and record a build payload production can never send.
   const noModifiers: Required<Modifiers> = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false };
   const key = async (type: "keydown" | "keyup", key: string, code: string, props: Modifiers & { repeat?: boolean; claimed?: boolean } = {}) => {
     const ev = Object.assign(new Event(type, { cancelable: true }), noModifiers, { key, code }, props);
-    if (props.claimed) ev.preventDefault(); // Model an upstream claim, not the HUD priority test.
+    if (props.claimed) ev.preventDefault();
     await act(async () => { browser.dispatchEvent(ev); });
     return ev.defaultPrevented;
   };
@@ -396,7 +378,7 @@ export async function mountStage(...entities: Entity[]) {
   return mount({ entities });
 }
 
-/** Mount the reviewed Stage slice together with the reviewed EntityDetailPanel seam. */
 export async function mountClient(entities: Entity[], selected: string[]) {
   return mount({ entities, selected, includePanel: true });
 }
+

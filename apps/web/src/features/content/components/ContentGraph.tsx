@@ -390,8 +390,6 @@ export default function ContentGraph() {
                 const dx = to.x - from.x;
                 const dy = to.y - from.y;
                 const length = Math.hypot(dx, dy) || 1;
-                // A reversed path already reverses its normal, so both sides
-                // use the same signed bend to fan reciprocal arrows apart.
                 const curve = reciprocal
                   ? 28
                   : parallel
@@ -461,7 +459,6 @@ export default function ContentGraph() {
           </label>
         </footer>
 
-
       </section>
 
       <aside className="w-[42rem] shrink-0 border-l border-slate-700 bg-slate-900 p-6">
@@ -500,3 +497,4 @@ export default function ContentGraph() {
     </main>
   );
 }
+

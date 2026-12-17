@@ -441,7 +441,7 @@ it("retains cargo delivery through fractional openings and fails over only at ca
   expect(planner.plan(request)).toEqual({ kind: "retained" });
   alternative.resources = [{ resource_type: "minerals", amount: 96 + 5e-10 }];
   expect(planner.plan(request)).toEqual({ kind: "retained" });
-  worker.resources[0]!.amount = 4; // Local partial unloading makes the same opening sufficient.
+  worker.resources[0]!.amount = 4;
   const result = planner.plan(request);
   expect(result).toMatchObject({ kind: "planned", travelPlan: { depotEntityId: 11, initialToDepot: true } });
   if (result.kind !== "planned") throw new Error("Expected failover");
@@ -450,3 +450,4 @@ it("retains cargo delivery through fractional openings and fails over only at ca
   expect(planner.plan(request)).toEqual({ kind: "retained" });
   expect(worker.resources[1]!.amount).toBe(9);
 });
+

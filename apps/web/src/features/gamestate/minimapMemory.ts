@@ -10,7 +10,6 @@ export type RememberedEntity = Omit<EntityObservation, "last_seen_tick"> & {
   remembered: { last_seen_tick: string | number };
 };
 
-/** Server-owned observations, separate from selectable world entities and fog_memory policy. */
 export class MinimapMemory {
   private sightings = new Map<string, RememberedEntity>();
   private playerId: string | null = null;

@@ -87,7 +87,6 @@ it.each(["lifecycle first", "world first"])("delivers one completion focused on 
   if (order === "lifecycle first") {
     presentation.receive(payload(State.FINISHED), lookup, "me", world);
     expect(success).not.toHaveBeenCalled();
-    // A missing actor alone, or new ownership without the final type, is insufficient.
     world.delete("1");
     presentation.flush(world, "me");
     expect(success).not.toHaveBeenCalled();
@@ -166,3 +165,4 @@ it("keeps active colonization target metadata across a browser queue reload", as
   expect(restored.getColonizeTargetForClientCmd(command)).toBe(2);
   expect(restored.getKindForClientCmd(command)).toBe("colonize");
 });
+
