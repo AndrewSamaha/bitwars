@@ -226,6 +226,58 @@ minutes and 20 tool calls, a soft target both reviewers exceeded threefold.
    diff and formed half a verdict returns nothing. A checkpointed partial verdict,
    or a "report what you have" grace period, would have preserved real evidence.
 
+## Detachment defect, fixed
+
+The coordinator fix that mattered was not the supervisor parser or the dead-attempt
+handler. It was a one-line detachment bug.
+
+`launchWorker` spawned the worker runner detached and then awaited a promise
+resolved by the child's `close` event. It also called `child.unref()`. `unref()`
+removes the child from the set of handles that keep Node's event loop alive, so
+with no other pending timer the loop emptied and the bridge exited while the
+worker was still running. The worker's result was never recorded, the attempt
+stayed `reserved`, and every workflow-failure checkpoint deadlocked behind it.
+
+Reproduced in isolation: an unref'd detached child lets the parent exit in 0.1 s;
+awaiting the same child without `unref` waits for its exit. The bridge log said so
+directly: `Detected unsettled top-level await at bridge.ts:219`.
+
+Two things made this expensive to find. The launch receipt reports `run-linked`
+and never changes, so a dead controller and a working one look identical from the
+outside. And the installed runtime file is embedded in the binary with
+`include_str!`, so editing the source and reinstalling without rebuilding silently
+reinstalls the old code; the installed file still contained the `unref` line after
+an "install" that reported success.
+
+Four coordinator commits were needed before the reviews could run:
+
+| Commit | Fix |
+| --- | --- |
+| `f601c03` | Remove the worker `unref` so the bridge survives its child. |
+| `d3ae879` | Hoist `finding_groups`/`summary` from inside `decision`, and complete trailing braces. Three consecutive supervisors returned that shape. |
+| `ccf8d22` | `supersede_attempts` repair op, so an attempt orphaned before the fix can be closed as `interrupted` instead of blocking every repair forever. |
+| `8c94326` | Name `DEFAULT_ATTEMPT_SECONDS`. |
+
+172 library tests pass. The one e2e failure (`f11_real_session_acceptance_scenario`)
+needs a real Freehand session and fails identically on clean `main`.
+
+### The new failure mode
+
+With detachment fixed, the run reaches a stage it could not reach before: the
+foundation reviews actually completed and returned findings. The run then stopped
+on a different error:
+
+```
+foundation: ... invalid request: checkpoint packet exceeds 32 KiB; no evidence was truncated
+```
+
+Both reviewers returned roughly 6.6 KB and 8.2 KB of JSON. The checkpoint packet
+carries the full review bodies, so two substantive reviews plus the advisory
+artifact exceed the 32 KiB packet ceiling. The ceiling is enforced deliberately
+rather than truncating evidence, which is the right safety property but also means
+a thorough pair of reviews cannot be assessed at all. This is the next real
+bottleneck, and it only appears once the earlier defects are fixed.
+
 ## The run is now wedged in workflow-failure
 
 At 17:27 the person observed that the run shows an error and nothing is running.
@@ -319,6 +371,89 @@ foundation review.
 I do not recommend issuing further driver commands against `ed80df87` until one of
 these is chosen.
 
+## What the foundation reviews found
+
+Both independent reviews returned `passed: false`, and both did the job the gate
+exists to do. They disagree on the schema slice and agree on the defects.
+
+Verified as sound by both reviewers, mechanically rather than by reading:
+
+- `acceleration` is in the generated `required` list with `minimum: 0` and the
+  `speed > 0` implies `acceleration > 0` conditional.
+- Regenerating the schema through `generate_content_schema` produced a
+  byte-identical file, so the committed schema is genuinely generated.
+- The schema compiled under ajv 2020-12 accepts mobile 400 and rejects mobile 0,
+  mobile missing, mobile negative, static missing, and static with a value.
+- `entities.yaml` has 34 types, all with explicit `acceleration`.
+- `cargo test -p rts-engine --lib` 368 passed / 8 ignored; `cargo test -p sim` all
+  passed.
+
+### High: the brake law does not solve the discrete stopping problem
+
+Reviewer 2, at `services/rts-engine/src/movement.rs:11` and the `sim` mirror. The
+delivered cap is
+
+```
+min(max_speed, sqrt(v_f^2 + 2a * max(0, d - v_f*dt)))
+```
+
+which reserves one floor-step. The discrete distance the next tick actually needs
+is `v'*dt + (v'^2 - v_f^2)/2a`, so the self-consistent cap is
+
+```
+v' = -a*dt + sqrt((a*dt)^2 + v_f^2 + 2a*d)
+```
+
+The reserve used is 0.1–0.8 u where the tick's own step is 4.5–40 u. Braking
+therefore starts at the continuous distance from which the entity cannot actually
+stop, and the derived floor becomes unreachable at `a = 400`.
+
+This matters more than a normal finding because the advisory's test contract
+explicitly warned against the form that was implemented. The advisory said the
+`d`-only form "leaves the last tick at floor speed with a residual gap" and that
+reserving `v_f*dt` "is what makes the final approach bounded to one tick true".
+It then gave the reserved-distance form as the correction. The coder implemented a
+half-correction: enough to look right, not enough to be right. My own
+specification carried the continuous-time formula, which is where the error
+originated, so the primary mistake is mine; the advisory caught it and the coder
+reintroduced it in weaker form.
+
+Consequence for the test contract: the arrival ticks derived from the wrong cap
+(90: 8, 400: 23, 800: 43 from full speed) are themselves now suspect and must be
+re-derived from the corrected formula.
+
+### Medium and low: floor coverage is vacuous
+
+Reviewer 2 also found that the floor clamp is unreachable with the shipped
+acceleration. Whenever `remaining > floor*dt` the cap is at least the floor, so the
+rate limit never produces a value below it. The only test that covers the floor
+constructs `v == floor` directly rather than arriving there, so it asserts the
+clamp on a path that cannot occur in play. That is the exact weak-test pattern the
+test-evidence auditor was briefed to catch, and a reviewer found it first.
+
+### Medium and low: the validation script does not regenerate before diffing
+
+Both reviewers independently found that `scripts/validate-entity-acceleration.mjs`
+checks for generated drift with `git diff --exit-code HEAD` and `git status`
+*before* any generation step, and never runs `generate_content_schema` at all.
+`pnpm run schema:check` only regenerates the proto bindings, not the content
+schema, so the drift guard cannot fail for a stale content schema. A generator that
+is never run cannot prove a file is fresh.
+
+### Other valid findings
+
+- `resolve_acceleration`/`resolve_speed` are added but never called; `systems.rs`
+  resolves inline, creating a second seam that can silently diverge.
+- Removing velocity zeroing left an unused binding (`sim/src/intent.rs:15`) and an
+  unused `integrate` import (`engine/mod.rs:46`), both new compiler warnings.
+- `unknown_future_manifest_format_is_still_rejected` asserts only `is_err()`, so it
+  would pass for an unrelated failure and does not prove the format guard fired.
+- `redirect` can carry more speed than the brake cap allows: at 90 with a cap of 70
+  and a 90-degree command the output magnitude is about 76.
+- Neither reviewer could run `pnpm` checks (no `node_modules`), so the full
+  validation script exit status is unverified. That is an environment limitation
+  reported honestly, not a pass.
+
 ## Proposal: a spec for agent-issued Tesselate commands
 
 Workers currently have no channel to Tesselate. `ensureWorkerEnv` injects
@@ -373,6 +508,19 @@ driver and is refused or granted explicitly; a worker credential cannot perform
 any driver or supervisor operation; every call is attributed in the audit trail;
 and a timed-out reviewer yields a recorded partial assessment that is excluded
 from quorum.
+
+## Prioritized follow-up, updated
+
+| Priority | Action | Verification needed |
+| --- | --- | --- |
+| P0 | Correct the brake law to the discrete-exact cap `-a*dt + sqrt((a*dt)^2 + v_f^2 + 2a*d)` in both `movement.rs` files, and re-derive every arrival tick and floor test from it. | The five speeds arrive at the re-derived ticks; the floor is reached on a real approach and holds for at least one tick; a short leg starting from rest never brakes. |
+| P0 | Fix the 32 KiB checkpoint packet ceiling for substantive reviews. Either raise it, summarise findings structurally before the packet, or pass full review bodies by artifact reference. | A foundation round with two multi-KB reviews is assessable; no evidence is silently truncated. |
+| P1 | Make the validation script regenerate the content schema and preload list before asserting drift. | Deliberately staleness of `entity.schema.json` makes the script fail. |
+| P1 | Remove the dead `unref`-adjacent seams: unused `resolve_*` methods, unused binding, unused import. | `cargo build` and `cargo test` emit no new warnings from this diff. |
+| P1 | Strengthen `unknown_future_manifest_format_is_still_rejected` to assert the message, matching the other migration tests. | A malformed fixture that fails for an unrelated reason no longer satisfies it. |
+| P2 | Scale the redirected velocity down to the brake-limited target so the direction limit cannot exceed the brake cap. | A 90-degree command at the braking boundary never integrates above the cap. |
+| P2 | Give reviewers a way to run `pnpm` checks, or record that unverified status as a standing limitation. | Either the checks run, or readiness packets show them as unverified explicitly. |
+| P2 | Correct the specification's brake formula. The continuous form is what the coder reproduced. | The spec and the implementation state the same discrete formula. |
 
 ## Open questions
 
