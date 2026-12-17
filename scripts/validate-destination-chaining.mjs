@@ -20,6 +20,7 @@ if (version.status !== 0 || version.stdout.trim() !== "10.15.1") {
 // Ignore ALL dependency lifecycle hooks. Buf ships a native binary; Vitest uses
 // esbuild's platform package without needing a postinstall. No broad approval.
 run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"]);
+run("pnpm", ["comments:check"]);
 run("pnpm", ["run", "schema:check"]);
 const generated = ["packages/shared/src/gen", "services/rts-engine/src/pb"];
 run("git", ["diff", "--exit-code", "HEAD", "--", ...generated]);

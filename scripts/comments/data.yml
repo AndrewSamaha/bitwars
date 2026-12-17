@@ -1,0 +1,49 @@
+id: javascript-string-data
+language: JavaScript
+severity: hint
+message: String-like data span used to classify comment markers.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+---
+id: javascript-jsx-data
+language: JavaScript
+severity: hint
+message: JSX data span used to classify comment markers.
+rule:
+  any:
+    - kind: jsx_element
+    - kind: jsx_text
+    - kind: jsx_attribute
+---
+id: typescript-string-data
+language: TypeScript
+severity: hint
+message: String-like data span used to classify comment markers.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+---
+id: tsx-string-data
+language: Tsx
+severity: hint
+message: String-like data span used to classify comment markers.
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+    - kind: regex
+---
+id: tsx-jsx-data
+language: Tsx
+severity: hint
+message: JSX data span used to classify comment markers.
+rule:
+  any:
+    - kind: jsx_element
+    - kind: jsx_text
+    - kind: jsx_attribute

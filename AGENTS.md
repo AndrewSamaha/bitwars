@@ -7,6 +7,16 @@ Use the `bitwars_game_query` MCP tools when available to access those endpoints
 without shell network requests. The `bitwars_player` MCP is the player interface;
 game-query provides authoritative inspection without logging in as a player.
 
+## Code comments
+
+Do not add code comments in authored code. Use clear names and
+structure; put rationale in docs instead. Preserve required compiler/tooling
+directives, legal notices, existing Rust doctests, and generated files. Follow
+the narrow allowlist and legacy-baseline policy in
+[the comment policy](docs/tools/comments.md); do not expand the baseline as an
+autofix. Run `pnpm comments:check` before delivery and include that shared check
+in every custom Tesselate validation script after dependency setup.
+
 ## Delegated work
 
 **Tesselate is the only delegation workflow for Bitwars.** Follow the installed
