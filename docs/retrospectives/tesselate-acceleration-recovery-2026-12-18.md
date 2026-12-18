@@ -67,8 +67,8 @@ coordinator was being repaired.
 | 17:02 | Regressions registered. | Cross-revision lookup fixed; before/after evidence recorded. |
 | 17:08 | Attribution fixed. | Footers registered against the blocked correction; ten resolutions recorded. |
 | 17:08 | Task disposition attempted. | Refused within seconds: five findings lack a supervisor disposition. |
-| 20:12 | Five findings dispositioned on a person's instruction. | 22 fixed, 1 accepted; task moved to `revision_required`. |
-| 20:16 | Resume. | Asks a person whether to buy another coding round; task is at 5 attempts against a limit of 4. |
+| 18:50 | Five findings dispositioned on a person's instruction. | 22 fixed, 1 accepted; task moved to `revision_required`. |
+| 18:54 | Resume. | Asks a person whether to buy another coding round; task is at 5 attempts against a limit of 4. |
 
 ## What was wrong with the coordinator
 
