@@ -459,7 +459,6 @@ mod tests {
         final_velocity: Vec2,
         remaining: f32,
         closing: f32,
-        snap_error: f32,
         cap_excess: f32,
     }
 
@@ -496,7 +495,6 @@ mod tests {
                     final_velocity: velocity,
                     remaining,
                     closing,
-                    snap_error,
                     cap_excess,
                 };
             }
