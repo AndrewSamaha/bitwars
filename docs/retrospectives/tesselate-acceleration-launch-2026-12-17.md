@@ -3,8 +3,10 @@
 Date: 2026-12-17 (times UTC).
 Repository: Bitwars.
 Run: `ed80df87-393f-43f7-b279-a1008ae67c55` (launched 15:27).
-Status: Foundation corrected five times; round 5 awaits review. This is a working
+Status: Foundation corrected five times; round 5 later passed. This is a working
 retrospective, not a delivery assessment.
+Continuation: [Coordinator recovery](tesselate-acceleration-recovery-2026-12-18.md)
+records what happened when the coordinator was repaired and the run resumed.
 Specification: [Entity acceleration and braking](../requirements/entity-acceleration.md).
 Squad: [Entity acceleration squad](../requirements/entity-acceleration-squad.md).
 
