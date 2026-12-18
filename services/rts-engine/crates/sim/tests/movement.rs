@@ -86,7 +86,7 @@ fn arrival_within_stop_radius() {
     }
 
     let tick = arrival_tick.expect("entity should arrive");
-    assert_eq!(tick, 7, "the ramp, the reserved brake cap and the floor hold arrive at loop tick 7");
+    assert_eq!(tick, 4, "the reserved brake cap starts braking at the derived distance, so the ramp plus brake tail arrives at loop tick 4");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -131,10 +131,7 @@ fn no_oscillation_near_boundary() {
     );
     let finished = engine.tick();
     engine.state.tick += 1;
-    assert!(!finished.contains(&1), "the brake cap still holds the mover above the floor on the second tick");
-    let finished = engine.tick();
-    engine.state.tick += 1;
-    assert!(finished.contains(&1), "the floor hold closes the last gap on the third tick");
+    assert!(finished.contains(&1), "the floor hold closes the last gap on the second tick");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -267,7 +264,7 @@ fn two_entities_same_target() {
 
     assert!(arrived[0], "entity 1 should arrive");
     assert!(arrived[1], "entity 2 should arrive");
-    assert_eq!(arrival_ticks, [Some(7), Some(7)], "equal distances arrive on the same tick");
+    assert_eq!(arrival_ticks, [Some(4), Some(4)], "equal distances arrive on the same tick under the reserved brake cap");
 
     for id in [1, 2] {
         let entity = engine.state.find_entity(id).unwrap();
@@ -347,16 +344,16 @@ fn per_entity_type_speed() {
         ft * 2 < st,
         "the ramp compresses the arrival ratio while preserving the ordering: fast={ft}, slow={st}"
     );
-    assert_eq!((ft, st), (16, 36), "the ramp plus brake tail arrives at tick 17 and 37 for these speeds");
+    assert_eq!((ft, st), (13, 34), "the reserved brake cap shortens each approach, so these speeds arrive at tick 13 and 34");
 
     run_ticks(&mut engine, 10);
     assert_eq!(world_hash(&engine), GOLDEN_PER_TYPE_SPEED, "per-entity-type-speed golden hash");
 }
 
-const GOLDEN_ARRIVAL: u64 = 12069917469287616190;
-const GOLDEN_NO_OSCILLATION: u64 = 16664281733873065139;
-const GOLDEN_REPLACE_MID_MOVE: u64 = 14791929345569112349;
+const GOLDEN_ARRIVAL: u64 = 8181026428370537548;
+const GOLDEN_NO_OSCILLATION: u64 = 11625195870799628359;
+const GOLDEN_REPLACE_MID_MOVE: u64 = 7173299557635706400;
 const GOLDEN_STATIONARY: u64 = 16753721005208475270;
-const GOLDEN_TWO_SAME_TARGET: u64 = 16835983421871453608;
-const GOLDEN_PER_TYPE_SPEED: u64 = 6752168761538280811;
+const GOLDEN_TWO_SAME_TARGET: u64 = 10892481273520986768;
+const GOLDEN_PER_TYPE_SPEED: u64 = 12319071411843431479;
 

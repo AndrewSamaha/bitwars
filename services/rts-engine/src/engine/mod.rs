@@ -14,6 +14,9 @@ pub mod generation;
 mod scenario;
 mod content_reload;
 #[cfg(test)]
+mod commanded_damping_tests;
+
+#[cfg(test)]
 mod initial_resources_tests;
 #[cfg(test)]
 mod collection_capacity_tests;
@@ -1486,8 +1489,20 @@ pub struct Engine {
     prev_combat_effect_ui_state_by_entity: HashMap<u64, CombatEffectUiState>,
     combat: CombatSystem,
     raider_script: RaiderScript,
+    scripted_entity_ids: HashSet<u64>,
     scenario_runtime: scenario::ScenarioRuntime,
     loaded_scenario: Option<(scenario::Scenario, std::collections::BTreeMap<String, String>)>,
+}
+
+fn is_velocity_commanded(
+    intents: &IntentManager,
+    scripted: &HashSet<u64>,
+    combat: &CombatSystem,
+    entity_id: u64,
+) -> bool {
+    intents.is_commanded(entity_id)
+        || scripted.contains(&entity_id)
+        || combat.engaged_entity_ids().contains(&entity_id)
 }
 
 fn cancel_idle_return_on_order(
@@ -3113,6 +3128,7 @@ impl Engine {
                     prev_combat_effect_ui_state_by_entity: HashMap::new(),
                     combat: CombatSystem::default(),
                     raider_script: RaiderScript::new()?,
+                    scripted_entity_ids: HashSet::new(),
                     scenario_runtime: Default::default(),
                     loaded_scenario: None,
                 };
@@ -3357,8 +3373,8 @@ impl Engine {
                 for id in engine.intents.active_intents().keys() {
                     engine.combat.cancel_return(*id);
                 }
-                for id in engine.intents.sentry_member_ids().into_iter().chain(engine.intents.escort_member_ids()) {
-                    engine.combat.cancel_return(id);
+                for id in engine.intents.sentry_member_ids().iter().chain(engine.intents.escort_member_ids().iter()) {
+                    engine.combat.cancel_return(*id);
                 }
                 engine.hydrate_entity_health_if_missing();
                 if let Some(revision) = startup_revision {
@@ -3444,6 +3460,7 @@ impl Engine {
             prev_combat_effect_ui_state_by_entity: HashMap::new(),
             combat: CombatSystem::default(),
             raider_script: RaiderScript::new()?,
+            scripted_entity_ids: HashSet::new(),
             scenario_runtime: Default::default(),
             loaded_scenario: None,
         };
@@ -4472,6 +4489,11 @@ impl Engine {
         }
     }
 
+    fn record_scripted_entities(&mut self, commands: &NpcCommands) {
+        self.scripted_entity_ids.clear();
+        self.scripted_entity_ids.extend(commands.scripted_entity_ids.iter().copied());
+    }
+
     fn apply_autonomous_combat(
         &mut self,
         dt: f32,
@@ -4487,8 +4509,8 @@ impl Engine {
                 engagements: HashMap::new(),
             };
         };
-        let mut sentry_members = self.intents.sentry_member_ids();
-        sentry_members.extend(self.intents.escort_member_ids());
+        let mut sentry_members = self.intents.sentry_member_ids().clone();
+        sentry_members.extend(self.intents.escort_member_ids().iter().copied());
         let escort_leashes = self.intents.escort_combat_leashes(&self.state);
         let commanded_entity_ids: HashSet<u64> = self.intents.active_intents().keys()
             .filter(|id| !sentry_members.contains(id)).copied().collect();
@@ -5856,7 +5878,12 @@ impl Engine {
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
-        damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), dt);
+        self.intents.refresh_formation_members(self.state.tick);
+        {
+            let Engine { cfg, state, intents, scripted_entity_ids, combat, .. } = self;
+            damp_entities(cfg.friction, &mut state.entities,
+                |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id), dt);
+        }
         let snapshot_interval = (self.cfg.tps as u64) * self.cfg.snapshot_every_secs;
 
         self.process_pending_starts().await;
@@ -5925,6 +5952,7 @@ impl Engine {
             }
         }
         let npc_commands = self.apply_raider_ai();
+        self.record_scripted_entities(&npc_commands);
         let combat = self.apply_autonomous_combat(dt, &npc_commands);
         self.intents.prepare_sentries(&combat.engagements, dt);
         self.intents.prepare_escorts(&combat.engagements);
@@ -6072,7 +6100,13 @@ impl Engine {
             ticker.tick().await;
             self.process_content_reload().await?;
             if !self.process_scenario_controls().await? { continue; }
-            damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), 1.0 / self.cfg.tps as f32);
+            self.intents.refresh_formation_members(self.state.tick);
+            {
+                let Engine { cfg, state, intents, scripted_entity_ids, combat, .. } = self;
+                damp_entities(cfg.friction, &mut state.entities,
+                    |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id),
+                    1.0 / cfg.tps as f32);
+            }
             let raider_ai_spatial_index_enabled = self
                 .cfg
                 .raider_ai_spatial_index_mode
@@ -6189,6 +6223,7 @@ impl Engine {
                 "raider_ai",
                 &mut phase_started,
             );
+            self.record_scripted_entities(&npc_commands);
             let combat = self.apply_autonomous_combat(dt, &npc_commands);
             self.intents.prepare_sentries(&combat.engagements, dt);
             self.intents.prepare_escorts(&combat.engagements);

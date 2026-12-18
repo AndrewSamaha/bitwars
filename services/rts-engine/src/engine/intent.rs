@@ -40,6 +40,8 @@ pub struct ActivationOutcome {
 
 pub struct IntentManager {
     pub(super) current_action: HashMap<u64, ActiveIntent>,
+    pub(super) formation_members: std::collections::HashSet<u64>,
+    pub(super) formation_members_tick: Option<u64>,
     pub convoys: Vec<pb::ConvoyOrderState>,
     pub(super) dirty_convoys: std::collections::HashSet<Vec<u8>>,
     pub(super) unpublished_convoys: std::collections::HashSet<Vec<u8>>,
@@ -64,6 +66,31 @@ pub struct IntentManager {
 }
 
 impl IntentManager {
+    pub fn formation_member_ids(&self) -> &std::collections::HashSet<u64> {
+        &self.formation_members
+    }
+
+    pub fn is_commanded(&self, entity_id: u64) -> bool {
+        self.current_action.contains_key(&entity_id) || self.formation_members.contains(&entity_id)
+    }
+
+    pub(super) fn refresh_formation_members(&mut self, tick: u64) {
+        self.formation_members_tick = Some(tick);
+        let members = &mut self.formation_members;
+        members.clear();
+        for order in &self.convoys {
+            members.extend(order.slots.iter().map(|slot| slot.entity_id));
+        }
+        for order in &self.sentries {
+            members.extend(order.slots.iter().map(|slot| slot.entity_id));
+        }
+        for order in &self.escorts {
+            members.extend(order.slots.iter().map(|slot| slot.entity_id));
+        }
+    }
+}
+
+impl IntentManager {
     pub fn new(
         entity_types: HashMap<String, EntityTypeDef>,
         default_stop_radius: f32,
@@ -71,6 +98,8 @@ impl IntentManager {
     ) -> Self {
         Self {
             current_action: HashMap::new(),
+            formation_members: std::collections::HashSet::new(),
+            formation_members_tick: None,
             convoys: Vec::new(),
             dirty_convoys: Default::default(),
             unpublished_convoys: Default::default(),
@@ -275,12 +304,11 @@ impl IntentManager {
         self.clamped_move_motions.clear();
         let mut clamped_motions: Vec<(u64, crate::combat::ClampedMove)> = Vec::new();
 
-        let mut members: std::collections::HashSet<u64> = self.convoys.iter()
-            .flat_map(|order| order.slots.iter().map(|slot| slot.entity_id)).collect();
-        members.extend(self.sentry_member_ids());
-        members.extend(self.escort_member_ids());
+        if self.formation_members_tick != Some(state.tick) {
+            self.refresh_formation_members(state.tick);
+        }
         for (eid, active) in self.current_action.iter_mut() {
-            if members.contains(eid) {
+            if self.formation_members.contains(eid) {
                 if let Some(entity) = find_entity_mut(state, *eid) {
                     entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
                 }

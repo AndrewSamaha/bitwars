@@ -10,6 +10,7 @@ use crate::spawn_config::is_system_owner;
 pub struct CombatSystem {
     next_attack_tick: HashMap<(u64, String), u64>,
     return_positions: HashMap<u64, Vec2>,
+    engaged_entity_ids: std::collections::HashSet<u64>,
 }
 
 impl CombatSystem {
@@ -26,6 +27,10 @@ impl CombatSystem {
         self.return_positions = positions.into_iter()
             .filter_map(|entry| entry.position.map(|position| (entry.entity_id, position)))
             .collect();
+    }
+
+    pub fn engaged_entity_ids(&self) -> &std::collections::HashSet<u64> {
+        &self.engaged_entity_ids
     }
 
     pub fn cancel_return(&mut self, entity_id: u64) -> bool {
@@ -493,6 +498,8 @@ impl CombatSystem {
             }
         }
 
+        self.engaged_entity_ids.clear();
+        self.engaged_entity_ids.extend(engagements.keys().copied());
         let destructions = apply_damage(entities, &damage_by_target);
         let dead: Vec<_> = destructions.iter().map(|death| death.victim.id).collect();
         self.forget_destroyed(&dead);
