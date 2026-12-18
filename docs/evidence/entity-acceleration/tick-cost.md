@@ -49,7 +49,7 @@ script.
 | SHA | Samples | p50 ms | p95 ms | p99 ms | max ms | Missed 50 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | baseline `d448285` | 6000 | 0.01162 | 0.02013 | 0.02033 | 0.03071 | 0 |
-| candidate `5d38f58` (this commit) | 6000 | 0.04679 | 0.04946 | 0.05362 | 0.06700 | 0 |
+| candidate `5d38f58` (measured) | 6000 | 0.04679 | 0.04946 | 0.05362 | 0.06700 | 0 |
 
 The split plus the commanded predicate costs about 29 microseconds at p95 and
 33 microseconds at p99 for 4,096 entities, roughly 7 to 8 nanoseconds per entity
