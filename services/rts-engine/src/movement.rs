@@ -545,9 +545,13 @@ mod tests {
                 let angle = heading.to_radians();
                 let mut engine_velocity = Vec2 { x: max_speed * angle.sin(), y: max_speed * angle.cos() };
                 let mut sim_velocity = sim::movement::Vec2 { x: engine_velocity.x, y: engine_velocity.y };
+                let mut engine_position = Vec2 { x: 0.0, y: 0.0 };
+                let mut sim_position = sim::movement::Vec2 { x: 0.0, y: 0.0 };
                 let mut engine_remaining = distance;
                 let mut sim_remaining = distance;
-                for _ in 0..10_000 {
+                let mut engine_arrival = None;
+                let mut sim_arrival = None;
+                for tick in 0..10_000 {
                     engine_velocity = steer(engine_velocity, Vec2 { x: 0.0, y: max_speed },
                         Some(engine_remaining), max_speed, A, DT);
                     sim_velocity = sim::movement::steer(sim_velocity, sim::movement::Vec2 { x: 0.0, y: max_speed },
@@ -556,17 +560,32 @@ mod tests {
                         "sim and engine disagree on x at {max_speed}/{heading}: {} vs {}", engine_velocity.x, sim_velocity.x);
                     assert!((engine_velocity.y - sim_velocity.y).abs() < 1e-3,
                         "sim and engine disagree on y at {max_speed}/{heading}: {} vs {}", engine_velocity.y, sim_velocity.y);
+                    engine_position.x += engine_velocity.x * DT;
+                    engine_position.y += engine_velocity.y * DT;
+                    sim_position.x += sim_velocity.x * DT;
+                    sim_position.y += sim_velocity.y * DT;
+                    assert!((engine_position.x - sim_position.x).abs() < 1e-3
+                        && (engine_position.y - sim_position.y).abs() < 1e-3,
+                        "sim and engine disagree on position at {max_speed}/{heading}: {:?} vs {:?}",
+                        engine_position, sim_position);
                     let engine_closing = closing_step(engine_velocity, Vec2 { x: 0.0, y: 1.0 }, DT);
                     let sim_closing = sim::movement::closing_step(sim_velocity, sim::movement::Vec2 { x: 0.0, y: 1.0 }, DT);
                     assert!((engine_closing - sim_closing).abs() < 1e-6);
-                    if engine_closing >= engine_remaining {
-                        assert_eq!(engine_closing >= engine_remaining, sim_closing >= sim_remaining,
+                    if engine_arrival.is_none() && engine_closing >= engine_remaining {
+                        engine_arrival = Some(tick);
+                    }
+                    if sim_arrival.is_none() && sim_closing >= sim_remaining {
+                        sim_arrival = Some(tick);
+                    }
+                    if engine_arrival.is_some() || sim_arrival.is_some() {
+                        assert_eq!(engine_arrival, sim_arrival,
                             "sim and engine arrive on different ticks at {max_speed}/{heading}");
                         break;
                     }
                     engine_remaining -= engine_closing;
                     sim_remaining -= sim_closing;
                 }
+                assert!(engine_arrival.is_some(), "the misaligned brake at {max_speed}/{heading} never arrived");
             }
         }
     }
