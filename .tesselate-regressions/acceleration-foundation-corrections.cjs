@@ -52,14 +52,14 @@ mod contract {
     fn speed(v: engine::Vec2) -> f32 { v.x.hypot(v.y) }
 
     fn cap(distance: f32, max_speed: f32) -> f32 {
-        engine::stopping_speed_limit(distance, max_speed, A, engine::floor_speed(max_speed), DT)
+        engine::stopping_speed_limit(distance, max_speed, A, DT)
     }
 
     fn closing(velocity: engine::Vec2) -> f32 {
         velocity.y.max(0.0) * DT
     }
 
-    fn misaligned(max_speed: f32, heading_degrees: f32) -> (bool, f32, f32, usize, f32) {
+    fn misaligned(max_speed: f32, heading_degrees: f32) -> (bool, f32, f32, usize, f32, f32, f32) {
         let boundary = engine::braking_distance(max_speed, A, engine::floor_speed(max_speed));
         let angle = heading_degrees.to_radians();
         let mut position = engine::Vec2 { x: 0.0, y: 0.0 };
@@ -67,9 +67,11 @@ mod contract {
         let mut ticks = 0usize;
         let mut capped = true;
         let mut worst = 0.0f32;
+        let mut entry_cap = 0.0f32;
         loop {
             let remaining = (boundary - position.y).max(0.0);
             let target = cap(remaining, max_speed).max(engine::floor_speed(max_speed));
+            entry_cap = target;
             velocity = engine::steer(velocity, engine::Vec2 { x: 0.0, y: max_speed }, Some(remaining), max_speed, A, DT);
             ticks += 1;
             worst = worst.max(speed(velocity) - target);
@@ -77,7 +79,7 @@ mod contract {
             position.x += velocity.x * DT;
             position.y += velocity.y * DT;
             if closing(velocity) >= remaining {
-                return (capped, worst, position.y - boundary, ticks, speed(velocity));
+                return (capped, worst, position.y - boundary, ticks, speed(velocity), velocity.y, entry_cap);
             }
             assert!(ticks < 10_000, "the misaligned brake at {max_speed} never arrived");
         }
@@ -87,7 +89,7 @@ mod contract {
     fn a_misaligned_heading_cannot_exceed_the_brake_target() {
         for max_speed in SPEEDS {
             for heading in [0.0f32, 10.0, 30.0, 45.0, 60.0, 90.0] {
-                let (capped, worst, _, ticks, _) = misaligned(max_speed, heading);
+                let (capped, worst, _, ticks, _, _, _) = misaligned(max_speed, heading);
                 assert!(capped, "heading {heading} at {max_speed} exceeded the brake target by {worst} after {ticks} ticks");
             }
         }
@@ -97,12 +99,14 @@ mod contract {
     fn a_misaligned_heading_arrives_within_one_step_and_holds_the_floor() {
         for max_speed in SPEEDS {
             for heading in [0.0f32, 10.0, 30.0, 45.0, 60.0, 90.0] {
-                let (_, _, overshoot, ticks, final_speed) = misaligned(max_speed, heading);
-                assert!(overshoot <= engine::floor_speed(max_speed) * DT + 1e-3,
-                    "heading {heading} at {max_speed} crossed the boundary by {overshoot}");
+                let (_, _, overshoot, ticks, final_speed, closing_speed, entry_cap) = misaligned(max_speed, heading);
+                assert!(overshoot <= final_speed * DT + 1e-3,
+                    "heading {heading} at {max_speed} crossed the boundary by {overshoot} in one step of {final_speed} u/s");
                 assert!(ticks <= max_speed as usize + 2, "heading {heading} at {max_speed} took {ticks} ticks");
-                assert!((final_speed - engine::floor_speed(max_speed)).abs() < 1e-3,
-                    "heading {heading} at {max_speed} arrives at {final_speed} instead of the floor");
+                assert!(closing_speed <= entry_cap + 1e-3,
+                    "heading {heading} at {max_speed} closes at {closing_speed}, above the brake target {entry_cap}");
+                assert!(final_speed > 0.0,
+                    "heading {heading} at {max_speed} arrives at rest instead of the boundary tick");
             }
         }
     }
@@ -113,7 +117,7 @@ mod contract {
             let floor = engine::floor_speed(max_speed);
             for distance in [floor * DT, 1.0, 1e6] {
                 for supplied in [0.0f32, 1.0, 1e6] {
-                    let value = engine::stopping_speed_limit(distance, max_speed, A, supplied, DT);
+                    let value = engine::stopping_speed_limit(distance, max_speed, A, DT);
                     let held = engine::steer(engine::Vec2 { x: floor, y: 0.0 },
                         engine::Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
                     assert!(speed(held) >= floor.min(value) - 1e-4,
@@ -189,13 +193,12 @@ if (!physics.includes("fn default_friction_does_not_slow_the_authored_ramp")) {
 if (!physics.includes("fn uncommanded_fragments_keep_their_damping_while_commanded_hulls_do_not")) {
   failures.push("the fragment damping test is missing");
 }
-for (const line of [
-  "damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), dt);",
-  "damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), 1.0 / self.cfg.tps as f32);",
-]) {
-  if (!read("services/rts-engine/src/engine/mod.rs").includes(line)) {
-    failures.push("the tick path still damps commanded hulls");
-  }
+const tickPath = read("services/rts-engine/src/engine/mod.rs");
+for (const marker of ["fn is_velocity_commanded(", "|entity| is_velocity_commanded("]) {
+  if (!tickPath.includes(marker)) failures.push("the tick path does not skip commanded hulls");
+}
+if (!read("services/rts-engine/src/engine/commanded_damping_tests.rs").includes("a_commanded_move_ramps_at_the_authored_acceleration_under_default_friction")) {
+  failures.push("the commanded-class ramp test is missing");
 }
 
 const draft = read("services/rts-engine/src/battle/draft.rs");

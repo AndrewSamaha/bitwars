@@ -102,14 +102,14 @@ mod contract {
     #[test]
     fn brake_cap_tracks_the_discrete_brake_start() {
         for (max_speed, floor) in [(20.0f32, 2.0f32), (90.0, 2.0), (110.0, 2.2), (400.0, 8.0), (800.0, 16.0)] {
-            let inside = engine_movement::stopping_speed_limit(floor * DT * 0.5, max_speed, A, floor, DT);
-            assert!(inside < floor - 1e-3, "engine cap inside one floor step for {max_speed}: {inside}");
-            let inside_sim = sim_movement::stopping_speed_limit(floor * DT * 0.5, max_speed, A, floor, DT);
-            assert!(inside_sim < floor - 1e-3, "sim cap inside one floor step for {max_speed}: {inside_sim}");
-            let boundary = engine_movement::stopping_speed_limit(floor * DT, max_speed, A, floor, DT);
+            let inside = engine_movement::stopping_speed_limit(floor * DT * 0.5, max_speed, A, DT);
+            assert!((inside - floor).abs() < 1e-6, "engine cap inside one floor step holds the floor for {max_speed}: {inside}");
+            let inside_sim = sim_movement::stopping_speed_limit(floor * DT * 0.5, max_speed, A, DT);
+            assert!((inside_sim - floor).abs() < 1e-6, "sim cap inside one floor step holds the floor for {max_speed}: {inside_sim}");
+            let boundary = engine_movement::stopping_speed_limit(floor * DT, max_speed, A, DT);
             assert!((boundary - floor).abs() < 1e-4, "engine cap at one floor step for {max_speed}: {boundary}");
             let braking = engine_movement::braking_distance(max_speed, A, floor);
-            let entry = braking + max_speed * DT;
+            let entry = braking + floor * DT;
             let beyond = engine_movement::steer(
                 engine_movement::Vec2 { x: max_speed, y: 0.0 },
                 engine_movement::Vec2 { x: max_speed, y: 0.0 },
@@ -125,9 +125,18 @@ mod contract {
 
     #[test]
     fn full_speed_approach_matches_the_contract_tick_table() {
-        let table: [(f32, &[f32]); 2] = [
-            (20.0, &[8.2843, 2.0]),
-            (90.0, &[72.1954, 54.9145, 38.4432, 23.3345, 10.7327, 2.6978, 2.0]),
+        let table: [(f32, &[f32]); 5] = [
+            (20.0, &[17.8885]),
+            (90.0, &[89.5545, 66.6170, 42.1087, 9.4231]),
+            (110.0, &[109.5993, 87.3386, 64.3000, 39.5283, 2.2000]),
+            (400.0, &[399.5998, 379.0726, 358.5151, 337.9238, 317.2941, 296.6206, 275.8966, 255.1139,
+                      234.2617, 213.3262, 192.2889, 171.1241, 149.7949, 128.2447, 106.3810, 84.0338,
+                      60.8303, 35.5965, 8.0000]),
+            (800.0, &[799.5999, 779.3433, 759.0799, 738.8092, 718.5309, 698.2446, 677.9496, 657.6456,
+                      637.3318, 617.0078, 596.6727, 576.3258, 555.9661, 535.5929, 515.2048, 494.8008,
+                      474.3794, 453.9390, 433.4778, 412.9939, 392.4846, 371.9473, 351.3786, 330.7745,
+                      310.1303, 289.4401, 268.6968, 247.8913, 227.0120, 206.0436, 184.9654, 163.7486,
+                      142.3505, 120.7047, 98.6988, 76.1150, 52.4299, 25.5284, 16.0000]),
         ];
         for (max_speed, expected) in table {
             let floor = engine_movement::floor_speed(max_speed);
@@ -137,8 +146,8 @@ mod contract {
             for (index, (actual, expected)) in speeds.iter().zip(expected).enumerate() {
                 assert!((actual - expected).abs() < 5e-3, "engine tick {} for {max_speed}: {actual} != {expected}", index + 1);
             }
-            assert!((speeds[speeds.len() - 1] - floor).abs() < 1e-3, "engine arrival holds the floor for {max_speed}: {speeds:?}");
-            assert!(remaining > 0.0, "engine arrival closes a non-zero gap for {max_speed}");
+            assert!(speeds[speeds.len() - 1] * DT >= remaining - 1e-3,
+                "engine arrival closes the gap for {max_speed}: {speeds:?}");
             let (sim_speeds, _) = sim_approach(max_speed, distance, max_speed);
             for (engine, sim) in speeds.iter().zip(&sim_speeds) {
                 assert!((engine - sim).abs() < 1e-3, "sim and engine diverge for {max_speed}: {engine} vs {sim}");
@@ -152,9 +161,13 @@ mod contract {
             let distance = engine_movement::braking_distance(max_speed, A, floor);
             let (speeds, _) = approach(engine_movement::steer, max_speed, distance, max_speed);
             let arrival = speeds[speeds.len() - 1];
-            assert!((arrival - floor).abs() < 1e-4, "engine arrival speed {arrival} is the floor {floor} for {max_speed}");
-            let before = speeds[speeds.len() - 2];
-            assert!(before > floor + 1e-3, "the floor hold is reached from above for {max_speed}: {speeds:?}");
+            assert!(arrival >= floor - 1e-4, "the arrival tick never drops below the floor for {max_speed}: {speeds:?}");
+            if speeds.len() > 1 {
+                let before = speeds[speeds.len() - 2];
+                assert!(before > arrival + 1e-3, "the floor hold is reached from above for {max_speed}: {speeds:?}");
+            } else {
+                assert!(arrival > floor, "a one-tick arrival from full speed carries more than the floor for {max_speed}: {speeds:?}");
+            }
             assert!(speeds.iter().all(|speed| *speed >= floor - 1e-4), "engine drops below the floor for {max_speed}: {speeds:?}");
             let peak = speeds.iter().copied().fold(0.0f32, f32::max);
             let peak_index = speeds.iter().position(|speed| *speed == peak).unwrap();

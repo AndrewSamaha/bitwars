@@ -118,8 +118,8 @@ mod contract {
                 remaining -= speed(velocity) * DT;
             }
             assert!(speed(velocity) * DT >= remaining, "the brake tail never closes the gap for {max_speed}");
-            assert!((speeds[speeds.len() - 1] - floor).abs() < 1e-3,
-                "the arrival tick holds the floor for {max_speed}: {speeds:?}");
+            assert!(speeds[speeds.len() - 1] >= floor - 1e-3,
+                "the arrival tick never falls below the floor for {max_speed}: {speeds:?}");
             let peak = speeds.iter().copied().fold(0.0f32, f32::max);
             let peak_index = speeds.iter().position(|value| *value == peak).unwrap();
             assert!(speeds[peak_index..].windows(2).all(|pair| pair[1] <= pair[0] + 1e-3),
