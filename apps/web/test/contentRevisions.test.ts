@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { canonicalContentJson, contentSha256, readImmutableContentAsset, stageContentRevision } from "../src/lib/content/contentRevisionFiles";
 import { mutateContentResponse, requestContentReload } from "../src/lib/content/contentRevisions";
 
@@ -33,7 +34,7 @@ describe("canonical authored content revisions", () => {
 
   it("is deterministic across YAML formatting and excludes generated/candidate images", async () => {
     const first = await stageContentRevision({ contentRoot: root });
-    expect(first.manifest.format_version).toBe(2);
+    expect(first.manifest.format_version).toBe(3);
     await writeFile(path.join(root, "entities.yaml"), "# formatting only\ntechnologies: {}\nresource_types: { minerals: {display_name: Minerals} }\nentity_types: { worker: {speed: 2, health: 100} }\n");
     await mkdir(path.join(root, "art-candidates/worker"), { recursive: true });
     await writeFile(path.join(root, "art-candidates/worker/candidate-1.png"), "candidate");
@@ -43,6 +44,14 @@ describe("canonical authored content revisions", () => {
     expect(second.candidate_revision).toBe(first.candidate_revision);
     expect(second.manifest.entities.worker!.files).toEqual({ "idle.png": contentSha256("original sprite bytes") });
     expect(await readdir(path.join(root, ".revisions"))).toEqual(expect.arrayContaining(["bundles", first.candidate_revision]));
+  });
+
+  it("stages the loader-supported manifest format version", async () => {
+    const loader = readFileSync(new URL("../../../services/rts-engine/src/content_revision.rs", import.meta.url), "utf8");
+    const supported = Number(/MANIFEST_FORMAT_VERSION: u32 = (\d+)/.exec(loader)![1]);
+    expect(supported).toBe(3);
+    const staged = await stageContentRevision({ contentRoot: root });
+    expect(staged.manifest.format_version).toBe(supported);
   });
 
   it("separates definition, bundle, resource, and global changes", async () => {

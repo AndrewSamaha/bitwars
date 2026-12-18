@@ -184,7 +184,7 @@ impl<'a> Battle<'a> {
         for e in self.entities.iter().take_while(|e| e.projectile.is_none()) {
             before[e.id as usize - 1] = e.pos.unwrap();
         }
-        crate::physics::damp_entities(self.friction, &mut self.entities, self.dt);
+        crate::physics::damp_entities(self.friction, &mut self.entities, |_| false, self.dt);
         let combat = self.combat.tick(&mut self.entities, self.pack, u64::from(replay_tick - 1), self.dt);
         self.events.extend(combat.laser_shots.into_iter().map(|s| Event::Laser {
             attacker: s.attacker_id, target: s.target_id, from: [s.origin.x, s.origin.y], to: [s.target.x, s.target.y],

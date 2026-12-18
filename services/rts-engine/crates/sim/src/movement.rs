@@ -4,6 +4,12 @@ pub struct Vec2 {
     pub y: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BrakeTarget {
+    pub speed: f32,
+    pub floor: f32,
+}
+
 pub fn floor_speed(max_speed: f32) -> f32 {
     (0.02 * max_speed).max(2.0).min(max_speed)
 }
@@ -12,24 +18,49 @@ pub fn braking_distance(speed: f32, acceleration: f32, floor: f32) -> f32 {
     (speed * speed - floor * floor) / (2.0 * acceleration)
 }
 
+pub fn brake_target(distance: f32, max_speed: f32, acceleration: f32, dt: f32) -> BrakeTarget {
+    let floor = floor_speed(max_speed);
+    let curve = stopping_speed_limit(distance, max_speed, acceleration, floor, dt);
+    BrakeTarget { speed: curve.max(floor), floor }
+}
+
 pub fn stopping_speed_limit(distance: f32, max_speed: f32, acceleration: f32, floor: f32, dt: f32) -> f32 {
+    let floor = floor.max(floor_speed(max_speed));
     let reserve = acceleration * dt;
-    max_speed.min(-reserve + (reserve * reserve + floor * floor + 2.0 * acceleration * distance.max(0.0)).sqrt())
+    let curve = -reserve
+        + (reserve * reserve + floor * floor + 2.0 * acceleration * distance.max(0.0)).sqrt();
+    curve.min(max_speed)
+}
+
+pub fn closing_step(velocity: Vec2, direction: Vec2, dt: f32) -> f32 {
+    let length = direction.x.hypot(direction.y);
+    if length == 0.0 {
+        return 0.0;
+    }
+    ((velocity.x * direction.x + velocity.y * direction.y) / length).max(0.0) * dt
 }
 
 pub fn steer(velocity: Vec2, command: Vec2, distance: Option<f32>, max_speed: f32, acceleration: f32, dt: f32) -> Vec2 {
-    let floor = floor_speed(max_speed);
     let current = velocity.x.hypot(velocity.y);
     let requested = command.x.hypot(command.y);
     let commanded = requested.min(max_speed);
     let step = acceleration * dt;
-    let speed = match distance {
-        None => rate_limit(current, commanded, step),
+    let (speed, ceiling) = match distance {
+        None => {
+            let speed = rate_limit(current, commanded, step);
+            (speed, speed.max(current).min(max_speed))
+        }
         Some(remaining) => {
-            let cap = stopping_speed_limit(remaining, max_speed, acceleration, floor, dt);
-            let brake_limited = cap < commanded;
-            let rate = rate_limit(current, commanded.min(cap), step);
-            if brake_limited && remaining > 0.0 && commanded >= floor && rate < floor { floor } else { rate }
+            let target = brake_target(remaining, max_speed, acceleration, dt);
+            let brake_limited = target.speed < commanded;
+            let rate = rate_limit(current, commanded.min(target.speed), step);
+            let speed = if brake_limited && remaining > 0.0 && commanded >= target.floor && rate < target.floor {
+                target.floor
+            } else {
+                rate
+            };
+            let ceiling = if brake_limited { speed.max(current - step) } else { speed.max(current) };
+            (speed, ceiling.min(max_speed))
         }
     };
     let desired = if requested > 0.0 {
@@ -40,7 +71,7 @@ pub fn steer(velocity: Vec2, command: Vec2, distance: Option<f32>, max_speed: f3
         Vec2 { x: 0.0, y: 0.0 }
     };
     let steered = redirect(velocity, desired, step);
-    clamp_speed(steered, speed.max(current).min(max_speed))
+    clamp_speed(steered, ceiling)
 }
 
 fn redirect(velocity: Vec2, desired: Vec2, step: f32) -> Vec2 {
@@ -173,12 +204,15 @@ mod tests {
     #[test]
     fn brake_target_reserves_one_acceleration_step() {
         for (max_speed, floor) in SPEEDS.into_iter().zip(FLOORS) {
-            let reserved = stopping_speed_limit(floor * DT, max_speed, A, floor, DT);
-            assert!((reserved - floor).abs() < 1e-4, "the cap equals the floor one floor step out for {max_speed}: {reserved}");
-            let closer = stopping_speed_limit(floor * DT * 0.5, max_speed, A, floor, DT);
-            assert!(closer < floor - 1e-3, "inside one floor step the cap drops below the floor for {max_speed}: {closer}");
-            let beyond = stopping_speed_limit(floor * DT * 4.0, max_speed, A, floor, DT);
-            assert!(beyond > floor, "beyond one floor step the cap stays above the floor for {max_speed}: {beyond}");
+            let reserved = brake_target(floor * DT, max_speed, A, DT);
+            assert!((reserved.speed - floor).abs() < 1e-4, "the target equals the floor one floor step out for {max_speed}: {}", reserved.speed);
+            let closer = brake_target(floor * DT * 0.5, max_speed, A, DT);
+            assert!((closer.speed - floor).abs() < 1e-4,
+                "inside one floor step the paired target holds the floor for {max_speed}: {}", closer.speed);
+            let curve = stopping_speed_limit(floor * DT * 0.5, max_speed, A, floor, DT);
+            assert!(curve < floor, "the raw curve inside one floor step stays below the floor for {max_speed}: {curve}");
+            let beyond = brake_target(floor * DT * 4.0, max_speed, A, DT);
+            assert!(beyond.speed > floor, "beyond one floor step the target stays above the floor for {max_speed}: {}", beyond.speed);
         }
     }
 
@@ -308,21 +342,21 @@ mod tests {
     #[test]
     fn redirected_velocity_never_exceeds_the_speed_ceiling() {
         for max_speed in SPEEDS {
-            let floor = floor_speed(max_speed);
             let reversal = steer(Vec2 { x: max_speed, y: 0.0 }, Vec2 { x: -max_speed, y: 0.0 }, None, max_speed, A, DT);
             assert!(speed(reversal) <= max_speed + 1e-3, "a full-speed reversal exceeds max speed for {max_speed}: {}", speed(reversal));
             let mut velocity = Vec2 { x: max_speed, y: 0.0 };
             let mut remaining = full_braking_distance(max_speed);
             for _ in 0..64 {
-                let cap = stopping_speed_limit(remaining, max_speed, A, floor, DT).max(floor);
-                velocity = steer(velocity, Vec2 { x: -max_speed, y: 0.0 }, Some(remaining), max_speed, A, DT);
-                assert!(speed(velocity) <= cap + 1e-3,
-                    "a brake-limited redirect exceeds the brake target for {max_speed}: {} over {cap}", speed(velocity));
+                let target = brake_target(remaining, max_speed, A, DT);
+                velocity = steer(velocity, Vec2 { x: 0.0, y: max_speed }, Some(remaining), max_speed, A, DT);
+                assert!(speed(velocity) <= target.speed + 1e-3,
+                    "a brake-limited redirect at {max_speed} carries {} over the brake target {}", speed(velocity), target.speed);
                 assert!(speed(velocity) <= max_speed + 1e-3, "a brake-limited redirect exceeds max speed for {max_speed}");
-                if speed(velocity) * DT >= remaining {
+                let progress = closing_step(velocity, Vec2 { x: 0.0, y: 1.0 }, DT);
+                if progress >= remaining {
                     break;
                 }
-                remaining -= speed(velocity) * DT;
+                remaining -= progress;
             }
         }
     }
@@ -353,4 +387,99 @@ mod tests {
             assert!(speed(next) <= 90.0 + 1e-3, "output {} exceeds max speed", speed(next));
         }
     }
+
+    struct Misaligned {
+        ticks: usize,
+        capped: bool,
+        boundary_error: f32,
+        final_speed: f32,
+        curve_error: f32,
+    }
+
+    fn misaligned_brake(max_speed: f32, heading_degrees: f32) -> Misaligned {
+        let boundary = full_braking_distance(max_speed);
+        let heading = Vec2 { x: 0.0, y: 1.0 };
+        let angle = heading_degrees.to_radians();
+        let mut position = Vec2 { x: 0.0, y: 0.0 };
+        let mut velocity = Vec2 { x: max_speed * angle.sin(), y: max_speed * angle.cos() };
+        let mut ticks = 0usize;
+        let mut capped = true;
+        let mut curve_error = 0.0f32;
+        loop {
+            let remaining = (boundary - position.y).max(0.0);
+            let target = brake_target(remaining, max_speed, A, DT);
+            velocity = steer(velocity, Vec2 { x: 0.0, y: max_speed }, Some(remaining), max_speed, A, DT);
+            ticks += 1;
+            if speed(velocity) > target.speed + 1e-3 {
+                capped = false;
+            }
+            curve_error = curve_error.max(speed(velocity) - target.speed);
+            position.x += velocity.x * DT;
+            position.y += velocity.y * DT;
+            if closing_step(velocity, heading, DT) >= remaining {
+                let boundary_error = position.y - boundary;
+                let final_speed = speed(velocity);
+                assert!(boundary_error <= final_speed * DT + 1e-3,
+                    "the misaligned brake at {max_speed} crossed its boundary by {boundary_error} on the arrival tick");
+                assert!(ticks <= max_speed as usize + 2,
+                    "the misaligned brake at {max_speed} took {ticks} ticks");
+                return Misaligned { ticks, capped, boundary_error, final_speed, curve_error };
+            }
+            assert!(ticks < 10_000, "the misaligned brake at {max_speed} never arrived");
+        }
+    }
+
+    #[test]
+    fn misaligned_heading_brake_stays_within_the_brake_target() {
+        for max_speed in SPEEDS {
+            for heading in [0.0f32, 10.0, 30.0, 45.0, 60.0, 90.0] {
+                let result = misaligned_brake(max_speed, heading);
+                assert!(result.capped,
+                    "a misaligned brake at {max_speed} with a {heading} degree heading exceeded the brake target by {}",
+                    result.curve_error);
+            }
+        }
+    }
+
+    #[test]
+    fn misaligned_heading_brake_arrives_on_the_boundary_tick() {
+        for max_speed in SPEEDS {
+            for heading in [0.0f32, 10.0, 30.0, 45.0, 60.0, 90.0] {
+                let result = misaligned_brake(max_speed, heading);
+                assert!((-result.final_speed * DT - 1e-3..=result.final_speed * DT + 1e-3).contains(&result.boundary_error),
+                    "the misaligned brake at {max_speed} ends {} from its boundary with speed {}",
+                    result.boundary_error, result.final_speed);
+                assert!((result.final_speed - floor_speed(max_speed)).abs() < 1e-3,
+                    "the misaligned brake at {max_speed} arrives at {} instead of the floor {}",
+                    result.final_speed, floor_speed(max_speed));
+            }
+        }
+    }
+
+    #[test]
+    fn brake_target_pairs_the_cap_with_the_derived_floor() {
+        for max_speed in SPEEDS {
+            let floor = floor_speed(max_speed);
+            for distance in [0.0f32, floor * DT * 0.5, floor * DT, 1.0, full_braking_distance(max_speed), 1e6] {
+                let target = brake_target(distance, max_speed, A, DT);
+                assert_eq!(target.floor, floor, "the brake target derives the floor from max speed for {max_speed}");
+                assert!(
+                    target.speed >= floor - 1e-4,
+                    "the brake target {} falls below the floor {floor} at {distance} for {max_speed}", target.speed
+                );
+                let at_target = steer(Vec2 { x: target.speed, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
+                assert!(
+                    speed(at_target) >= target.floor - 1e-4,
+                    "steer holds {} below the target floor {} at {distance} for {max_speed}",
+                    speed(at_target), target.floor
+                );
+                let at_floor = steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
+                assert!(
+                    speed(at_floor) >= floor - 1e-4,
+                    "steer holds {} below the floor {floor} at {distance} for {max_speed}", speed(at_floor)
+                );
+            }
+        }
+    }
+
 }

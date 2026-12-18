@@ -34,7 +34,7 @@ run("git", ["diff", "--exit-code", "HEAD", "--", ...generated]);
 const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...generated], { encoding: "utf8" });
 if (status.status !== 0 || status.stdout.trim()) throw new Error(`Generated drift: ${status.stdout}`);
 run("pnpm", ["--dir", "apps/web", "exec", "vitest", "run",
-  "test/contentManager.test.ts", "test/contentVisuals.test.ts", "test/moveRouting.test.ts",
+  "test/contentManager.test.ts", "test/contentRevisions.test.ts", "test/contentVisuals.test.ts", "test/moveRouting.test.ts",
   "test/collectionRouting.test.ts", "test/collectionRoutingLifecycle.test.ts",
   "test/collectionCargoHud.test.ts", "test/depotLogistics.test.ts",
   "test/navigationRoutes.test.ts", "test/destinationChaining.test.ts",

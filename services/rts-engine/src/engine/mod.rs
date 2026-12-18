@@ -1749,7 +1749,7 @@ mod kinetic_engine_tests {
             let mut laser_ticks = Vec::new();
             let mut casualty_tick = None;
             for tick in 0..180 {
-                damp_entities(cfg.friction, &mut live.entities, dt);
+                damp_entities(cfg.friction, &mut live.entities, |_| false, dt);
                 let mut instant = live_combat.tick(&mut live.entities, &content, tick, dt);
                 live.entities.retain(|e| !instant.dead_entity_ids.contains(&e.id));
                 let motion = begin_combat_motion(&live, Some(&content), dt, &HashMap::new());
@@ -5856,7 +5856,7 @@ impl Engine {
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
-        damp_entities(self.cfg.friction, &mut self.state.entities, dt);
+        damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), dt);
         let snapshot_interval = (self.cfg.tps as u64) * self.cfg.snapshot_every_secs;
 
         self.process_pending_starts().await;
@@ -6072,7 +6072,7 @@ impl Engine {
             ticker.tick().await;
             self.process_content_reload().await?;
             if !self.process_scenario_controls().await? { continue; }
-            damp_entities(self.cfg.friction, &mut self.state.entities, 1.0 / self.cfg.tps as f32);
+            damp_entities(self.cfg.friction, &mut self.state.entities, |entity| self.intents.active_intents().contains_key(&entity.id), 1.0 / self.cfg.tps as f32);
             let raider_ai_spatial_index_enabled = self
                 .cfg
                 .raider_ai_spatial_index_mode

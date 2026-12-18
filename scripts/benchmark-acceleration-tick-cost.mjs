@@ -26,11 +26,17 @@ for (const [label, sha] of [["baseline", baseline], ["candidate", candidate]]) {
   if (archive.status !== 0) throw new Error("git archive failed");
   const unpack = spawnSync("tar", ["-xf", "-", "-C", checkout], { input: archive.stdout });
   if (unpack.status !== 0) throw new Error("archive extraction failed");
-  writeFileSync(resolve(checkout, "services/rts-engine/src/engine/tick_cost_bench.rs"), harness);
+  const physics = readFileSync(resolve(checkout, "services/rts-engine/src/physics.rs"), "utf8");
+  const benchSource = physics.includes("fn integrate_commanded(")
+    ? harness.toString()
+    : harness.toString().replace(
+        "crate::physics::integrate_commanded(cfg, state, |entity| commanded.contains(&entity.id), dt);",
+        "crate::physics::integrate(cfg, state, dt);");
+  writeFileSync(resolve(checkout, "services/rts-engine/src/engine/tick_cost_bench.rs"), benchSource);
   const module = resolve(checkout, "services/rts-engine/src/engine/mod.rs");
-  const source = readFileSync(module, "utf8");
-  if (!source.includes("mod tick_cost_bench;")) {
-    writeFileSync(module, `${source}\n#[cfg(test)]\n#[allow(unexpected_cfgs)]\nmod tick_cost_bench;\n`);
+  const engineModule = readFileSync(module, "utf8");
+  if (!engineModule.includes("mod tick_cost_bench;")) {
+    writeFileSync(module, `${engineModule}\n#[cfg(test)]\n#[allow(unexpected_cfgs)]\nmod tick_cost_bench;\n`);
   }
   const env = { ...process.env, CARGO_TARGET_DIR: resolve(dir, `target-${label}`), TICK_COST_LABEL: label };
   const result = run("cargo", ["test", "--locked", "--release", "-p", "rts-engine", "--lib",

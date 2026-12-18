@@ -1,6 +1,7 @@
 use super::state::GameState;
 use crate::config::GameConfig;
 use crate::pb;
+use std::collections::HashSet;
 use std::time::Instant;
 
 const ENTITIES: usize = 4_096;
@@ -8,12 +9,16 @@ const WARMUP: usize = 200;
 const SAMPLES: usize = 2_000;
 const REPEATS: usize = 3;
 
-fn fixture() -> GameState {
+fn fixture() -> (GameState, HashSet<u64>) {
     let mut entities = Vec::with_capacity(ENTITIES);
+    let mut commanded = HashSet::with_capacity(ENTITIES / 2);
     for index in 0..ENTITIES {
         let column = index % 128;
         let row = index / 128;
         let angle = (index % 64) as f32 * 0.098;
+        if index % 2 == 0 {
+            commanded.insert(index as u64 + 1);
+        }
         entities.push(pb::Entity {
             id: index as u64 + 1,
             entity_type_id: if index % 2 == 0 { "hull".into() } else { "wreck".into() },
@@ -24,13 +29,20 @@ fn fixture() -> GameState {
             ..Default::default()
         });
     }
-    GameState {
-        discovered_entities: Default::default(),
-        generation: Default::default(),
-        tick: 0,
-        technologies: Default::default(),
-        entities,
-    }
+    (
+        GameState {
+            discovered_entities: Default::default(),
+            generation: Default::default(),
+            tick: 0,
+            technologies: Default::default(),
+            entities,
+        },
+        commanded,
+    )
+}
+
+fn bench_tick(cfg: &GameConfig, state: &mut GameState, commanded: &HashSet<u64>, dt: f32) {
+    crate::physics::integrate_commanded(cfg, state, |entity| commanded.contains(&entity.id), dt);
 }
 
 fn percentile(sorted: &[f64], percent: f64) -> f64 {
@@ -46,10 +58,10 @@ fn offline_tick_cost() {
     let label = std::env::var("TICK_COST_LABEL").unwrap_or_else(|_| "unlabeled".into());
     let mut pooled = Vec::with_capacity(SAMPLES * REPEATS);
     for _ in 0..REPEATS {
-        let mut state = fixture();
+        let (mut state, commanded) = fixture();
         for tick in 0..(WARMUP + SAMPLES) {
             let started = Instant::now();
-            crate::physics::integrate(&cfg, &mut state, dt);
+            bench_tick(&cfg, &mut state, &commanded, dt);
             let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
             if tick >= WARMUP {
                 pooled.push(elapsed);

@@ -48,13 +48,27 @@ pub fn apply_random_forces(
 }
 
 pub fn integrate(cfg: &GameConfig, state: &mut GameState, dt: f32) {
-    damp_entities(cfg.friction, &mut state.entities, dt);
+    integrate_commanded(cfg, state, |_| false, dt);
+}
+
+pub fn integrate_commanded(
+    cfg: &GameConfig,
+    state: &mut GameState,
+    is_commanded: impl Fn(&crate::pb::Entity) -> bool,
+    dt: f32,
+) {
+    damp_entities(cfg.friction, &mut state.entities, is_commanded, dt);
     advance_entities(&mut state.entities, dt);
 }
 
-pub(crate) fn damp_entities(friction: f32, entities: &mut [crate::pb::Entity], dt: f32) {
+pub(crate) fn damp_entities(
+    friction: f32,
+    entities: &mut [crate::pb::Entity],
+    is_commanded: impl Fn(&crate::pb::Entity) -> bool,
+    dt: f32,
+) {
     for e in entities {
-        if e.projectile.is_some() { continue; }
+        if e.projectile.is_some() || is_commanded(e) { continue; }
         let vel = e.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
         *e.vel.as_mut().unwrap() = v_exp_damp(vel, friction, dt);
     }
@@ -103,7 +117,7 @@ mod tests {
             let mut state = commanded_hull();
             let mut advanced = 0.0f32;
             for _ in 0..60 {
-                damp_entities(friction, &mut state.entities, dt);
+                damp_entities(friction, &mut state.entities, |_| false, dt);
                 let entity = &mut state.entities[0];
                 entity.vel = Some(movement::steer(entity.vel.unwrap(), Vec2 { x: 90.0, y: 0.0 }, None, 90.0, 400.0, dt));
                 let commanded = entity.vel.unwrap();
@@ -121,11 +135,79 @@ mod tests {
         }
     }
 
+    fn commanded_ramp(max_speed: f32, friction: f32) -> Vec<f32> {
+        let dt = 1.0 / 20.0;
+        let mut state = commanded_hull();
+        let mut published = Vec::new();
+        for _ in 0..(max_speed / 20.0) as usize {
+            damp_entities(friction, &mut state.entities, |_| true, dt);
+            let entity = &mut state.entities[0];
+            entity.vel = Some(movement::steer(entity.vel.unwrap(), Vec2 { x: max_speed, y: 0.0 }, None, max_speed, 400.0, dt));
+            advance_entities(&mut state.entities, dt);
+            published.push(state.entities[0].vel.unwrap().x);
+        }
+        published
+    }
+
+    #[test]
+    fn default_friction_does_not_slow_the_authored_ramp() {
+        for max_speed in [400.0f32, 800.0] {
+            let published = commanded_ramp(max_speed, 0.3);
+            let ticks = (max_speed / 20.0) as usize;
+            assert_eq!(published.len(), ticks);
+            for (index, value) in published.iter().enumerate().take(ticks - 1) {
+                assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-4,
+                    "tick {} at {max_speed} must build speed at exactly the authored acceleration: {published:?}", index + 1);
+            }
+            assert!((published[ticks - 1] - max_speed).abs() < 1e-4,
+                "the authored maximum {max_speed} must be reached on tick {ticks}: {published:?}");
+        }
+    }
+
+    #[test]
+    fn the_commanded_ramp_matches_the_sim_crate_tick_for_tick() {
+        for max_speed in [400.0f32, 800.0] {
+            let published = commanded_ramp(max_speed, 0.3);
+            let dt = 1.0 / 20.0;
+            let mut sim_velocity = sim::movement::Vec2 { x: 0.0, y: 0.0 };
+            let mut sim = Vec::new();
+            for _ in 0..published.len() {
+                sim_velocity = sim::movement::steer(sim_velocity, sim::movement::Vec2 { x: max_speed, y: 0.0 },
+                    None, max_speed, 400.0, dt);
+                sim.push(sim_velocity.x);
+            }
+            for (engine_speed, sim_speed) in published.iter().zip(&sim) {
+                assert!((engine_speed - sim_speed).abs() < 1e-4,
+                    "the damped engine ramp diverges from the sim crate at {max_speed}: {engine_speed} vs {sim_speed}");
+            }
+            assert!((published[published.len() - 1] - sim[sim.len() - 1]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn uncommanded_fragments_keep_their_damping_while_commanded_hulls_do_not() {
+        let dt = 1.0 / 20.0;
+        let mut state = commanded_hull();
+        state.entities.push(crate::pb::Entity {
+            id: 2,
+            entity_type_id: "wreck".into(),
+            pos: Some(Vec2 { x: 0.0, y: 0.0 }),
+            vel: Some(Vec2 { x: 100.0, y: 0.0 }),
+            ..state.entities[0].clone()
+        });
+        damp_entities(0.3, &mut state.entities, |entity| entity.id == 1, dt);
+        assert_eq!(state.entities[0].vel.unwrap(), Vec2 { x: 0.0, y: 0.0 },
+            "a commanded hull is not damped before its controller runs");
+        let fragment = state.entities[1].vel.unwrap().x;
+        assert!((fragment - 100.0 * (-0.3f32 * dt).exp()).abs() < 1e-4,
+            "an uncommanded fragment keeps its damping: {fragment}");
+    }
+
     #[test]
     fn damping_still_applies_to_uncommanded_velocity() {
         let mut state = commanded_hull();
         state.entities[0].vel = Some(Vec2 { x: 100.0, y: 0.0 });
-        damp_entities(0.3, &mut state.entities, 1.0);
+        damp_entities(0.3, &mut state.entities, |_| false, 1.0);
         let damped = state.entities[0].vel.unwrap().x;
         assert!((damped - 100.0 * (-0.3f32).exp()).abs() < 1e-4, "uncommanded velocity keeps its damping: {damped}");
         advance_entities(&mut state.entities, 1.0);
