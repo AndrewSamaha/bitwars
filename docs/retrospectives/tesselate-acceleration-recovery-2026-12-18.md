@@ -3,8 +3,8 @@
 Date: 2026-12-18 (times UTC).
 Repository: Bitwars, with coordinator work in the Tesselate repository.
 Run: `ed80df87-393f-43f7-b279-a1008ae67c55` (launched 2026-12-17 15:27).
-Status: Foundation work approved by round 5 but not yet dispositioned. The run is
-active, paused on a review-record requirement, with a decision owed to a person.
+Status: Foundation work approved by round 5 and fully dispositioned. The run is
+active and paused on a person's decision about one further round.
 Specification: [Entity acceleration and braking](../requirements/entity-acceleration.md).
 Squad: [Entity acceleration squad](../requirements/entity-acceleration-squad.md).
 Predecessor: [Launch failures](tesselate-acceleration-launch-2026-12-17.md).
@@ -24,6 +24,12 @@ invisible from the outside: each surfaced as a short sentence with no object,
 no cause, and no remedy, so the only way forward was to read the source of the
 tool while using it. A run that needs its operator to read the coordinator's
 source is not a run in progress; it is a debugging session with extra steps.
+
+The run now ends not on a defect but on a missing capability. The work is
+complete, every gate the coordinator knows how to evaluate is satisfied, and the
+only way to obtain the independent review that five findings never received is to
+produce another commit — so verifying unchanged code would cost a coding round.
+That is recorded below as a design finding rather than a fault.
 
 Two of the fixes came from a specification written the same morning, before any
 of this happened. That is the strongest evidence in this document that the
@@ -61,6 +67,8 @@ coordinator was being repaired.
 | 17:02 | Regressions registered. | Cross-revision lookup fixed; before/after evidence recorded. |
 | 17:08 | Attribution fixed. | Footers registered against the blocked correction; ten resolutions recorded. |
 | 17:08 | Task disposition attempted. | Refused within seconds: five findings lack a supervisor disposition. |
+| 20:12 | Five findings dispositioned on a person's instruction. | 22 fixed, 1 accepted; task moved to `revision_required`. |
+| 20:16 | Resume. | Asks a person whether to buy another coding round; task is at 5 attempts against a limit of 4. |
 
 ## What was wrong with the coordinator
 
@@ -114,19 +122,48 @@ worse than a failing one.
 
 ## Where the run stands
 
-Task `ecf34205` is `in_review` at round 5 with 23 findings and 18 dispositions.
-The five without a disposition are all from round 2:
+Task `ecf34205` is `revision_required`, paused on a person's decision, with 23
+findings and 23 dispositions. Every gate below the coding budget is closed:
+regressions registered with before/after evidence, round 5 passed on the exact
+submitted commits, and every finding carries a recorded outcome.
 
-| Finding | Severity | Claim |
-| --- | --- | --- |
-| `5f83474a` | high | 10° misaligned braking arrives at 137.08 u/s |
-| `9765712d` | medium | Damping precedes the controller, so the ramp starts from a damped value |
-| `f5ebc143` | low | Approach-tick tables differ from the test contract |
-| `54ef6180` | medium | Live reload publishes definitions lacking `acceleration` |
-| `4cea3b5f` | medium | Per-tick whole-array damping pass without a tick-cost comparison |
+The five findings round 5 never reviewed were dispositioned on a person's
+instruction after direct inspection of the delivered tree:
 
-Clearing the gate requires a supervisor disposition for each. That is an
-authority decision, not a fix, and it was deliberately left to a person.
+| Finding | Severity | Outcome | Basis |
+| --- | --- | --- | --- |
+| `5f83474a` | high | fixed | `steer` clamps the redirect to the brake ceiling; `brake_limited_redirect_never_exceeds_the_brake_target` and `engine_and_sim_agree_on_a_misaligned_brake` pin it |
+| `9765712d` | medium | fixed | Damping now skips commanded movers via `is_velocity_commanded`; the 20/40-tick ramp is pinned by `RAMP_TICKS` and the sim-parity test |
+| `f5ebc143` | low | accepted | Documentation discrepancy only; the delivered tables are the re-derived reserved-cap numbers and `floor_hold_is_reachable_inside_the_final_floor_step` proves the branch the old contract tables cannot express |
+| `54ef6180` | medium | fixed | The web stager emits `format_version: 3`, and reload migrates through `Revision::load` |
+| `4cea3b5f` | medium | fixed | `tick-cost.md` records p95 0.02013 → 0.04946 ms and p99 0.02033 → 0.05362 ms on a 4,096-entity fixture, zero missed budgets |
+
+Each reason records that the basis is a direct reading of `b0fc6be`, not an
+independent review. That distinction is the honest limit of this closure.
+
+## Finding: the completion path cannot re-review an already-reviewed commit
+
+The run cannot now close, and the reason is structural rather than a defect in
+the work.
+
+A task in `in_review` reaches a new review round only by first moving to
+`revision_required`, which happens only once every finding has a disposition. A
+disposition of `fixed` then requires a later round covering revised commits. The
+combination means that reviewing an unchanged commit is unexpressible: to obtain
+a second opinion on `b0fc6be`, the run must first produce a different commit.
+Asking for a narrow review of five specific findings therefore costs a coding
+round, a submission, and a review round — for no change to the code under review.
+
+The run has now reached the point where that cost is the only remaining
+obstacle. `max_task_retries` is 4 and the task has spent 5 attempts, so the
+coordinator asks a person whether to buy another round or leave the foundation
+for manual repair. Both answers are defensible; neither is a fix.
+
+This is worth treating as a design question rather than a bug: "re-review this
+commit for these findings" is a legitimate request that an operator will make
+whenever independent verification is missing on work that is otherwise complete.
+The current model has exactly one way to obtain review — a new commit — and no
+notion of a scoped re-review.
 
 ## Prioritized follow-up
 
@@ -135,6 +172,8 @@ authority decision, not a fix, and it was deliberately left to a person.
 | P0 | Allow a deadline extension on an expired run. Expiry must not gate the operation that resolves expiry. | An expired run accepts an attributed extension and then dispatches. |
 | P0 | Make every refusal name its object, condition and supported remedy. Six of the symptoms above were one sentence with no object. | An unknown identifier names the identifier and the nearest eligible one. |
 | P0 | Require regression evidence to fail on an assertion, not a build error. | A script that fails to compile at the pre-fix commit is reported as inconclusive, not as failing. |
+| P0 | Support a scoped re-review of an already-reviewed commit for named findings, without requiring a new commit. | A task whose work is complete but whose findings lack independent verification can obtain that review without spending a coding round. |
+| P1 | Make the `fixed` disposition state its basis: independent review, or an operator's inspection. | Every completion summary distinguishes reviewed fixes from inspected ones, so a PR cannot imply more verification than occurred. |
 | P1 | Attribute the ten superseded checkpoints: record why each was superseded by whom, so adoption does not require reading the projection. | A checkpoint list shows one attributable reason per supersession. |
 | P1 | Record the five undispositioned findings with an explicit outcome rather than leaving them silent. | Task disposition cannot succeed while any finding has no recorded outcome. |
 | P1 | Rebuild the bridge when its embedded source changes, or make installation refuse a stale build. | Installing after editing `omp/tesselate.ts` without a rebuild never ships the old file. |
