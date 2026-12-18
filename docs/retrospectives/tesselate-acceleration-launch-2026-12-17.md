@@ -3,8 +3,8 @@
 Date: 2026-12-17 (times UTC).
 Repository: Bitwars.
 Run: `ed80df87-393f-43f7-b279-a1008ae67c55` (launched 15:27).
-Status: Live; foundation not yet dispatched. This is a launch-phase retrospective,
-not a delivery assessment.
+Status: Foundation corrected five times; round 5 awaits review. This is a working
+retrospective, not a delivery assessment.
 Specification: [Entity acceleration and braking](../requirements/entity-acceleration.md).
 Squad: [Entity acceleration squad](../requirements/entity-acceleration-squad.md).
 
@@ -576,6 +576,87 @@ any driver or supervisor operation; every call is attributed in the audit trail;
 and a timed-out reviewer yields a recorded partial assessment that is excluded
 from quorum.
 
+## Round 5: the correction landed, the bookkeeping did not
+
+Round 5 is the first candidate that looks right on the substance. The coder reports,
+with red-then-green evidence the reviews could check:
+
+- The brake cap now matches the contract form
+  `min(max_speed, sqrt(floor² + 2a·max(0, d − floor·dt)))`. At `d = 199.92` the cap is
+  399.5998 where the rejected form gave 380.4997, and braking begins exactly at the
+  full braking distance.
+- A perpendicular redirect is capped: the first redirect tick measures **61.19**, not
+  380, with no overshoot.
+- Damping is scoped to uncommanded movers through a commanded predicate that covers
+  active intents, formation members (refreshed at most once per tick), scripted
+  raiders and engaged pursuers; fragments and knockback keep damping.
+- Nine tests failed against `2963964` and pass against `b0fc6be`, including
+  `brake_cap_matches_the_contract_form` and
+  `full_speed_approach_matches_the_contract_tick_table`.
+- Tick cost measured over 6,000 pooled samples: p95 0.0201 → 0.0495 ms, p99
+  0.0203 → 0.0536 ms, zero missed 50 ms budgets.
+- `node scripts/validate-entity-acceleration.mjs` passes: 292 web tests, 391 engine
+  tests, all `sim` suites.
+
+The coder also reported two specification conflicts rather than silently resolving
+them: my prose's arrival paragraph disagrees with the reserved-cap form about speed at
+arrival, and older advisory artifacts disagree with the supervisor's correction about
+the cap. Both are defects in my document, carried into tests.
+
+### The gate that would not open
+
+The commit was still not reviewable, because the coder committed its regression test
+but omitted the `TESSELATE_REGRESSION` footer. That produced a chain of six
+attempts, each blocked by a different layer:
+
+| Attempt | Blocked by | Resolution |
+| --- | --- | --- |
+| 1 | No footer; human alternative requested immediately | Built a nudge: list committed regression files, ask for the footer lines |
+| 2 | Nudge never ran | `pending_input` is written before the question is raised, so resume short-circuits on it |
+| 3 | Nudge ran, failed silently | My catch swallowed the error to avoid masking the alternative |
+| 4 | Error surfaced: `historical action intent cannot dispatch a later task/review round` | The correction action predates the current round, so `register_regression` refuses it |
+| 5 | Attempt to submit the human alternative | `reconciliation-blocked: active or ambiguous worker attempt` |
+| 6 | The nudge's own reservation, rejected and never released | Guard refuses supersede until its 2-hour window expires at 14:24 |
+
+**Attempt 3 is the one worth dwelling on.** A catch that sets a diagnostic flag but
+never surfaces it turned a one-step diagnosis into three. The comment said "must not
+mask the recorded alternative path below", and it honoured the letter of that while
+burying the reason entirely. The fix was to put the error into the question the person
+sees, which located the cause immediately.
+
+**Attempt 6 is the old deadlock reintroduced.** The orphaned-reservation pattern that
+blocked this run twice before reappeared in new code, because `reserve_attempt` was
+called outside the `try` that finishes a failed attempt. A record was saved with a
+pending attempt and no result; the coordinator then refuses every repair as ambiguous.
+Fixed in `322210f` by deleting the record when the reservation is rejected, with a
+test. But the fix cannot clear the instance it was written for: the guard correctly
+refuses to close an attempt inside its window, so this run must wait until 14:24.
+
+### Verified evidence the alternative needs
+
+The human verification-alternative requires a reproduction that fails before and
+passes after. Measured by hand:
+
+- **Before** (`3f0983540`, regression overlaid): exit **1** — the controller suite
+  fails to compile (`cannot find closing_step` in both modules), and the output lists
+  the missing commanded-damping predicate, the absent engine and sim controller tests
+  including `brake_cap_matches_the_contract_form` and
+  `perpendicular_redirect_at_five_units_is_capped_at_the_brake_target`, and a
+  validation script missing `contentRevisions.test.ts`.
+- **After** (`b0fc6be`): exit **0**, "acceleration contract cap and damping scope
+  regression passed."
+
+Note that the older regressions pass at both commits, so they cannot serve as
+fail-before evidence; only the round-5 regression distinguishes the two.
+
+### What this run actually cost
+
+Twenty coordinator commits across PR #6, from the detachment bug through to
+reservation release. The foundation has not yet cleared its first gate. Review rounds
+found six real defects that the coder's own tests missed, including a 2.25-unit
+overshoot, so the gates earned their cost — but the ratio of harness work to feature
+work is the honest headline, and most of the harness defects were mine.
+
 ## Prioritized follow-up, updated
 
 | Priority | Action | Verification needed |
@@ -588,6 +669,9 @@ from quorum.
 | P2 | Scale the redirected velocity down to the brake-limited target so the direction limit cannot exceed the brake cap. | A 90-degree command at the braking boundary never integrates above the cap. |
 | P2 | Give reviewers a way to run `pnpm` checks, or record that unverified status as a standing limitation. | Either the checks run, or readiness packets show them as unverified explicitly. |
 | P2 | Correct the specification's brake formula. The continuous form is what the coder reproduced. | The spec and the implementation state the same discrete formula. |
+| P0 | Delete the worker record when a reservation is rejected, and never call `reserve_attempt` outside the failure handler. | A rejected reservation leaves no pending attempt; the same orphan cannot block a later repair. |
+| P1 | Surface every swallowed diagnostic in the question a person sees. A catch that records a reason without showing it converts one diagnosis into three. | A failed recovery attempt states its cause where the person reads it. |
+| P1 | Let a driver close an attempt whose process never launched without waiting out its window. A reservation with no receipt and no log is provably not live. | The guard still refuses a genuinely live attempt, and accepts a provably-orphaned one immediately. |
 | P2 | Build a tool surface for reviewers to write findings as artifacts and for supervisors to query them by ID, so review size stops being bounded by prose. Trigger: the first round where condensation plus truncation cannot fit its findings. | A five-reviewer, twenty-finding round is assessable within the packet ceiling, with stable finding IDs across revisions and retrievals visible in telemetry. |
 
 ## Open questions
