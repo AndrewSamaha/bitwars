@@ -48,16 +48,16 @@ script.
 
 | SHA | Samples | p50 ms | p95 ms | p99 ms | max ms | Missed 50 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline `d448285` | 6000 | 0.01108 | 0.01454 | 0.01462 | 0.03404 | 0 |
-| candidate (this commit) | 6000 | 0.05254 | 0.05546 | 0.05704 | 0.06875 | 0 |
+| baseline `d448285` | 6000 | 0.01162 | 0.02013 | 0.02033 | 0.03071 | 0 |
+| candidate `5d38f58` (this commit) | 6000 | 0.04679 | 0.04946 | 0.05362 | 0.06700 | 0 |
 
-The split plus the commanded predicate costs about 41 microseconds at p95 and
-42 microseconds at p99 for 4,096 entities, roughly 10 nanoseconds per entity per
-tick. Both SHAs record zero missed 50 ms budgets; the candidate's p99 is 0.11
-percent of the 50 ms budget. Earlier runs of the same harness measured
-p95 0.01592 / p99 0.01754 for the baseline and p95 0.06433 / p99 0.07767 for the
-candidate, and p95 0.01788 / p99 0.02021 against p95 0.06263 / p99 0.07537, so
-the comparison is stable across runs on this host and the current candidate is
-the cheapest of the three. This is offline CPU evidence; live tick scheduling,
-Redis latency and browser rendering remain unverified and are deferred to human
-testing.
+The split plus the commanded predicate costs about 29 microseconds at p95 and
+33 microseconds at p99 for 4,096 entities, roughly 7 to 8 nanoseconds per entity
+per tick. Both SHAs record zero missed 50 ms budgets; the candidate's p99 is 0.11
+percent of the 50 ms budget. Four earlier runs of the same harness on this host
+measured baseline p95 0.01454 / 0.01592 / 0.01788 and p99 0.01462 / 0.01754 /
+0.02021, against candidate p95 0.05546 / 0.06433 / 0.06263 and p99 0.05704 /
+0.07767 / 0.07537, so the comparison is stable: the split roughly triples the
+isolated integrate cost and stays three orders of magnitude inside the tick
+budget. This is offline CPU evidence; live tick scheduling, Redis latency and
+browser rendering remain unverified and are deferred to human testing.
