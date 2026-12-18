@@ -61,6 +61,7 @@ message SentryOrderState {
   repeated ConvoySlot slots = 7;
   SentryPhase phase = 8;
   bytes last_client_cmd_id = 9;
+  float anchor_speed = 10;
 }
 
 message SentryOrderRemoval {
@@ -103,6 +104,7 @@ message ConvoyOrderState {
   bool traveling = 8;
   NavigationRoute route = 9;
   bytes last_client_cmd_id = 10;
+  float anchor_speed = 11;
 }
 
 message ConvoyOrderRemoval {

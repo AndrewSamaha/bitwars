@@ -45,8 +45,11 @@ use crate::io::redis::{
 use crate::io::telemetry::{summarize_tick_durations, Telemetry};
 use crate::io::host_metrics::HostSampler;
 use crate::npc_scripting::{NpcCommands, RaiderScript};
+use crate::movement::{self, Approach, MotionLimits};
 use crate::pb::{self, intent_envelope};
-use crate::physics::{advance_entities, damp_entities};
+use crate::physics::prepare_velocities;
+#[cfg(test)]
+use crate::physics::advance_entities;
 #[cfg(test)]
 use crate::physics::integrate;
 use crate::spatial::SpatialIndex;
@@ -1502,13 +1505,23 @@ fn is_velocity_commanded(
 ) -> bool {
     intents.is_commanded(entity_id)
         || scripted.contains(&entity_id)
-        || combat.engaged_entity_ids().contains(&entity_id)
+        || combat.controls_velocity(entity_id)
+}
+
+fn hold_position(entity: &mut pb::Entity) {
+    entity.vel = Some(pb::Vec2::default());
+}
+
+fn coast_entity(entity: &mut pb::Entity, content: Option<&ContentPack>, dt: f32) {
+    let limits = content.and_then(|pack| pack.get(&entity.entity_type_id))
+        .map_or_else(|| MotionLimits::fallback(0.0), MotionLimits::from);
+    limits.coast(entity, dt);
 }
 
 fn cancel_idle_return_on_order(
-    combat: &mut CombatSystem, entities: &mut [pb::Entity], entity_id: u64, is_move: bool,
+    combat: &mut CombatSystem, entities: &mut [pb::Entity], entity_id: u64, stationary: bool,
 ) {
-    if combat.cancel_return(entity_id) && !is_move {
+    if combat.cancel_return(entity_id) && stationary {
         if let Some(entity) = entities.iter_mut().find(|entity| entity.id == entity_id) {
             entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
             entity.force = Some(pb::Vec2 { x: 0.0, y: 0.0 });
@@ -1569,7 +1582,7 @@ mod idle_combat_return_tests {
             "worker",
         );
         assert!(outcome.started.is_some());
-        cancel_idle_return_on_order(&mut combat, &mut state.entities, 1, false);
+        cancel_idle_return_on_order(&mut combat, &mut state.entities, 1, true);
         assert!(combat.return_positions_for_snapshot().is_empty());
         assert_eq!(state.entities[0].vel.unwrap().x, 0.0);
 
@@ -1764,7 +1777,8 @@ mod kinetic_engine_tests {
             let mut laser_ticks = Vec::new();
             let mut casualty_tick = None;
             for tick in 0..180 {
-                damp_entities(cfg.friction, &mut live.entities, |_| false, dt);
+                prepare_velocities(cfg.friction, &mut live.entities, Some(&content),
+                    |entity| live_combat.controls_velocity(entity.id), dt);
                 let mut instant = live_combat.tick(&mut live.entities, &content, tick, dt);
                 live.entities.retain(|e| !instant.dead_entity_ids.contains(&e.id));
                 let motion = begin_combat_motion(&live, Some(&content), dt, &HashMap::new());
@@ -4553,10 +4567,10 @@ impl Engine {
             dt,
             self.intents.clamped_move_motions(),
         );
-        advance_entities(&mut self.state.entities, dt);
+        self.cancel_invalid_escorts(Some(dt)).await?;
+        self.intents.advance_ordinary_entities(&mut self.state, dt);
         self.advance_convoys(dt).await?;
-        self.intents.tick_sentries(&mut self.state, dt);
-        self.cancel_invalid_escorts().await?;
+        self.intents.tick_sentries(&mut self.state, self.combat.engaged_entity_ids(), dt);
         self.intents.tick_escorts(&mut self.state, dt);
 
         Ok(finish_combat_motion(
@@ -4653,7 +4667,7 @@ impl Engine {
         });
         let Some((mut actor, mut donor, mut recipient, actor_def, donor_def, recipient_def)) = valid else {
             if let Some(actor) = self.state.entities.iter_mut().find(|entity| entity.id == id) {
-                actor.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
+                coast_entity(actor, self.content.as_ref(), dt);
             }
             if let Some(metadata) = self.intents.finish(id) {
                 self.redis.clear_active_intent(id).await.ok();
@@ -4663,17 +4677,16 @@ impl Engine {
             return;
         };
         if self.state.tick < delivery.retry_tick {
-            if let Some(entity) = self.state.entities.iter_mut().find(|entity| entity.id == id) { entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 }); }
+            if let Some(entity) = self.state.entities.iter_mut().find(|entity| entity.id == id) { MotionLimits::from(&actor_def).coast(entity, dt); }
             return;
         }
         let (endpoint, endpoint_def) = if delivery.returning_to_donor { (&donor, &donor_def) } else { (&recipient, &recipient_def) };
         let pos = actor.pos.as_ref().unwrap();
         let to = endpoint.pos.as_ref().unwrap();
-        let distance = Self::distance_sq(pos.x, pos.y, to.x, to.y).sqrt();
         let range = actor_def.hull_radius + endpoint_def.hull_radius + actor_def.stop_radius.max(1.0);
         if !Self::reached_contact(pos, to, range) {
             if let Some(entity) = self.state.entities.iter_mut().find(|entity| entity.id == id) {
-                Self::drive_velocity_toward(entity, actor_def.speed.min((distance-range)/dt), to.x, to.y, range);
+                Self::drive_velocity_toward(entity, &actor_def, *to, range, dt);
             }
             self.set_collector_ui_state(id, if delivery.returning_to_donor { "moving_to_donor" } else { "moving_to_recipient" }, if delivery.resource_type_ids.len() == 1 { &delivery.resource_type_ids[0] } else { "" }, 0.0);
             return;
@@ -4696,7 +4709,7 @@ impl Engine {
             else { activity = "waiting_for_capacity"; }
         }
         for entity in &mut self.state.entities {
-            if entity.id == id { entity.resources = actor.resources.clone(); entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 }); }
+            if entity.id == id { entity.resources = actor.resources.clone(); MotionLimits::from(&actor_def).coast(entity, dt); }
             if entity.id == donor.id { entity.resources = donor.resources.clone(); }
             if entity.id == recipient.id { entity.resources = recipient.resources.clone(); }
         }
@@ -4728,8 +4741,10 @@ impl Engine {
             };
             self.set_collector_ui_state(id, activity, resource, 0.0);
             if matches!(progress, resupply::Progress::Finished | resupply::Progress::Lost) {
-                if let Some(entity) = self.state.entities.iter_mut().find(|e| e.id == id) {
-                    entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
+                if progress == resupply::Progress::Lost {
+                    if let Some(entity) = self.state.entities.iter_mut().find(|e| e.id == id) {
+                        coast_entity(entity, self.content.as_ref(), dt);
+                    }
                 }
                 if let Some(metadata) = self.intents.finish(id) {
                     if let Err(error) = self.redis.clear_active_intent(id).await {
@@ -4768,12 +4783,10 @@ impl Engine {
             let mut canceled = true;
             if let Some((mut actor, mut target, actor_def, target_def)) = valid {
                 if let (Some(pos), Some(to)) = (actor.pos.as_ref(), target.pos.as_ref()) {
-                    let distance = Self::distance_sq(pos.x, pos.y, to.x, to.y).sqrt();
                     let range = actor_def.hull_radius + target_def.hull_radius + actor_def.stop_radius.max(1.0);
                     if !Self::reached_contact(pos, to, range) {
                         if let Some(entity) = self.state.entities.iter_mut().find(|e| e.id == id) {
-                            let speed = actor_def.speed.min((distance - range) / dt);
-                            Self::drive_velocity_toward(entity, speed, to.x, to.y, range);
+                            Self::drive_velocity_toward(entity, &actor_def, *to, range, dt);
                         }
                         continue;
                     }
@@ -4790,7 +4803,7 @@ impl Engine {
                 }
             }
             if let Some(entity) = self.state.entities.iter_mut().find(|e| e.id == id) {
-                entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
+                coast_entity(entity, self.content.as_ref(), dt);
             }
             if let Some(metadata) = self.intents.finish(id) {
                 if let Err(error) = self.redis.clear_active_intent(id).await {
@@ -4865,16 +4878,9 @@ impl Engine {
                     .iter_mut()
                     .find(|entity| entity.id == entity_id)
                 {
-                    Self::drive_velocity_toward(
-                        entity,
-                        content
-                            .get(&actor.entity_type_id)
-                            .map(|d| d.speed)
-                            .unwrap_or(0.0),
-                        target_pos.x,
-                        target_pos.y,
-                        ability.range,
-                    );
+                    if let Some(def) = content.get(&actor.entity_type_id) {
+                        Self::drive_velocity_toward(entity, def, *target_pos, ability.range, dt);
+                    }
                 }
                 continue;
             }
@@ -5228,66 +5234,51 @@ impl Engine {
 
     fn drive_velocity_toward(
         entity: &mut pb::Entity,
-        speed: f32,
-        target_x: f32,
-        target_y: f32,
+        def: &EntityTypeDef,
+        target: pb::Vec2,
         stop_distance: f32,
+        dt: f32,
     ) {
-        let Some(pos) = entity.pos.as_ref() else {
-            return;
-        };
-        let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-        let dx = target_x - pos.x;
-        let dy = target_y - pos.y;
-        let dist_sq = dx * dx + dy * dy;
-        let stop_sq = stop_distance * stop_distance;
-        if dist_sq <= stop_sq {
-            vel.x = 0.0;
-            vel.y = 0.0;
-            return;
+        let Some(pos) = entity.pos else { return; };
+        let approach = Approach::new(pos, target, stop_distance);
+        if approach.remaining <= 0.0 {
+            hold_position(entity);
+        } else if dt > 0.0 {
+            let velocity = approach.steer(entity.vel.unwrap_or_default(), def.into(), true, dt);
+            entity.vel = Some(approach.land(pos, velocity, dt));
         }
-        let dist = dist_sq.sqrt();
-        if dist <= f32::EPSILON {
-            vel.x = 0.0;
-            vel.y = 0.0;
-            return;
-        }
-        vel.x = (dx / dist) * speed;
-        vel.y = (dy / dist) * speed;
     }
 
     fn drive_velocity_to_band(
         entity: &mut pb::Entity,
-        speed: f32,
-        anchor_x: f32,
-        anchor_y: f32,
+        def: &EntityTypeDef,
+        anchor: pb::Vec2,
         min_distance: f32,
         max_distance: f32,
+        dt: f32,
     ) {
-        let Some(pos) = entity.pos.as_ref() else {
-            return;
-        };
-        let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-        let dx = anchor_x - pos.x;
-        let dy = anchor_y - pos.y;
-        let dist_sq = dx * dx + dy * dy;
-        let dist = dist_sq.sqrt();
-        if dist >= min_distance && dist <= max_distance {
-            vel.x = 0.0;
-            vel.y = 0.0;
-            return;
-        }
-        if dist <= f32::EPSILON {
-            vel.x = speed;
-            vel.y = 0.0;
-            return;
-        }
-        if dist > max_distance {
-            vel.x = (dx / dist) * speed;
-            vel.y = (dy / dist) * speed;
-        } else {
-            vel.x = -(dx / dist) * speed;
-            vel.y = -(dy / dist) * speed;
+        let Some(pos) = entity.pos else { return; };
+        let outer = Approach::new(pos, anchor, max_distance);
+        let distance = outer.remaining + max_distance;
+        if distance >= min_distance && distance <= max_distance {
+            hold_position(entity);
+        } else if dt > 0.0 {
+            let current = entity.vel.unwrap_or_default();
+            let limits = MotionLimits::from(def);
+            if outer.remaining > 0.0 {
+                let velocity = outer.steer(current, limits, true, dt);
+                entity.vel = Some(outer.land(pos, velocity, dt));
+            } else {
+                let outward = if distance <= f32::EPSILON { pb::Vec2 { x: 1.0, y: 0.0 } }
+                    else { movement::scale(outer.direction, -1.0) };
+                let remaining = min_distance - distance;
+                let velocity = limits.steer(current, movement::scale(outward, limits.speed), Some(remaining), dt);
+                let next = movement::destination(pos, velocity, dt);
+                let next_distance = (next.x - anchor.x).hypot(next.y - anchor.y);
+                entity.vel = Some(if next_distance >= min_distance {
+                    movement::scale(outward, remaining / dt)
+                } else { velocity });
+            }
         }
     }
 
@@ -5305,8 +5296,8 @@ impl Engine {
     ) -> (&'static str, f32, Option<u64>) {
         let distance = Self::distance_sq(collector.x, collector.y, node.x, node.y).sqrt();
         if let Some(entity) = collection_entity_mut(entities, collector.id, by_id) {
-            Self::drive_velocity_to_band(entity, def.speed.max(0.0), node.x, node.y,
-                node.min_effective_distance, node.max_effective_distance);
+            Self::drive_velocity_to_band(entity, def, pb::Vec2 { x: node.x, y: node.y },
+                node.min_effective_distance, node.max_effective_distance, dt);
         }
         if distance < node.min_effective_distance || distance > node.max_effective_distance {
             return (COLLECTOR_ACTIVITY_MOVING_TO_SOURCE, 0.0, active);
@@ -5410,7 +5401,6 @@ impl Engine {
                 continue;
             };
             let (nodes, node_by_id) = &nodes_by_owner[&collector.owner_player_id];
-            let speed = def.speed.max(0.0);
             let planned = self.intents.current_action.get(&collector.id).is_some_and(|active|
                 matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Collect(state)) if state.travel_plan.is_some()));
             let previous_resource = self.collector_ui_state_by_entity.get(&collector.id)
@@ -5523,9 +5513,7 @@ impl Engine {
                                 &mut self.state.entities, collector.id, &entity_by_id,
                             )
                             {
-                                let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                                vel.x = 0.0;
-                                vel.y = 0.0;
+                                hold_position(entity);
                             }
                             continue;
                         }
@@ -5535,10 +5523,10 @@ impl Engine {
                         {
                             Self::drive_velocity_toward(
                                 entity,
-                                speed,
-                                refinery.x,
-                                refinery.y,
+                                &def,
+                                pb::Vec2 { x: refinery.x, y: refinery.y },
                                 DEPOSIT_DISTANCE,
+                                dt,
                             );
                         }
                         self.set_collector_ui_state(collector.id, COLLECTOR_ACTIVITY_MOVING_TO_DROPOFF, &carry.resource_type, 0.0);
@@ -5549,9 +5537,7 @@ impl Engine {
                         &mut self.state.entities, collector.id, &entity_by_id,
                     )
                     {
-                        let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                        vel.x = 0.0;
-                        vel.y = 0.0;
+                        MotionLimits::from(&def).coast(entity, dt);
                     }
                     continue;
                 }
@@ -5578,7 +5564,7 @@ impl Engine {
                     self.transport_wait_since_tick_by_entity.remove(&collector.id);
                     self.set_collector_ui_state(collector.id, "waiting_for_capacity", &node.resource_type, 0.0);
                     if let Some(entity) = collection_entity_mut(&mut self.state.entities, collector.id, &entity_by_id) {
-                        entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
+                        MotionLimits::from(&def).coast(entity, dt);
                     }
                     continue;
                 }
@@ -5594,9 +5580,7 @@ impl Engine {
                             .or_insert(self.state.tick);
                         self.set_collector_ui_state(collector.id, COLLECTOR_ACTIVITY_WAITING_FOR_TURN, &node.resource_type, 0.0);
                         if let Some(entity) = collection_entity_mut(&mut self.state.entities, collector.id, &entity_by_id) {
-                            let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                            vel.x = 0.0;
-                            vel.y = 0.0;
+                            hold_position(entity);
                         }
                         continue;
                     }
@@ -5610,9 +5594,7 @@ impl Engine {
                         &mut self.state.entities, collector.id, &entity_by_id,
                     )
                     {
-                        let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                        vel.x = 0.0;
-                        vel.y = 0.0;
+                        hold_position(entity);
                     }
                 } else if let Some(entity) = collection_entity_mut(
                     &mut self.state.entities, collector.id, &entity_by_id,
@@ -5621,11 +5603,11 @@ impl Engine {
                     self.transport_wait_since_tick_by_entity.remove(&collector.id);
                     Self::drive_velocity_to_band(
                         entity,
-                        speed,
-                        node.x,
-                        node.y,
+                        &def,
+                        pb::Vec2 { x: node.x, y: node.y },
                         node.min_effective_distance,
                         node.max_effective_distance,
+                        dt,
                     );
                     self.set_collector_ui_state(collector.id, COLLECTOR_ACTIVITY_MOVING_TO_SOURCE, &node.resource_type, 0.0);
                 }
@@ -5692,9 +5674,7 @@ impl Engine {
                             &mut self.state.entities, collector.id, &entity_by_id,
                         )
                         {
-                            let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                            vel.x = 0.0;
-                            vel.y = 0.0;
+                            MotionLimits::from(&def).coast(entity, dt);
                         }
                         continue;
                     }
@@ -5724,9 +5704,7 @@ impl Engine {
                     &mut self.state.entities, collector.id, &entity_by_id,
                 )
                 {
-                    let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                    vel.x = 0.0;
-                    vel.y = 0.0;
+                    MotionLimits::from(&def).coast(entity, dt);
                 }
             }
         }
@@ -5875,15 +5853,16 @@ impl Engine {
         states
     }
 
+    fn prepare_tick_velocities(&mut self, dt: f32) {
+        self.intents.refresh_formation_members(self.state.tick);
+        let Engine { cfg, state, intents, scripted_entity_ids, combat, content, .. } = self;
+        prepare_velocities(cfg.friction, &mut state.entities, content.as_ref(),
+            |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id), dt);
+    }
+
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
-        self.intents.refresh_formation_members(self.state.tick);
-        {
-            let Engine { cfg, state, intents, scripted_entity_ids, combat, .. } = self;
-            damp_entities(cfg.friction, &mut state.entities,
-                |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id), dt);
-        }
         let snapshot_interval = (self.cfg.tps as u64) * self.cfg.snapshot_every_secs;
 
         self.process_pending_starts().await;
@@ -5928,7 +5907,8 @@ impl Engine {
         self.intents.prune_convoys();
         self.intents.prune_sentries();
         self.intents.prune_escorts();
-        self.cancel_invalid_escorts().await?;
+        self.cancel_invalid_escorts(None).await?;
+        self.prepare_tick_velocities(dt);
         let finished =
             self.intents
                 .follow_targets(&mut self.state, self.cfg.default_entity_speed, dt);
@@ -5987,7 +5967,7 @@ impl Engine {
         self.cancel_destroyed_intents(&radiation_dead_entity_ids)
             .await;
         let consumed = self.complete_colonizes().await;
-        self.cancel_invalid_escorts().await?;
+        self.cancel_invalid_escorts(None).await?;
         self.persist_escort_changes().await?;
         if let Err(error) = self.persist_convoy_changes().await {
             tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
@@ -6100,13 +6080,6 @@ impl Engine {
             ticker.tick().await;
             self.process_content_reload().await?;
             if !self.process_scenario_controls().await? { continue; }
-            self.intents.refresh_formation_members(self.state.tick);
-            {
-                let Engine { cfg, state, intents, scripted_entity_ids, combat, .. } = self;
-                damp_entities(cfg.friction, &mut state.entities,
-                    |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id),
-                    1.0 / cfg.tps as f32);
-            }
             let raider_ai_spatial_index_enabled = self
                 .cfg
                 .raider_ai_spatial_index_mode
@@ -6170,7 +6143,8 @@ impl Engine {
             self.intents.prune_convoys();
             self.intents.prune_sentries();
             self.intents.prune_escorts();
-            self.cancel_invalid_escorts().await?;
+            self.cancel_invalid_escorts(None).await?;
+            self.prepare_tick_velocities(dt);
             let finished =
                 self.intents
                     .follow_targets(&mut self.state, self.cfg.default_entity_speed, dt);
@@ -6306,7 +6280,7 @@ impl Engine {
                 "radiation",
                 &mut phase_started,
             );
-            self.cancel_invalid_escorts().await?;
+            self.cancel_invalid_escorts(None).await?;
             self.persist_escort_changes().await?;
             if let Err(error) = self.persist_convoy_changes().await {
                 tracing::warn!(?error, "failed to persist Convoy changes; retry next tick");
@@ -7247,7 +7221,7 @@ impl Engine {
             self.intents.detach_sentry_member(entity_id);
             self.intents.detach_escort_member(entity_id);
             cancel_idle_return_on_order(
-                &mut self.combat, &mut self.state.entities, entity_id, intent_kind == "move",
+                &mut self.combat, &mut self.state.entities, entity_id, matches!(intent_kind, "build" | "upgrade" | "research" | "colonize"),
             );
             self.collection_retry_tick_by_entity.remove(&entity_id);
             self.transport_wait_since_tick_by_entity.remove(&entity_id);

@@ -4,6 +4,7 @@ use super::{
     state::GameState,
     Engine,
 };
+use crate::movement::MotionLimits;
 use crate::pb;
 use anyhow::{bail, Result};
 use std::collections::{HashMap, HashSet};
@@ -29,6 +30,7 @@ fn new_sentry_order(
         started_tick: metadata.server_tick,
         route: Some(pb::NavigationRoute::from_origin(layout.anchor, destination, pb::RouteTraversal::PingPong).unwrap()),
         anchor: Some(layout.anchor),
+        anchor_speed: 0.0,
         phase: if single {
             pb::SentryPhase::Patrolling
         } else {
@@ -50,6 +52,7 @@ fn recover_sentry_order(
             && route.waypoints.len() >= 2
             && route.traversal == pb::RouteTraversal::PingPong as i32
     }) || !order.anchor.is_some_and(finite)
+        || !order.anchor_speed.is_finite() || order.anchor_speed < 0.0
         || order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
         || !super::formation::valid_slot_membership(&order.slots)
@@ -69,6 +72,7 @@ fn recover_sentry_order(
     }
     if order.phase == pb::SentryPhase::Engaged as i32 {
         order.phase = pb::SentryPhase::Regrouping as i32;
+        order.anchor_speed = 0.0;
     }
     Some(order)
 }
@@ -114,7 +118,7 @@ impl IntentManager {
             }
         }
     }
-    pub fn tick_sentries(&mut self, state: &mut GameState, dt: f32) {
+    pub fn tick_sentries(&mut self, state: &mut GameState, engaged: &HashSet<u64>, dt: f32) {
         if dt <= 0.0 {
             return;
         }
@@ -122,26 +126,39 @@ impl IntentManager {
         let types = &self.entity_types;
         let fallback = self.default_speed;
         for order in &mut self.sentries {
+            let suspended = order.phase == pb::SentryPhase::Engaged as i32;
             order.slots.retain(|slot| {
-                state.entities.iter().any(|entity| {
+                let Some(entity) = state.entities.iter_mut().find(|entity| {
                     entity.id == slot.entity_id
                         && entity.owner_player_id == order.player_id
                         && entity.health > 0.0
-                })
+                }) else { return false; };
+                if suspended {
+                    if !engaged.contains(&entity.id) {
+                        if let Some(def) = types.get(&entity.entity_type_id) {
+                            MotionLimits::from(def).coast(entity, dt);
+                        }
+                    }
+                    crate::physics::advance_entity(entity, dt);
+                }
+                true
             });
+            if suspended {
+                order.anchor_speed = 0.0;
+                continue;
+            }
             let (Some(anchor), Some(route)) = (&mut order.anchor, &mut order.route) else {
                 continue;
             };
-            let Some(destination) = route.destination() else {
-                continue;
-            };
-            let command = match pb::SentryPhase::try_from(order.phase) {
-                Ok(pb::SentryPhase::Engaged) => FormationCommand::Suspended,
-                Ok(pb::SentryPhase::Patrolling) => FormationCommand::TravelTo(destination),
-                _ => FormationCommand::Assemble,
+            let command = if order.phase == pb::SentryPhase::Patrolling as i32 {
+                FormationCommand::Travel
+            } else {
+                FormationCommand::Assemble
             };
             let progress = FormationMover {
                 anchor,
+                anchor_speed: &mut order.anchor_speed,
+                route,
                 slots: &order.slots,
             }
             .step(
@@ -150,20 +167,15 @@ impl IntentManager {
                 |entity| {
                     types
                         .get(&entity.entity_type_id)
-                        .map(|def| def.speed)
-                        .unwrap_or(fallback)
-                        .max(0.0)
+                        .map_or_else(|| MotionLimits::fallback(fallback), MotionLimits::from)
                 },
                 dt,
             );
             match progress {
                 FormationProgress::Ready => order.phase = pb::SentryPhase::Patrolling as i32,
-                FormationProgress::Arrived => {
-                    route.advance();
-                }
                 _ => {}
             }
-            if matches!(progress, FormationProgress::Arrived) {
+            if matches!(progress, FormationProgress::Crossed) {
                 if let Some(target) = route.destination() {
                     super::formation::sync_member_targets(&mut self.current_action, &order.slots, target);
                 }
@@ -517,15 +529,13 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::super::navigation::MAX_ROUTE_WAYPOINTS;
     use super::*;
 
-    #[test]
-    fn sentry_member_uses_ping_pong_route_without_an_individual_move_order() {
+    fn sentry_fixture() -> (IntentManager, GameState) {
         let origin = pb::Vec2 { x: 0.0, y: 0.0 };
         let destination = pb::Vec2 { x: 10.0, y: 0.0 };
         let mut manager = IntentManager::new(HashMap::new(), 0.0, 10.0);
-        let mut state = GameState {
+        let state = GameState {
             tick: 0,
             entities: vec![pb::Entity {
                 id: 1, entity_type_id: "scout".into(), owner_player_id: "me".into(),
@@ -557,12 +567,92 @@ mod tests {
             }),
             phase: pb::SentryPhase::Patrolling as i32, ..Default::default()
         });
+        (manager, state)
+    }
+
+    #[test]
+    fn sentry_member_uses_ping_pong_route_without_an_individual_move_order() {
+        let (mut manager, mut state) = sentry_fixture();
+        let origin = pb::Vec2 { x: 0.0, y: 0.0 };
+        let destination = pb::Vec2 { x: 10.0, y: 0.0 };
         assert!(manager.move_orders_for_snapshot().is_empty());
         assert!(manager.follow_targets(&mut state, 10.0, 1.0).is_empty());
         assert_eq!(state.entities[0].pos, Some(origin));
-        manager.tick_sentries(&mut state, 1.0);
+        manager.tick_sentries(&mut state, &HashSet::new(), 1.0);
         assert_eq!(state.entities[0].pos, Some(destination));
         assert_eq!(manager.sentries[0].route.as_ref().unwrap().destination(), Some(origin));
     }
-}
 
+    #[test]
+    fn sentry_crosses_and_publishes_without_regrouping_or_clearing_speed() {
+        let (mut manager, mut state) = sentry_fixture();
+        manager.default_speed = 90.0;
+        let slots = manager.sentries[0].slots.clone();
+        for (tick, expected_speed) in [20.0, 40.0, 60.0, 80.0].into_iter().enumerate() {
+            manager.tick_sentries(&mut state, &HashSet::new(), 0.05);
+            let order = &manager.sentries[0];
+            assert_eq!(order.phase, pb::SentryPhase::Patrolling as i32);
+            assert_eq!(order.anchor_speed, expected_speed);
+            assert_eq!(order.slots, slots);
+            assert_eq!(order.route.as_ref().unwrap().next_waypoint_index, u32::from(tick < 3));
+            assert_eq!(state.entities[0].vel.unwrap().x, expected_speed);
+        }
+        assert_eq!(state.entities[0].pos.unwrap().x, 10.0);
+        let mut delta = pb::Delta::default();
+        manager.append_sentry_changes(&mut delta);
+        assert_eq!(delta.sentry_order_updates[0].route.as_ref().unwrap().direction, -1);
+    }
+
+    #[test]
+    fn sentry_anchor_checkpoint_missing_speed_ramps_from_rest() {
+        use prost::Message;
+        let (mut manager, mut state) = sentry_fixture();
+        let pack = crate::content::ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap();
+        manager.entity_types = pack.entity_types;
+        manager.sentries[0].route.as_mut().unwrap().waypoints[1].x = 200.0;
+        for _ in 0..3 { manager.tick_sentries(&mut state, &HashSet::new(), 0.05); }
+        let checkpoint = pb::Snapshot { sentry_orders: manager.sentries.clone(), entities: state.entities.clone(), ..Default::default() };
+        let mut decoded = pb::Snapshot::decode(checkpoint.encode_to_vec().as_slice()).unwrap();
+        let saved = decoded.sentry_orders.remove(0);
+        assert_eq!(saved.anchor_speed, 60.0);
+        let (mut restored, mut restored_state) = sentry_fixture();
+        restored.entity_types = manager.entity_types.clone();
+        restored_state.entities = decoded.entities;
+        restored.sentries = vec![recover_sentry_order(saved, &restored_state.entities, &restored.entity_types).unwrap()];
+        manager.tick_sentries(&mut state, &HashSet::new(), 0.05);
+        restored.tick_sentries(&mut restored_state, &HashSet::new(), 0.05);
+        assert_eq!(restored_state.entities, state.entities);
+        assert_eq!(restored.sentries, manager.sentries);
+        assert_eq!(restored.sentries[0].anchor_speed, 80.0);
+        let mut old = checkpoint.sentry_orders[0].clone();
+        old.anchor_speed = 0.0;
+        let old = pb::SentryOrderState::decode(old.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(old.anchor_speed, 0.0);
+        restored_state.entities = checkpoint.entities;
+        restored.sentries = vec![recover_sentry_order(old, &restored_state.entities, &restored.entity_types).unwrap()];
+        restored.tick_sentries(&mut restored_state, &HashSet::new(), 0.05);
+        assert_eq!(restored.sentries[0].anchor_speed, 20.0);
+        assert_eq!(restored.sentries[0].anchor.unwrap().x, 7.0);
+    }
+
+    #[test]
+    fn suspension_preserves_combat_motion_and_navigation_anchor() {
+        let (mut manager, mut state) = sentry_fixture();
+        manager.sentries[0].anchor_speed = 10.0;
+        let anchor = manager.sentries[0].anchor;
+        let route = manager.sentries[0].route.clone();
+        manager.prepare_sentries(&HashMap::from([(1, 99)]), 0.05);
+        state.entities[0].vel = Some(pb::Vec2 { x: 8.0, y: 0.0 });
+        manager.follow_targets(&mut state, 10.0, 0.05);
+        manager.advance_ordinary_entities(&mut state, 0.05);
+        assert_eq!(state.entities[0].pos.unwrap().x, 0.0);
+        manager.tick_sentries(&mut state, &HashSet::from([1]), 0.05);
+        assert_eq!(state.entities[0].pos.unwrap().x, 0.4);
+        assert_eq!(state.entities[0].vel.unwrap().x, 8.0);
+        assert_eq!(manager.sentries[0].phase, pb::SentryPhase::Engaged as i32);
+        assert_eq!(manager.sentries[0].anchor, anchor);
+        assert_eq!(manager.sentries[0].route, route);
+        assert_eq!(manager.sentries[0].anchor_speed, 0.0);
+    }
+}

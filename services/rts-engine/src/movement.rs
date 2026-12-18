@@ -90,6 +90,101 @@ fn rate_limit(current: f32, target: f32, step: f32) -> f32 {
     if target >= current { (current + step).min(target) } else { (current - step).max(target) }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct MotionLimits {
+    pub speed: f32,
+    pub acceleration: f32,
+}
+
+impl MotionLimits {
+    pub fn fallback(speed: f32) -> Self {
+        Self { speed, acceleration: if speed > 0.0 { 400.0 } else { 0.0 } }
+    }
+
+    pub fn steer(self, velocity: Vec2, command: Vec2, remaining: Option<f32>, dt: f32) -> Vec2 {
+        steer(velocity, command, remaining, self.speed, self.acceleration, dt)
+    }
+
+    pub fn coast(self, entity: &mut crate::pb::Entity, dt: f32) {
+        entity.vel = Some(self.steer(entity.vel.unwrap_or_default(), Vec2::default(), None, dt));
+    }
+}
+
+impl From<&crate::content::EntityTypeDef> for MotionLimits {
+    fn from(def: &crate::content::EntityTypeDef) -> Self {
+        Self { speed: def.speed, acceleration: def.acceleration }
+    }
+}
+
+pub(crate) fn scale(vector: Vec2, factor: f32) -> Vec2 {
+    Vec2 { x: vector.x * factor, y: vector.y * factor }
+}
+
+pub(crate) fn divide(vector: Vec2, divisor: f32) -> Vec2 {
+    Vec2 { x: vector.x / divisor, y: vector.y / divisor }
+}
+
+pub(crate) fn displacement(from: Vec2, to: Vec2) -> Vec2 {
+    Vec2 { x: to.x - from.x, y: to.y - from.y }
+}
+
+pub(crate) fn destination(from: Vec2, velocity: Vec2, dt: f32) -> Vec2 {
+    Vec2 { x: from.x + velocity.x * dt, y: from.y + velocity.y * dt }
+}
+
+pub(crate) fn heading(delta: Vec2) -> Vec2 {
+    let distance = delta.x.hypot(delta.y);
+    if distance > 0.0 { divide(delta, distance) } else { Vec2::default() }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Approach {
+    pub target: Vec2,
+    pub direction: Vec2,
+    pub remaining: f32,
+    radius: f32,
+}
+
+impl Approach {
+    pub fn new(from: Vec2, target: Vec2, radius: f32) -> Self {
+        let delta = displacement(from, target);
+        let distance = delta.x.hypot(delta.y);
+        let direction = if distance > 0.0 { divide(delta, distance) } else { Vec2::default() };
+        Self { target, direction, remaining: distance - radius, radius }
+    }
+
+    pub fn steer(self, velocity: Vec2, limits: MotionLimits, stop: bool, dt: f32) -> Vec2 {
+        limits.steer(velocity, scale(self.direction, limits.speed), stop.then_some(self.remaining), dt)
+    }
+
+    pub fn boundary(self) -> Vec2 {
+        destination(self.target, self.direction, -self.radius)
+    }
+
+    pub fn arrival_fraction(self, velocity: Vec2, dt: f32) -> Option<f32> {
+        if self.remaining <= 0.0 { return Some(0.0); }
+        let forward = (velocity.x * self.direction.x + velocity.y * self.direction.y) * dt;
+        if forward < self.remaining { return None; }
+        let lateral = (velocity.x * self.direction.y - velocity.y * self.direction.x) * dt;
+        let gap = self.remaining + self.radius;
+        let cross = gap * lateral;
+        let discriminant = (forward * self.radius).powi(2) - (cross - lateral * self.radius) * (cross + lateral * self.radius);
+        if discriminant < 0.0 {
+            return (lateral.abs() <= 4.0 * f32::EPSILON * forward).then_some(self.remaining / forward);
+        }
+        let fraction = self.remaining * (gap + self.radius) / (gap * forward + discriminant.sqrt());
+        (fraction <= 1.0).then_some(fraction)
+    }
+
+    pub fn land(self, from: Vec2, velocity: Vec2, dt: f32) -> Vec2 {
+        if self.arrival_fraction(velocity, dt).is_some() {
+            divide(displacement(from, self.boundary()), dt)
+        } else {
+            velocity
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

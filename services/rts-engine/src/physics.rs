@@ -74,13 +74,49 @@ pub(crate) fn damp_entities(
     }
 }
 
-pub(crate) fn advance_entities(entities: &mut [crate::pb::Entity], dt: f32) {
-    for e in entities {
-        if e.projectile.is_some() { continue; }
-        let pos = e.pos.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-        let vel = e.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-        *pos = v_add(pos, &v_scale(vel, dt));
+pub(crate) fn prepare_velocities(
+    friction: f32,
+    entities: &mut [crate::pb::Entity],
+    content: Option<&ContentPack>,
+    is_commanded: impl Fn(&crate::pb::Entity) -> bool,
+    dt: f32,
+) {
+    let damping = (-friction * dt).exp();
+    for entity in entities {
+        if entity.projectile.is_some() || is_commanded(entity) { continue; }
+        let Some(velocity) = entity.vel else { continue; };
+        if velocity == Vec2::default() { continue; }
+        let def = if !entity.owner_player_id.is_empty() && entity.health > 0.0 {
+            content.and_then(|pack| pack.get(&entity.entity_type_id)).filter(|def| def.speed > 0.0)
+        } else { None };
+        if let Some(def) = def {
+            if def.combat.is_none() || !crate::spawn_config::is_system_owner(&entity.owner_player_id) {
+                crate::movement::MotionLimits::from(def).coast(entity, dt);
+            }
+        } else {
+            entity.vel = Some(v_scale(&velocity, damping));
+        }
     }
+}
+
+pub(crate) fn advance_entities(entities: &mut [crate::pb::Entity], dt: f32) {
+    advance_entities_with(entities, |_| Some(dt));
+}
+
+pub(crate) fn advance_entities_with(
+    entities: &mut [crate::pb::Entity], tick_time: impl Fn(&crate::pb::Entity) -> Option<f32>,
+) {
+    for entity in entities {
+        if entity.projectile.is_none() {
+            if let Some(dt) = tick_time(entity) { advance_entity(entity, dt); }
+        }
+    }
+}
+
+pub(crate) fn advance_entity(entity: &mut crate::pb::Entity, dt: f32) {
+    let pos = entity.pos.get_or_insert_default();
+    let vel = entity.vel.get_or_insert_default();
+    *pos = crate::movement::destination(*pos, *vel, dt);
 }
 
 #[cfg(test)]

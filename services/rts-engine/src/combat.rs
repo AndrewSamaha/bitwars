@@ -1,3 +1,4 @@
+use crate::movement::{self, Approach, MotionLimits};
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +32,10 @@ impl CombatSystem {
 
     pub fn engaged_entity_ids(&self) -> &std::collections::HashSet<u64> {
         &self.engaged_entity_ids
+    }
+
+    pub(crate) fn controls_velocity(&self, id: u64) -> bool {
+        self.engaged_entity_ids.contains(&id) || self.return_positions.contains_key(&id)
     }
 
     pub fn cancel_return(&mut self, entity_id: u64) -> bool {
@@ -275,9 +280,8 @@ impl CombatSystem {
             if profile.attacks.is_empty() {
                 continue;
             }
-            let Some(pos) = attacker.pos.as_mut() else {
-                continue;
-            };
+            let Some(pos) = attacker.pos else { continue; };
+            let limits = MotionLimits::from(definition);
             let idle_approach = profile.on_near_enemy_strategy == NearEnemyStrategy::Approach
                 && !commanded_entity_ids.contains(&attacker.id)
                 && !moving_entity_ids.contains(&attacker.id)
@@ -330,29 +334,24 @@ impl CombatSystem {
             let Some(target) = target else {
                 if idle_approach {
                     if let Some(home) = self.return_positions.get(&attacker.id).copied() {
-                        let dx = home.x - pos.x;
-                        let dy = home.y - pos.y;
-                        let distance = (dx * dx + dy * dy).sqrt();
-                        let speed = definition.speed.max(0.0);
-                        if distance <= speed * dt {
-                            *pos = home;
-                            zero_velocity(attacker);
+                        let approach = Approach::new(pos, home, 0.0);
+                        let velocity = approach.steer(attacker.vel.unwrap_or_default(), limits, true, dt);
+                        if approach.arrival_fraction(velocity, dt).is_some() {
+                            attacker.pos = Some(home);
+                            hold_position(attacker);
                             self.return_positions.remove(&attacker.id);
-                        } else if speed > 0.0 {
-                            let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                            velocity.x = dx / distance * speed;
-                            velocity.y = dy / distance * speed;
                         } else {
-                            zero_velocity(attacker);
+                            attacker.vel = Some(velocity);
                         }
                         continue;
                     }
                 }
-                if is_system_owner(&attacker.owner_player_id)
+                if (is_system_owner(&attacker.owner_player_id) || self.engaged_entity_ids.contains(&attacker.id))
                     && !ordered_movement
                     && !scripted_entity_ids.contains(&attacker.id)
+                    && !maintained_entity_ids.contains(&attacker.id)
                 {
-                    zero_velocity(attacker);
+                    limits.coast(attacker, dt);
                 }
                 continue;
             };
@@ -370,22 +369,13 @@ impl CombatSystem {
             if !ordered_movement {
                 match profile.on_near_enemy_strategy {
                     NearEnemyStrategy::Flee => {
-                        if distance_sq > f32::EPSILON {
-                            let distance = distance_sq.sqrt();
-                            let speed = content
-                                .get(&attacker.entity_type_id)
-                                .map(|definition| definition.speed.max(0.0))
-                                .unwrap_or(0.0);
-                            let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                            velocity.x = -dx / distance * speed;
-                            velocity.y = -dy / distance * speed;
-                        } else {
-                            zero_velocity(attacker);
-                        }
+                        let away = movement::heading(Vec2 { x: -dx, y: -dy });
+                        attacker.vel = Some(limits.steer(attacker.vel.unwrap_or_default(),
+                            movement::scale(away, limits.speed), None, dt));
                         continue;
                     }
                     NearEnemyStrategy::Stay if distance_sq > max_range * max_range => {
-                        zero_velocity(attacker);
+                        limits.coast(attacker, dt);
                         continue;
                     }
                     NearEnemyStrategy::Approach | NearEnemyStrategy::Stay => {}
@@ -399,7 +389,7 @@ impl CombatSystem {
                 ordered_movement,
             ) {
                 let origin = Vec2 { x: pos.x, y: pos.y };
-                if !ordered_movement { zero_velocity(attacker); }
+                if !ordered_movement { hold_position(attacker); }
                 let next_tick = self
                     .next_attack_tick
                     .get(&(attacker.id, attack.id.clone()))
@@ -471,30 +461,22 @@ impl CombatSystem {
 
             if ordered_movement { continue; }
             if idle_approach && definition.speed > 0.0 {
-                self.return_positions.entry(attacker.id).or_insert(*pos);
+                self.return_positions.entry(attacker.id).or_insert(pos);
             }
-            let distance = distance_sq.sqrt();
-            let direction_x = dx / distance;
-            let direction_y = dy / distance;
-            let speed = content
-                .get(&attacker.entity_type_id)
-                .map(|definition| definition.speed.max(0.0))
-                .unwrap_or(0.0);
-            let remaining = distance - max_range;
-            if speed * dt >= remaining {
-                pos.x = target.x - direction_x * max_range;
-                pos.y = target.y - direction_y * max_range;
-                if squared_distance(pos.x, pos.y, target.x, target.y) > max_range * max_range {
+            let target = Vec2 { x: target.x, y: target.y };
+            let approach = Approach::new(pos, target, max_range);
+            let velocity = approach.steer(attacker.vel.unwrap_or_default(), limits, true, dt);
+            if approach.arrival_fraction(velocity, dt).is_some() {
+                let mut boundary = approach.boundary();
+                if squared_distance(boundary.x, boundary.y, target.x, target.y) > max_range * max_range {
                     let coordinate_scale = target.x.abs().max(target.y.abs()).max(max_range);
                     let inset_range = (max_range - 4.0 * f32::EPSILON * coordinate_scale).max(0.0);
-                    pos.x = target.x - direction_x * inset_range;
-                    pos.y = target.y - direction_y * inset_range;
+                    boundary = movement::destination(target, approach.direction, -inset_range);
                 }
-                zero_velocity(attacker);
+                attacker.pos = Some(boundary);
+                hold_position(attacker);
             } else {
-                let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                velocity.x = direction_x * speed;
-                velocity.y = direction_y * speed;
+                attacker.vel = Some(velocity);
             }
         }
 
@@ -981,7 +963,7 @@ fn squared_distance(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     dx * dx + dy * dy
 }
 
-fn zero_velocity(entity: &mut Entity) {
+fn hold_position(entity: &mut Entity) {
     let velocity = entity.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
     velocity.x = 0.0;
     velocity.y = 0.0;
@@ -1301,6 +1283,21 @@ mod tests {
         let result = advance_projectiles(&mut entities, &starts, &HashMap::new(), &pack, 1.0);
         assert_eq!(result.terminations[0].1.position.0, f64::from(origin) + 462.0);
         assert_eq!(result.destructions[0].victim.id, 2);
+    }
+
+    #[test]
+    fn pursuit_publishes_the_authored_first_tick_ramp() {
+        let pack = ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap();
+        let mut entities = vec![
+            Entity { id: 1, entity_type_id: "fighter_v1".into(), owner_player_id: "a".into(),
+                health: 100.0, pos: Some(Vec2 { x: 0.0, y: 0.0 }), ..Default::default() },
+            Entity { id: 2, entity_type_id: "fighter_v1".into(), owner_player_id: "b".into(),
+                health: 100.0, pos: Some(Vec2 { x: 800.0, y: 0.0 }), ..Default::default() },
+        ];
+        let outcome = CombatSystem::default().tick(&mut entities, &pack, 0, 0.05);
+        assert!(outcome.laser_shots.is_empty());
+        assert_eq!(entities[0].vel, Some(Vec2 { x: 20.0, y: 0.0 }));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use crate::physics::damp_entities;
 use super::*;
 use crate::engine::intent::{IntentManager, IntentMetadata};
 use crate::movement;
@@ -204,4 +205,29 @@ fn uncommanded_fragments_and_knockback_keep_their_damping() {
     assert!((fragment - 100.0 * (-0.3f32 * dt).exp()).abs() < 1e-4,
         "an uncommanded fragment still damps: {fragment}");
     assert!(fragment < 100.0, "damping reduces uncommanded speed");
+}
+
+#[test]
+fn canceled_move_coasts_at_the_authored_rate_without_a_floor() {
+    let pack = content();
+    let mut manager = manager_with_move(1);
+    let mut state = GameState {
+        entities: vec![pb::Entity { id: 1, entity_type_id: "worker".into(), owner_player_id: "me".into(),
+            pos: Some(pb::Vec2::default()), vel: Some(pb::Vec2 { x: 90.0, y: 0.0 }), health: 100.0,
+            ..Default::default() }],
+        tick: 0, technologies: Default::default(), discovered_entities: Default::default(),
+        generation: Default::default(),
+    };
+    let dt = 0.05;
+    let combat = CombatSystem::default();
+    let scripted = HashSet::new();
+    assert!(manager.finish(1).is_some());
+    assert!(manager.active_intents().is_empty());
+    for (speed, position) in [(70.0, 3.5), (50.0, 6.0), (30.0, 7.5), (10.0, 8.0), (0.0, 8.0)] {
+        prepare_velocities(100.0, &mut state.entities, Some(&pack),
+            |entity| is_velocity_commanded(&manager, &scripted, &combat, entity.id), dt);
+        manager.advance_ordinary_entities(&mut state, dt);
+        assert_eq!(state.entities[0].pos.unwrap().x, position);
+        assert_eq!(state.entities[0].vel.unwrap().x, speed);
+    }
 }

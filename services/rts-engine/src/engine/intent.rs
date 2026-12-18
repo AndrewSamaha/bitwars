@@ -4,6 +4,7 @@ use tracing::{info, warn};
 
 use crate::content::EntityTypeDef;
 use crate::engine::state::GameState;
+use crate::movement::MotionLimits;
 use crate::pb;
 
 pub(super) fn envelope_identity_rejection(client_seq: u64, last_seq: Option<u64>, duplicate: bool) -> Option<pb::LifecycleReason> {
@@ -30,6 +31,7 @@ pub struct IntentMetadata {
 pub struct ActiveIntent {
     pub action: pb::ActionState,
     pub metadata: IntentMetadata,
+    pub(super) travel_fraction: f32,
 }
 
 pub struct ActivationOutcome {
@@ -285,7 +287,7 @@ impl IntentManager {
         log_start(&metadata, &action, entity_id);
         let started_meta = metadata.clone();
         self.current_action
-            .insert(entity_id, ActiveIntent { action, metadata });
+            .insert(entity_id, ActiveIntent { action, metadata, travel_fraction: 1.0 });
 
         ActivationOutcome {
             canceled,
@@ -302,77 +304,48 @@ impl IntentManager {
     ) -> Vec<(u64, IntentMetadata)> {
         let mut finished: Vec<u64> = Vec::new();
         self.clamped_move_motions.clear();
-        let mut clamped_motions: Vec<(u64, crate::combat::ClampedMove)> = Vec::new();
 
         if self.formation_members_tick != Some(state.tick) {
             self.refresh_formation_members(state.tick);
         }
         for (eid, active) in self.current_action.iter_mut() {
+            active.travel_fraction = 1.0;
             if self.formation_members.contains(eid) {
-                if let Some(entity) = find_entity_mut(state, *eid) {
-                    entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
-                }
                 continue;
             }
             match active.action.exec.as_mut() {
                 Some(pb::action_state::Exec::Move(mov)) => {
-                    let Some(mt) = mov.target.as_ref() else {
+                    let Some(mt) = mov.target.as_mut() else {
                         warn!("follow_targets: missing MotionTarget for entity id {}", eid);
                         finished.push(*eid);
                         continue;
                     };
-                    let Some(to) = mt.target.as_ref() else {
+                    let Some(to) = mt.target else {
                         warn!("follow_targets: missing target Vec2 for entity id {}", eid);
                         finished.push(*eid);
                         continue;
                     };
-                    let stop_r = mt.stop_radius;
                     if let Some(entity) = find_entity_mut(state, *eid) {
-                        let speed = if entity.entity_type_id.is_empty() {
-                            self.default_speed
-                        } else {
-                            self.entity_types
-                                .get(&entity.entity_type_id)
-                                .map(|def| def.speed)
-                                .unwrap_or(self.default_speed)
-                        };
-
-                        let pos = entity.pos.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                        let vel = entity.vel.get_or_insert(pb::Vec2 { x: 0.0, y: 0.0 });
-                        let dx = to.x - pos.x;
-                        let dy = to.y - pos.y;
-                        let dist2 = dx * dx + dy * dy;
-                        let sr2 = stop_r * stop_r;
-                        if dist2 <= sr2 {
-                            vel.x = 0.0;
-                            vel.y = 0.0;
+                        let limits = self.entity_types.get(&entity.entity_type_id)
+                            .map_or_else(|| MotionLimits::fallback(self.default_speed), MotionLimits::from);
+                        let start = *entity.pos.get_or_insert_default();
+                        let motion = super::navigation::steer_route(self.move_routes.get_mut(eid),
+                            to, start, entity.vel.unwrap_or_default(), mt.stop_radius, limits, dt);
+                        if let Some((stop, fraction)) = motion.arrival {
+                            entity.pos = Some(stop);
+                            entity.vel = Some(pb::Vec2::default());
+                            if fraction > 0.0 {
+                                self.clamped_move_motions.insert(*eid, crate::combat::ClampedMove {
+                                    start, stop, fraction: f64::from(fraction),
+                                });
+                            }
                             finished.push(*eid);
                         } else {
-                            let dist = dist2.sqrt();
-                            let dir_x = dx / dist;
-                            let dir_y = dy / dist;
-                            let effective_dist = dist - stop_r;
-                            let step = speed * dt;
-                            if step >= effective_dist {
-                                let previous = *pos;
-                                pos.x = to.x - dir_x * stop_r;
-                                pos.y = to.y - dir_y * stop_r;
-                                let fraction = if step > 0.0 {
-                                    f64::from((effective_dist / step).clamp(0.0, 1.0))
-                                } else {
-                                    1.0
-                                };
-                                clamped_motions.push((*eid, crate::combat::ClampedMove {
-                                    start: previous,
-                                    stop: *pos,
-                                    fraction,
-                                }));
-                                vel.x = 0.0;
-                                vel.y = 0.0;
-                                finished.push(*eid);
-                            } else {
-                                vel.x = dir_x * speed;
-                                vel.y = dir_y * speed;
+                            entity.vel = Some(motion.velocity);
+                            active.travel_fraction = motion.travel_fraction;
+                            if motion.crossed {
+                                mt.target = self.move_routes[eid].destination();
+                                self.changed_move_routes.insert(*eid);
                             }
                         }
                     } else {
@@ -385,23 +358,8 @@ impl IntentManager {
             }
         }
 
-        for (entity_id, motion) in clamped_motions {
-            self.clamped_move_motions.insert(entity_id, motion);
-        }
-
         let mut notifications = Vec::with_capacity(finished.len());
         for eid in finished {
-            if let Some(route) = self.move_routes.get_mut(&eid) {
-                if state.entities.iter().any(|entity| entity.id == eid) && route.advance() {
-                    if let Some(active) = self.current_action.get_mut(&eid) {
-                        if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut() {
-                            if let Some(target) = mov.target.as_mut() { target.target = route.destination(); }
-                        }
-                    }
-                    self.changed_move_routes.insert(eid);
-                    continue;
-                }
-            }
             self.move_routes.remove(&eid);
             self.move_route_last_cmd.remove(&eid);
             if let Some(active) = self.current_action.remove(&eid) {
@@ -410,6 +368,14 @@ impl IntentManager {
             }
         }
         notifications
+    }
+
+    pub(super) fn advance_ordinary_entities(&self, state: &mut GameState, dt: f32) {
+        crate::physics::advance_entities_with(&mut state.entities, |entity| {
+            if self.formation_members.contains(&entity.id) { return None; }
+            let fraction = self.current_action.get(&entity.id).map_or(1.0, |active| active.travel_fraction);
+            Some(dt * fraction)
+        });
     }
 
     pub fn active_intents(&self) -> &HashMap<u64, ActiveIntent> {
@@ -806,7 +772,7 @@ mod tests {
         let motion = manager.clamped_move_motions()[&entity_id];
         assert_eq!(motion.start.y, 10.0);
         assert_eq!(motion.stop.y, 0.75);
-        assert!((motion.fraction - 9.25 / 18.0).abs() < 1e-6);
+        assert!((motion.fraction - 9.25 / 16.0).abs() < 1e-6);
     }
 
     #[test]
