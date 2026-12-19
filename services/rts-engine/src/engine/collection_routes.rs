@@ -180,16 +180,14 @@ fn hold(entity: &mut pb::Entity) {
     entity.vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
 }
 
-fn approach(entity: &mut pb::Entity, speed: f32, target: pb::Vec2, range: f32, dt: f32) -> bool {
+fn approach(entity: &mut pb::Entity, def: &crate::content::EntityTypeDef, target: pb::Vec2, range: f32, dt: f32) -> bool {
     let position = entity.pos.unwrap();
     if Engine::reached_contact(&position, &target, range) {
         if range == 0.0 { entity.pos = Some(target); }
         hold(entity);
         return true;
     }
-    if dt <= 0.0 { hold(entity); return false; }
-    let distance = Engine::distance_sq(position.x, position.y, target.x, target.y).sqrt();
-    Engine::drive_velocity_toward(entity, speed.min((distance - range).max(0.0) / dt), target.x, target.y, range);
+    Engine::drive_velocity_toward(entity, def, target, range, dt);
     false
 }
 
@@ -211,7 +209,7 @@ pub(super) fn advance(
     dt: f32,
 ) -> (&'static str, f32, &'static str) {
     let Some(plan) = state.travel_plan.as_ref() else {
-        if let Some(actor) = collection_entity_mut(entities, state.entity_id, by_id) { hold(actor); }
+        if let Some(actor) = collection_entity_mut(entities, state.entity_id, by_id) { super::coast_entity(actor, Some(content), dt); }
         return (BLOCKED, 0.0, "");
     };
     let source = collection_entity(entities, plan.source_entity_id, by_id);
@@ -240,7 +238,7 @@ pub(super) fn advance(
     let carrying = node.is_some_and(|node| collection_entity(entities, state.entity_id, by_id)
         .is_some_and(|actor| resource_amount(actor, &node.resource_type) > f64::EPSILON));
     if state.route_checkpoint_missing || !route_valid || (depleted_node.is_some() && !(to_depot && carrying)) {
-        if let Some(actor) = collection_entity_mut(entities, state.entity_id, by_id) { hold(actor); }
+        if let Some(actor) = collection_entity_mut(entities, state.entity_id, by_id) { super::coast_entity(actor, Some(content), dt); }
         let code = if !state.route_checkpoint_missing && route_valid && depleted_node.is_some() {
             "source_depleted"
         } else { "" };
@@ -255,19 +253,19 @@ pub(super) fn advance(
     let waypoints = if state.initial_leg_complete { &plan.waypoint_ids } else { &plan.initial_waypoint_ids };
     let moving = if to_depot { COLLECTOR_ACTIVITY_MOVING_TO_DROPOFF } else { COLLECTOR_ACTIVITY_MOVING_TO_SOURCE };
     if state.next_waypoint_index as usize > waypoints.len() {
-        hold(&mut entities[actor_index]);
+        crate::movement::MotionLimits::from(actor_def).coast(&mut entities[actor_index], dt);
         return (BLOCKED, 0.0, "");
     }
     while (state.next_waypoint_index as usize) < waypoints.len() {
         let index = state.next_waypoint_index as usize;
         let id = if state.initial_leg_complete && to_depot { waypoints[waypoints.len() - index - 1] } else { waypoints[index] };
         let target = entities[by_id[&id]].pos.unwrap();
-        if !approach(&mut entities[actor_index], actor_def.speed, target, 0.0, dt) { return (moving, 0.0, ""); }
+        if !approach(&mut entities[actor_index], actor_def, target, 0.0, dt) { return (moving, 0.0, ""); }
         state.next_waypoint_index += 1;
     }
     if to_depot {
         let destination = entities[depot_index].pos.unwrap();
-        if !approach(&mut entities[actor_index], actor_def.speed, destination, DEPOSIT_DISTANCE, dt) { return (moving, 0.0, ""); }
+        if !approach(&mut entities[actor_index], actor_def, destination, DEPOSIT_DISTANCE, dt) { return (moving, 0.0, ""); }
         let (actor, depot) = if actor_index < depot_index {
             let (left, right) = entities.split_at_mut(depot_index);
             (&mut left[actor_index], &mut right[0])
@@ -288,12 +286,12 @@ pub(super) fn advance(
     let distance = Engine::distance_sq(position.x, position.y, source_position.x, source_position.y).sqrt();
     if distance < node.min_effective_distance {
         if dt > 0.0 {
-            Engine::drive_velocity_to_band(&mut entities[actor_index], actor_def.speed.min((node.min_effective_distance - distance) / dt),
-                source_position.x, source_position.y, node.min_effective_distance, node.max_effective_distance);
+            Engine::drive_velocity_to_band(&mut entities[actor_index], actor_def,
+                source_position, node.min_effective_distance, node.max_effective_distance, dt);
         } else { hold(&mut entities[actor_index]); }
         return (moving, 0.0, "");
     }
-    if !approach(&mut entities[actor_index], actor_def.speed, source_position, node.max_effective_distance, dt) { return (moving, 0.0, ""); }
+    if !approach(&mut entities[actor_index], actor_def, source_position, node.max_effective_distance, dt) { return (moving, 0.0, ""); }
     let current = resource_amount(&entities[actor_index], &node.resource_type);
     let capacity = actor_def.max_capacity[&node.resource_type] as f64;
     if current >= capacity - f64::EPSILON {
@@ -362,6 +360,28 @@ mod tests {
             ..Default::default()
         };
         (content, entities, state, [2].into())
+    }
+
+    #[test]
+    fn approach_from_either_side_of_the_band_does_not_overshoot_or_thrash() {
+        let (pack, _, _, _) = fixture();
+        let worker = pack.get("worker").unwrap();
+        let anchor = pb::Vec2::default();
+        for (start, bound, sign) in [(35.0, 20.0, -1.0), (1.0, 10.0, 1.0)] {
+            let mut entity = pb::Entity { pos: Some(pb::Vec2 { x: start, y: 0.0 }), ..Default::default() };
+            let mut reached = false;
+            for _ in 0..30 {
+                let previous = entity.pos.unwrap().x;
+                Engine::drive_velocity_to_band(&mut entity, worker, anchor, 10.0, 20.0, 0.05);
+                crate::physics::advance_entity(&mut entity, 0.05);
+                let next = entity.pos.unwrap().x;
+                assert!((next - previous) * sign >= 0.0);
+                assert!((bound - next) * sign >= 0.0);
+                if reached { assert_eq!(entity.vel, Some(pb::Vec2::default())); }
+                reached |= next == bound;
+            }
+            assert!(reached);
+        }
     }
 
     fn assigned_fixture() -> (ContentPack, Vec<pb::Entity>, pb::CollectState, BTreeSet<u64>) {

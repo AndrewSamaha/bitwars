@@ -279,7 +279,7 @@ unverified.
 | --- | --- |
 | Base | `d4482855c2ce071f1f53c4bd64b9301fb14b7b89`, which is also Bitwars `main` at the pause. |
 | Foundation | `b0fc6be45d76bbc6ce769a39886089745a2058d6`; both scoped round-6 review receipts were admitted. Not merged into `main`. |
-| Latest Movers candidate | `53a9345292d77faea38d855764af2fc7085f5048`, retained locally on `archive/entity-acceleration-paused` without rewriting the candidate. |
+| Latest Movers candidate | `53a9345292d77faea38d855764af2fc7085f5048`, retained on local branch `archive/entity-acceleration-paused` and included unchanged in [draft PR #91](https://github.com/AndrewSamaha/bitwars/pull/91). |
 | Movers round 2 | `721c4870-13ed-4203-bf16-e7c4f2a222b9`; review receipts `6fd75c22-49d8-467a-b453-bd39283187f4`, `9462e9ce-ac0e-47de-b1fc-0f4f00241020`, and `5f546d51-6540-4e3b-a38c-090ca7ff2074`. All three rejected the candidate; the 16 finding entries include duplicates. |
 | Tesselate state | Stopped in Movers review. No running workers, pending approval, next correction round, or final controller validation. Effective run deadline: 2026-12-21 15:27 UTC; review the run clock and budgets before any future resume. |
 | Earlier work | `movers-coder-round-2-wip-preserved.diff` remains in the local run directory as evidence, not as an accepted patch. |
@@ -299,5 +299,5 @@ raising the limit by hand. Resume the same run from the three saved reviews
 after verifying recovery compatibility; do not spend another review round
 merely to rebuild a packet. Use the resulting correction brief to address the
 findings, then require fresh independent review and controller validation of
-the exact eventual integration commit. This documentation handoff does not
-ship the gameplay candidate.
+the exact eventual integration commit. The draft PR preserves the unfinished candidate for
+handoff only; it is not a submission for merge.

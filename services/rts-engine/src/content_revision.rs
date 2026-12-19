@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use crate::content::ContentPack;
 
 pub const ASSET_FILES: &[&str] = &["idle.png", "gray.png", "primary.png", "invariants.png", "invariant-colors.png", "player-colors.json"];
-pub const MANIFEST_FORMAT_VERSION: u32 = 2;
+pub const MANIFEST_FORMAT_VERSION: u32 = 3;
 
 pub fn valid_id(id: &str) -> bool {
     id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -97,18 +97,40 @@ pub fn revision_root(content_path: &Path) -> PathBuf {
     content_path.parent().unwrap_or(Path::new(".")).join(".revisions")
 }
 
+fn recompute_definition_hashes(manifest: &mut Manifest) -> Result<()> {
+    for (id, definition) in manifest.definitions["entity_types"].as_object().into_iter().flatten() {
+        if let Some(entry) = manifest.entities.get_mut(id) {
+            entry.definition_hash = hash_json(definition)?;
+        }
+    }
+    Ok(())
+}
+
 fn migrate_v1_definitions(manifest: &mut Manifest, revision: &str) -> Result<()> {
     anyhow::ensure!(manifest.format_version == 1, "unsupported manifest format {}", manifest.format_version);
     let mut definitions = std::mem::take(&mut manifest.definitions);
     crate::content::migrate_legacy_projectile_ids(&mut definitions)
         .with_context(|| format!("retained content revision {revision} needs republishing before restart"))?;
     manifest.definitions = definitions;
-    for (id, definition) in manifest.definitions["entity_types"].as_object().into_iter().flatten() {
-        if let Some(entry) = manifest.entities.get_mut(id) {
-            entry.definition_hash = hash_json(definition)?;
-        }
+    recompute_definition_hashes(manifest)?;
+    manifest.format_version = 2;
+    Ok(())
+}
+
+const MIGRATED_ACCELERATION: f64 = 400.0;
+
+fn migrate_v2_definitions(manifest: &mut Manifest) -> Result<()> {
+    anyhow::ensure!(manifest.format_version == 2, "unsupported manifest format {}", manifest.format_version);
+    for definition in manifest.definitions["entity_types"].as_object_mut()
+        .into_iter().flat_map(|definitions| definitions.values_mut())
+    {
+        let Some(fields) = definition.as_object_mut() else { continue; };
+        if fields.contains_key("acceleration") { continue; }
+        let mobile = fields.get("speed").and_then(Value::as_f64).is_some_and(|speed| speed > 0.0);
+        fields.insert("acceleration".into(), Value::from(if mobile { MIGRATED_ACCELERATION } else { 0.0 }));
     }
-    manifest.format_version = MANIFEST_FORMAT_VERSION;
+    recompute_definition_hashes(manifest)?;
+    manifest.format_version = 3;
     Ok(())
 }
 impl Revision {
@@ -203,7 +225,11 @@ impl Revision {
         anyhow::ensure!(hash_json(&value)? == revision, "manifest revision hash mismatch");
         let mut manifest: Manifest = serde_json::from_value(value)?;
         match manifest.format_version {
-            1 => migrate_v1_definitions(&mut manifest, revision)?,
+            1 => {
+                migrate_v1_definitions(&mut manifest, revision)?;
+                migrate_v2_definitions(&mut manifest)?;
+            }
+            2 => migrate_v2_definitions(&mut manifest)?,
             MANIFEST_FORMAT_VERSION => {}
             other => anyhow::bail!("unsupported manifest format {other}"),
         }
@@ -326,6 +352,179 @@ mod tests {
         let kinetic = fighter.combat.as_ref().unwrap().attacks.iter()
             .find(|attack| attack.attack_type == crate::content::AttackType::Kinetic).unwrap();
         assert_eq!(kinetic.projectile.as_ref().unwrap().entity_type_id, "kinetic_projectile");
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    fn retained_fixture(tag: &str) -> (PathBuf, PathBuf) {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/content/entities.yaml");
+        let temp = std::env::temp_dir().join(format!("bitwars-revision-{tag}-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(temp.join("assets/worker")).unwrap();
+        let path = temp.join("entities.yaml");
+        std::fs::copy(&source, &path).unwrap();
+        std::fs::copy(source.parent().unwrap().join("assets/worker/primary.png"),
+            temp.join("assets/worker/primary.png")).unwrap();
+        (temp, path)
+    }
+
+    fn retained_manifest_at(path: &Path, format_version: u32) -> (PathBuf, String, Value) {
+        let bootstrap = Revision::bootstrap(path).unwrap();
+        let root = revision_root(path);
+        let manifest_path = root.join(&bootstrap.pack.content_hash).join("manifest.json");
+        let mut value: Value = serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+        value["format_version"] = Value::from(format_version);
+        let definitions = value["definitions"]["entity_types"].as_object_mut().unwrap();
+        for definition in definitions.values_mut() {
+            definition.as_object_mut().unwrap().remove("acceleration");
+        }
+        let hashes: Vec<(String, String)> = definitions.iter()
+            .map(|(id, definition)| (id.clone(), hash_json(definition).unwrap())).collect();
+        for (id, hash) in hashes {
+            if let Some(entry) = value["entities"].get_mut(&id) {
+                entry["definition_hash"] = Value::String(hash);
+            }
+        }
+        let revision = hash_json(&value).unwrap();
+        let directory = root.join(&revision);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("manifest.json"), canonical_json(&value).unwrap()).unwrap();
+        (root, revision, value)
+    }
+
+    #[test]
+    fn v2_manifest_gains_acceleration_and_recomputes_definition_hashes() {
+        let (temp, path) = retained_fixture("v2-acceleration");
+        let (root, revision, original) = retained_manifest_at(&path, 2);
+        let restored = Revision::load(&root, &revision).unwrap();
+        assert_eq!(restored.manifest.format_version, 3);
+        for (id, definition) in restored.manifest.definitions["entity_types"].as_object().unwrap() {
+            let injected = definition["acceleration"].as_f64().expect("acceleration injected for {id}");
+            let speed = definition["speed"].as_f64().unwrap();
+            assert_eq!(injected, if speed > 0.0 { 400.0 } else { 0.0 }, "entity {id} migration value");
+            assert_eq!(restored.pack.get(id).unwrap().acceleration as f64, injected, "entity {id} pack value");
+            assert_eq!(restored.manifest.entities[id].definition_hash, hash_json(definition).unwrap(),
+                "entity {id} definition hash recomputed after injection");
+        }
+        let on_disk: Value = serde_json::from_slice(
+            &std::fs::read(root.join(&revision).join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(on_disk, original, "the on-disk manifest is never rewritten");
+        assert_eq!(hash_json(&on_disk).unwrap(), revision, "the revision hash is unchanged by migration");
+        assert_eq!(restored.pack.content_hash, revision);
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn static_only_v2_manifest_gains_zero_acceleration() {
+        let temp = std::env::temp_dir().join(format!("bitwars-revision-static-{}", uuid::Uuid::now_v7()));
+        let definitions = serde_json::json!({"entity_types": {
+            "monolith": {"fog_memory": "retain_last_known", "speed": 0.0, "stop_radius": 1.0,
+                         "mass": 1.0, "health": 10.0},
+            "ruin": {"fog_memory": "retain_last_known", "speed": 0.0, "stop_radius": 1.0,
+                     "mass": 1.0, "health": 10.0},
+        }, "resource_types": {}, "technologies": {}});
+        let entities: BTreeMap<String, EntityManifest> = definitions["entity_types"].as_object().unwrap().iter()
+            .map(|(id, definition)| (id.clone(), EntityManifest {
+                definition_hash: hash_json(definition).unwrap(), asset_hash: None, files: BTreeMap::new(),
+            }))
+            .collect();
+        let value = serde_json::to_value(Manifest { format_version: 2, definitions, entities }).unwrap();
+        let revision = hash_json(&value).unwrap();
+        std::fs::create_dir_all(temp.join(&revision)).unwrap();
+        std::fs::write(temp.join(&revision).join("manifest.json"), canonical_json(&value).unwrap()).unwrap();
+        let restored = Revision::load(&temp, &revision).unwrap();
+        assert_eq!(restored.manifest.format_version, 3);
+        for (id, definition) in restored.manifest.definitions["entity_types"].as_object().unwrap() {
+            assert_eq!(definition["acceleration"].as_f64(), Some(0.0), "static entity {id} gains zero acceleration");
+            assert_eq!(restored.manifest.entities[id].definition_hash, hash_json(definition).unwrap());
+        }
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn v1_manifest_chains_through_both_migrations() {
+        let (temp, path) = retained_fixture("v1-chain");
+        let (root, revision, _) = retained_manifest_at(&path, 1);
+        let restored = Revision::load(&root, &revision).unwrap();
+        assert_eq!(restored.manifest.format_version, 3);
+        let kinetic = restored.pack.get("kinetic_fighter").unwrap();
+        assert_eq!(kinetic.acceleration, 400.0, "v1 chain gains acceleration after the projectile migration");
+        let definitions = restored.manifest.definitions["entity_types"].as_object().unwrap();
+        for (id, definition) in definitions {
+            assert!(definition.get("acceleration").is_some(), "entity {id} gained acceleration through the v1 chain");
+            assert_eq!(restored.manifest.entities[id].definition_hash, hash_json(definition).unwrap(),
+                "entity {id} definition hash recomputed after chaining");
+        }
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn tampered_manifest_still_fails_before_migration() {
+        let (temp, path) = retained_fixture("tampered");
+        let (root, revision, mut value) = retained_manifest_at(&path, 2);
+        value["definitions"]["entity_types"]["worker"]["speed"] = Value::from(1);
+        std::fs::write(root.join(&revision).join("manifest.json"), canonical_json(&value).unwrap()).unwrap();
+        let error = Revision::load(&root, &revision).unwrap_err();
+        assert!(format!("{error:#}").contains("manifest revision hash mismatch"), "unexpected error: {error}");
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn unknown_future_manifest_format_is_still_rejected() {
+        let (temp, path) = retained_fixture("future");
+        let (root, revision, _) = retained_manifest_at(&path, 4);
+        let error = Revision::load(&root, &revision).unwrap_err();
+        assert!(format!("{error:#}").contains("unsupported manifest format 4"), "unexpected error: {error}");
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    fn retained_manifest_with(definitions: Value, format_version: u32, temp: &Path) -> (PathBuf, String) {
+        let entities: BTreeMap<String, EntityManifest> = definitions["entity_types"].as_object().unwrap().iter()
+            .map(|(id, definition)| (id.clone(), EntityManifest {
+                definition_hash: hash_json(definition).unwrap(), asset_hash: None, files: BTreeMap::new(),
+            }))
+            .collect();
+        let value = serde_json::to_value(Manifest { format_version, definitions, entities }).unwrap();
+        let revision = hash_json(&value).unwrap();
+        std::fs::create_dir_all(temp.join(&revision)).unwrap();
+        std::fs::write(temp.join(&revision).join("manifest.json"), canonical_json(&value).unwrap()).unwrap();
+        (temp.to_path_buf(), revision)
+    }
+
+    #[test]
+    fn retained_revision_load_rejects_zero_acceleration_on_a_mobile_type() {
+        let temp = std::env::temp_dir().join(format!("bitwars-revision-invariant-{}", uuid::Uuid::now_v7()));
+        let (root, revision) = retained_manifest_with(serde_json::json!({"entity_types": {
+            "skiff": {"fog_memory": "forget_when_hidden", "speed": 90.0, "acceleration": 0.0,
+                      "stop_radius": 0.75, "mass": 1.0, "health": 10.0},
+        }, "resource_types": {}, "technologies": {}}), 3, &temp);
+        let error = format!("{:#}", Revision::load(&root, &revision).unwrap_err());
+        assert!(error.contains("skiff") && error.contains("acceleration must be positive when speed is positive"),
+            "unexpected error: {error}");
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn retained_revision_load_rejects_positive_acceleration_on_a_static_type() {
+        let temp = std::env::temp_dir().join(format!("bitwars-revision-static-invariant-{}", uuid::Uuid::now_v7()));
+        let (root, revision) = retained_manifest_with(serde_json::json!({"entity_types": {
+            "monolith": {"fog_memory": "retain_last_known", "speed": 0.0, "acceleration": 400.0,
+                         "stop_radius": 1.0, "mass": 1.0, "health": 10.0},
+        }, "resource_types": {}, "technologies": {}}), 3, &temp);
+        let error = format!("{:#}", Revision::load(&root, &revision).unwrap_err());
+        assert!(error.contains("monolith") && error.contains("acceleration must be zero when speed is zero"),
+            "unexpected error: {error}");
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn bootstrap_rejects_a_mobile_type_without_acceleration() {
+        let (temp, path) = retained_fixture("bootstrap-invariant");
+        let yaml = std::fs::read_to_string(&path).unwrap();
+        let mut definitions: Value = serde_yaml::from_str(&yaml).unwrap();
+        definitions["entity_types"]["worker"].as_object_mut().unwrap().remove("acceleration");
+        std::fs::write(&path, serde_yaml::to_string(&definitions).unwrap()).unwrap();
+        let error = format!("{:#}", Revision::bootstrap(&path).unwrap_err());
+        assert!(error.contains("worker") && error.contains("acceleration must be positive when speed is positive"),
+            "unexpected error: {error}");
         std::fs::remove_dir_all(temp).unwrap();
     }
 }

@@ -1,4 +1,5 @@
 use super::{intent::IntentManager, Engine};
+use crate::movement::{self, Approach, MotionLimits};
 use crate::pb;
 use anyhow::Result;
 
@@ -80,28 +81,29 @@ impl pb::NavigationRoute {
     }
 
     pub fn advance(&mut self) -> bool {
-        if !self.valid() {
-            return false;
-        }
-        let last = self.waypoints.len() - 1;
-        let index = self.next_waypoint_index as usize;
-        if self.traversal == pb::RouteTraversal::PingPong as i32 {
-            if last == 0 {
-                return true;
+        if !self.valid() { return false; }
+        self.advance_leg()
+    }
+
+    fn next_leg(&self) -> Option<(u32, i32)> {
+        let last = self.waypoints.len().checked_sub(1)? as u32;
+        let index = self.next_waypoint_index;
+        match pb::RouteTraversal::try_from(self.traversal).ok()? {
+            pb::RouteTraversal::PingPong if last == 0 => Some((0, 1)),
+            pb::RouteTraversal::PingPong => {
+                let direction = if index == last { -1 } else if index == 0 { 1 } else { self.direction };
+                Some((index.checked_add_signed(direction)?, direction))
             }
-            if index == last {
-                self.direction = -1;
-            } else if index == 0 {
-                self.direction = 1;
-            }
-            self.next_waypoint_index = (index as i64 + self.direction as i64) as u32;
-            true
-        } else if index < last {
-            self.next_waypoint_index += 1;
-            true
-        } else {
-            false
+            pb::RouteTraversal::FinishAtEnd if index < last => Some((index + 1, self.direction)),
+            _ => None,
         }
+    }
+
+    fn advance_leg(&mut self) -> bool {
+        let Some((index, direction)) = self.next_leg() else { return false; };
+        self.next_waypoint_index = index;
+        self.direction = direction;
+        true
     }
 
     pub fn check_edit(&self, via: &[pb::Vec2], target: pb::Vec2, clear_future: bool) -> Result<usize, RouteEditError> {
@@ -135,6 +137,79 @@ impl pb::NavigationRoute {
         self.waypoints.push(target);
         Ok(())
     }
+}
+
+pub(super) struct RouteMotion {
+    pub velocity: pb::Vec2,
+    pub arrival: Option<(pb::Vec2, f32)>,
+    pub crossed: bool,
+    pub travel_fraction: f32,
+}
+
+pub(super) fn steer_route(
+    route: Option<&mut pb::NavigationRoute>,
+    target: pb::Vec2,
+    position: pb::Vec2,
+    velocity: pb::Vec2,
+    stop_radius: f32,
+    limits: MotionLimits,
+    dt: f32,
+) -> RouteMotion {
+    let approach = Approach::new(position, target, stop_radius);
+    let Some((route, next_index, next_direction, next)) = route.and_then(|route| {
+        let (index, direction) = route.next_leg()?;
+        let next = route.waypoints.get(index as usize).copied()?;
+        Some((route, index, direction, next))
+    }) else {
+        let velocity = approach.steer(velocity, limits, true, dt);
+        let arrival = approach.arrival_fraction(velocity, dt).map(|fraction| {
+            (if fraction == 0.0 { position } else { approach.boundary() }, fraction)
+        });
+        return RouteMotion { velocity, arrival, crossed: false, travel_fraction: 1.0 };
+    };
+
+    let inside = approach.remaining <= 0.0;
+    let following = inside.then(|| Approach::new(position, next, stop_radius));
+    let steering = following.unwrap_or(approach);
+    let heading = if inside && steering.direction == pb::Vec2::default() {
+        movement::heading(velocity)
+    } else {
+        steering.direction
+    };
+    let final_leg = route.traversal == pb::RouteTraversal::FinishAtEnd as i32
+        && next_index as usize + 1 == route.waypoints.len();
+    let carried = limits.steer(velocity, movement::scale(heading, limits.speed),
+        (inside && final_leg).then_some(steering.remaining), dt);
+    let Some(crossing) = approach.arrival_fraction(carried, dt) else {
+        return RouteMotion { velocity: carried, arrival: None, crossed: false, travel_fraction: 1.0 };
+    };
+    route.next_waypoint_index = next_index;
+    route.direction = next_direction;
+
+    let following = following.unwrap_or_else(|| Approach::new(position, next, stop_radius));
+    let continuation = movement::displacement(target, next);
+    let forward = continuation.x * carried.x + continuation.y * carried.y;
+    let (velocity, travel_fraction) = if inside {
+        (carried, following.arrival_fraction(carried, dt).unwrap_or(1.0))
+    } else if forward <= 0.0 {
+        (carried, crossing)
+    } else if let Some(next_crossing) = following.arrival_fraction(carried, dt) {
+        if next_crossing <= crossing {
+            (carried, crossing)
+        } else if final_leg {
+            let braking = following.steer(velocity, limits, true, dt);
+            if let Some(first) = approach.arrival_fraction(braking, dt) {
+                (braking, following.arrival_fraction(braking, dt).unwrap_or(1.0).max(first))
+            } else {
+                (carried, crossing)
+            }
+        } else {
+            (carried, next_crossing)
+        }
+    } else {
+        (carried, 1.0)
+    };
+    RouteMotion { velocity, arrival: None, crossed: true, travel_fraction }
 }
 
 impl IntentManager {
@@ -477,6 +552,137 @@ mod tests {
     }
 
     #[test]
+    fn intermediate_waypoint_carries_velocity_on_its_crossing_tick() {
+        let (mut manager, mut state) = fixture();
+        manager.edit_move_route(1, point(20.0), &[], pb::IntentPolicy::Append).unwrap().unwrap();
+        for _ in 0..20 {
+            let finished = manager.follow_targets(&mut state, 10.0, 0.05);
+            assert!(finished.is_empty());
+            if manager.move_routes[&1].next_waypoint_index == 1 {
+                assert_eq!(state.entities[0].vel, Some(point(10.0)));
+                assert!(manager.clamped_move_motions().is_empty());
+                manager.advance_ordinary_entities(&mut state, 0.05);
+                assert_eq!(state.entities[0].pos, Some(point(10.0)));
+                return;
+            }
+            super::super::advance_entities(&mut state.entities, 0.05);
+        }
+        panic!("the intermediate waypoint was not crossed on tick 20");
+    }
+
+    #[test]
+    fn shipped_move_trajectory_matches_sim_through_checkpoint_and_arrival() {
+        use prost::Message;
+        let pack = crate::content::ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap();
+        let worker = pack.get("worker").unwrap();
+        let (mut manager, mut state) = fixture();
+        manager.entity_types = pack.entity_types.clone();
+        state.entities[0].entity_type_id = "worker".into();
+        let target = point(40.0 + worker.stop_radius);
+        let metadata = manager.active_intents()[&1].metadata.clone();
+        manager.try_activate(pb::Intent { kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
+            entity_id: 1, target: Some(target), ..Default::default()
+        })) }, metadata, "worker");
+        let snapshot = pb::Snapshot { entities: state.entities.clone(), ..Default::default() };
+        let mut model = sim::codec::from_snapshot_proto(&snapshot.encode_to_vec()).unwrap();
+        let types = HashMap::from([("worker".to_owned(), sim::SimEntityTypeDef {
+            speed: worker.speed, acceleration: worker.acceleration, stop_radius: worker.stop_radius,
+        })]);
+        let mut model_targets = HashMap::from([(1, sim::MotionTarget {
+            x: target.x, y: target.y, stop_radius: worker.stop_radius,
+        })]);
+        let mut restored: Option<(IntentManager, GameState)> = None;
+        let mut arrived = None;
+        for tick in 1..=30 {
+            let expected = sim::systems::tick_movement(&mut model, &mut model_targets, 0.0, 0.05, &types, 0.0);
+            let finished = manager.follow_targets(&mut state, 0.0, 0.05);
+            manager.advance_ordinary_entities(&mut state, 0.05);
+            assert_eq!(finished.iter().map(|(id, _)| *id).collect::<Vec<_>>(), expected, "tick {tick}");
+            let pos = model.entities[0].pos.unwrap();
+            let vel = model.entities[0].vel.unwrap();
+            assert_eq!(state.entities[0].pos, Some(pb::Vec2 { x: pos.x, y: pos.y }), "tick {tick}");
+            assert_eq!(state.entities[0].vel, Some(pb::Vec2 { x: vel.x, y: vel.y }), "tick {tick}");
+            assert!(pos.x <= 40.0);
+            if tick <= 5 { assert_eq!(vel.x, (20.0 * tick as f32).min(90.0)); }
+            if let Some((manager, state)) = restored.as_mut() {
+                let after_restore = manager.follow_targets(state, 0.0, 0.05);
+                manager.advance_ordinary_entities(state, 0.05);
+                assert_eq!(after_restore.len(), expected.len());
+                assert_eq!(state.entities[0].pos, Some(point(pos.x)));
+                assert_eq!(state.entities[0].vel, Some(point(vel.x)));
+            }
+            if tick == 3 {
+                let checkpoint = pb::Snapshot { entities: state.entities.clone(),
+                    move_orders: manager.move_orders_for_snapshot(), ..Default::default() };
+                let mut checkpoint = pb::Snapshot::decode(checkpoint.encode_to_vec().as_slice()).unwrap();
+                let mut manager = IntentManager::new(pack.entity_types.clone(), 0.0, 0.0);
+                manager.restore_move_order(checkpoint.move_orders.remove(0), "worker");
+                let mut state = state.clone();
+                state.entities = checkpoint.entities;
+                restored = Some((manager, state));
+            }
+            if !finished.is_empty() {
+                assert!(arrived.replace(tick).is_none());
+                assert_eq!(pos.x, 40.0);
+                assert_eq!(vel.x, 0.0);
+            }
+        }
+        assert_eq!(arrived, Some(12));
+    }
+
+    #[test]
+    fn short_legs_bound_travel_without_cutting_speed_or_finishing_early() {
+        let (mut manager, mut state) = fixture();
+        let metadata = manager.active_intents()[&1].metadata.clone();
+        manager.default_speed = 90.0;
+        manager.try_activate(pb::Intent {
+            kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
+                entity_id: 1, via: vec![point(1.0), point(2.0), point(2.0)],
+                target: Some(point(3.0)), ..Default::default()
+            })),
+        }, metadata.clone(), "");
+        state.entities[0].vel = Some(point(40.0));
+        for (cursor, x, speed) in [(1, 2.0, 60.0), (2, 2.0, 80.0), (3, 3.0, 724.0_f32.sqrt())] {
+            assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+            assert_eq!(manager.move_routes[&1].next_waypoint_index, cursor);
+            let sweep = manager.clamped_move_motions()[&1];
+            assert_eq!(sweep.stop, point(x));
+            let mut delta = pb::Delta::default();
+            manager.append_move_order_changes(&mut delta);
+            assert_eq!(delta.move_order_updates[0].route.as_ref().unwrap().next_waypoint_index, cursor);
+            manager.advance_ordinary_entities(&mut state, 0.05);
+            assert_eq!(state.entities[0].pos.unwrap().x, x);
+            assert_eq!(state.entities[0].vel, Some(point(speed)));
+        }
+        let finished = manager.follow_targets(&mut state, 90.0, 0.05);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0].1.intent_id, metadata.intent_id);
+        assert_eq!(state.entities[0].pos, Some(point(3.0)));
+        assert_eq!(state.entities[0].vel, Some(point(0.0)));
+        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+    }
+
+    #[test]
+    fn a_corner_carries_entry_velocity_and_turns_on_the_next_tick() {
+        let (mut manager, mut state) = fixture();
+        manager.default_speed = 90.0;
+        manager.edit_move_route(1, pb::Vec2 { x: 10.0, y: 30.0 }, &[], pb::IntentPolicy::Append)
+            .unwrap().unwrap();
+        state.entities[0].pos = Some(point(9.0));
+        state.entities[0].vel = Some(point(40.0));
+        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+        manager.advance_ordinary_entities(&mut state, 0.05);
+        assert_eq!(manager.move_routes[&1].next_waypoint_index, 1);
+        assert_eq!(state.entities[0].pos, Some(point(10.0)));
+        assert_eq!(state.entities[0].vel, Some(point(60.0)));
+        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+        let next = state.entities[0].vel.unwrap();
+        assert!(next.x > 40.0 && next.y > 0.0);
+        assert!((next.x - 60.0).hypot(next.y) <= 20.0001);
+    }
+
+    #[test]
     fn server_advances_legs_without_finishing_or_replacing_root_order() {
         let (mut manager, mut state) = fixture();
         let root = manager.active_intents()[&1].metadata.intent_id.clone();
@@ -485,6 +691,7 @@ mod tests {
             Some(Ok(()))
         );
         assert!(manager.follow_targets(&mut state, 10.0, 1.0).is_empty());
+        super::super::advance_entities(&mut state.entities, 1.0);
         assert_eq!(state.entities[0].pos, Some(point(10.0)));
         assert_eq!(manager.move_routes[&1].next_waypoint_index, 1);
         assert_eq!(manager.active_intents()[&1].metadata.intent_id, root);
@@ -595,6 +802,7 @@ mod tests {
             .unwrap()
             .unwrap();
         manager.follow_targets(&mut state, 10.0, 1.0);
+        super::super::advance_entities(&mut state.entities, 1.0);
         let orders = manager.move_orders_for_snapshot();
         let snapshot = pb::Snapshot {
             entities: state.entities,
@@ -655,6 +863,7 @@ mod tests {
             assert_eq!(manager.move_routes[&1].next_waypoint_index, index);
             assert_eq!(manager.move_routes[&1].destination(), Some(next));
             assert_eq!(manager.active_intents()[&1].metadata.intent_id, metadata.intent_id);
+            super::super::advance_entities(&mut state.entities, 1.0);
         }
         assert_eq!(manager.follow_targets(&mut state, 10.0, 1.0)[0].1.entity_id, 1);
         assert!(manager.move_routes.is_empty());

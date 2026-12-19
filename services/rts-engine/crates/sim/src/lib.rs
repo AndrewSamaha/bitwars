@@ -2,6 +2,7 @@ pub mod state;
 pub mod intent;
 pub mod systems;
 pub mod codec;
+pub mod movement;
 pub mod pb;
 
 use std::collections::{HashMap, HashSet};
@@ -10,6 +11,7 @@ use crate::state::WorldState;
 pub const DEFAULT_SPEED: f32 = 90.0;
 pub const DEFAULT_DT: f32 = 1.0 / 20.0;
 pub const DEFAULT_STOP_RADIUS: f32 = 0.75;
+pub const DEFAULT_ACCELERATION: f32 = 400.0;
 
 #[derive(Clone, Debug)]
 pub struct MotionTarget {
@@ -22,6 +24,7 @@ pub struct MotionTarget {
 pub struct SimEntityTypeDef {
     pub speed: f32,
     pub stop_radius: f32,
+    pub acceleration: f32,
 }
 
 pub struct Engine {
@@ -77,16 +80,6 @@ impl Engine {
             .unwrap_or(self.stop_radius)
     }
 
-    fn resolve_speed(&self, entity_type_id: &str) -> f32 {
-        if entity_type_id.is_empty() {
-            return self.speed;
-        }
-        self.entity_types
-            .get(entity_type_id)
-            .map(|def| def.speed)
-            .unwrap_or(self.speed)
-    }
-
     pub fn accept(&mut self, env: &IntentEnvelope) -> Result<(), Reject> {
         if !env.client_cmd_id.is_empty() {
             if !self.seen_cmds.insert(env.client_cmd_id.clone()) {
@@ -110,6 +103,7 @@ impl Engine {
             self.speed,
             self.dt,
             &self.entity_types,
+            DEFAULT_ACCELERATION,
         )
     }
 

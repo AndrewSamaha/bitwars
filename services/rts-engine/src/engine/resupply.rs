@@ -76,16 +76,7 @@ pub(super) fn advance(
     let to = depot.pos.unwrap();
     let range = def.hull_radius + depot_def.hull_radius + def.stop_radius.max(1.0);
     if !Engine::reached_contact(&pos, &to, range) {
-        if dt > 0.0 {
-            let distance = Engine::distance_sq(pos.x, pos.y, to.x, to.y).sqrt();
-            Engine::drive_velocity_toward(
-                &mut entities[actor_index],
-                def.speed.min((distance - range) / dt),
-                to.x,
-                to.y,
-                range,
-            );
-        }
+        Engine::drive_velocity_toward(&mut entities[actor_index], def, to, range, dt);
         return Progress::Moving;
     }
     let mut missing = Vec::new();
@@ -102,7 +93,7 @@ pub(super) fn advance(
         }
     }
     entities[actor_index].resources = actor.resources;
-    entities[actor_index].vel = Some(pb::Vec2 { x: 0.0, y: 0.0 });
+    crate::movement::MotionLimits::from(def).coast(&mut entities[actor_index], dt);
     entities[depot_index].resources = depot.resources;
     missing.sort();
     if missing.is_empty() {
@@ -192,14 +183,16 @@ mod tests {
             advance(&mut entities, &content, &order, 0.05),
             Progress::Moving
         );
-        assert!(entities[0].vel.unwrap().x > 0.0);
+        assert_eq!(entities[0].vel.unwrap().x, 20.0);
         assert_eq!(resource_amount(&entities[0], "energy"), 0.0);
         entities[1].pos.as_mut().unwrap().x = -1000.0;
         assert_eq!(
             advance(&mut entities, &content, &order, 0.05),
             Progress::Moving
         );
-        assert!(entities[0].vel.unwrap().x < 0.0);
+        assert_eq!(entities[0].vel.unwrap().x, 0.0);
+        assert_eq!(advance(&mut entities, &content, &order, 0.05), Progress::Moving);
+        assert_eq!(entities[0].vel.unwrap().x, -20.0);
         entities[1].pos.as_mut().unwrap().x = 100.0;
         set_resource_amount(&mut entities[1], "energy", 12.0);
         assert_eq!(

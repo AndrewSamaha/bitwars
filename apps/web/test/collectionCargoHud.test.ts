@@ -21,7 +21,7 @@ let root: ReactTestRenderer;
 let queue: IntentQueueManager;
 let events: EventTarget;
 const send = vi.fn();
-const baseDefinition = { fog_memory: "retain_last_known" as const, speed: 0, stop_radius: 0, mass: 1, health: 100 };
+const baseDefinition = { fog_memory: "retain_last_known" as const, speed: 0, acceleration: 0, stop_radius: 0, mass: 1, health: 100 };
 beforeEach(async () => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -163,7 +163,8 @@ local function move_toward(ctx, x, y)
   if distance <= ARRIVAL_RADIUS then
     return { vx = 0, vy = 0 }
   end
-  return { vx = dx / distance * ctx.self.speed, vy = dy / distance * ctx.self.speed }
+  return { vx = dx / distance * ctx.self.speed, vy = dy / distance * ctx.self.speed,
+    remaining = distance - ARRIVAL_RADIUS }
 end
 
 function world_tick(ctx)

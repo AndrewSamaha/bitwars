@@ -6,6 +6,7 @@ use super::{
     state::GameState,
     Engine,
 };
+use crate::movement::MotionLimits;
 use crate::pb;
 use anyhow::{bail, Result};
 use std::collections::HashSet;
@@ -19,6 +20,7 @@ fn finite_route(route: &pb::NavigationRoute) -> bool {
 fn normalize_convoy(mut order: pb::ConvoyOrderState) -> Option<pb::ConvoyOrderState> {
     if order.intent_id.len() != 16
         || order.client_cmd_id.len() != 16
+        || !order.anchor_speed.is_finite() || order.anchor_speed < 0.0
         || (!order.last_client_cmd_id.is_empty() && order.last_client_cmd_id.len() != 16)
         || !super::formation::valid_slot_membership(&order.slots)
         || order.slots.iter().any(|slot| {
@@ -297,12 +299,8 @@ impl IntentManager {
         let mut finished = Vec::new();
         let types = &self.entity_types;
         let default_speed = self.default_speed;
-        let speed_for = |entity: &pb::Entity| {
-            types
-                .get(&entity.entity_type_id)
-                .map(|def| def.speed)
-                .unwrap_or(default_speed)
-                .max(0.0)
+        let limits_for = |entity: &pb::Entity| {
+            types.get(&entity.entity_type_id).map_or_else(|| MotionLimits::fallback(default_speed), MotionLimits::from)
         };
         for order in &mut self.convoys {
             let before = order.slots.len();
@@ -320,38 +318,32 @@ impl IntentManager {
             let (Some(anchor), Some(route)) = (&mut order.anchor, &mut order.route) else {
                 continue;
             };
-            let Some(destination) = route.destination() else {
-                continue;
-            };
-            let command = if order.traveling {
-                FormationCommand::TravelTo(destination)
-            } else {
-                FormationCommand::Assemble
-            };
+            let command = if order.traveling { FormationCommand::Travel } else { FormationCommand::Assemble };
             let progress = FormationMover {
                 anchor,
+                anchor_speed: &mut order.anchor_speed,
+                route,
                 slots: &order.slots,
             }
-            .step(&mut state.entities, command, speed_for, dt);
+            .step_with_sweep(&mut state.entities, command, limits_for, dt, |id, motion| {
+                self.clamped_move_motions.insert(id, motion);
+            });
             match progress {
                 FormationProgress::Ready => {
                     order.traveling = true;
                     self.dirty_convoys.insert(order.client_cmd_id.clone());
                     self.unpublished_convoys.insert(order.client_cmd_id.clone());
                 }
+                FormationProgress::Crossed => {
+                    order.destination = route.destination();
+                    super::formation::sync_member_targets(
+                        &mut self.current_action, &order.slots, order.destination.unwrap(),
+                    );
+                    self.dirty_convoys.insert(order.client_cmd_id.clone());
+                    self.unpublished_convoys.insert(order.client_cmd_id.clone());
+                }
                 FormationProgress::Arrived => {
-                    if route.advance() {
-                        order.destination = route.destination();
-                        super::formation::sync_member_targets(
-                            &mut self.current_action,
-                            &order.slots,
-                            order.destination.unwrap(),
-                        );
-                        self.dirty_convoys.insert(order.client_cmd_id.clone());
-                        self.unpublished_convoys.insert(order.client_cmd_id.clone());
-                    } else {
-                        finished.extend(order.slots.iter().map(|slot| slot.entity_id));
-                    }
+                    finished.extend(order.slots.iter().map(|slot| slot.entity_id));
                 }
                 _ => {}
             }
@@ -544,6 +536,7 @@ impl Engine {
             destination: Some(destination),
             slots,
             traveling: false,
+            anchor_speed: 0.0,
         });
         self.intents
             .dirty_convoys
@@ -661,7 +654,7 @@ mod tests {
         let mut types = HashMap::new();
         for (name, speed) in [("slow", 2.0), ("fast", 8.0)] {
             let def: EntityTypeDef = serde_json::from_value(serde_json::json!({
-                "fog_memory": "forget_when_hidden", "speed": speed, "stop_radius": 5.0,
+                "fog_memory": "forget_when_hidden", "speed": speed, "acceleration": 400.0, "stop_radius": 5.0,
                 "mass": 1.0, "health": 10.0, "max_capacity": {}
             }))
             .unwrap();
@@ -716,6 +709,22 @@ mod tests {
         });
         assert!(manager.move_orders_for_snapshot().is_empty());
         (manager, state)
+    }
+
+    #[test]
+    fn convoy_carries_member_speed_through_the_crossing_tick() {
+        let (mut manager, mut state) = fixture();
+        let order = &mut manager.convoys[0];
+        order.traveling = true;
+        order.route.as_mut().unwrap().edit(&[], pb::Vec2 { x: 40.0, y: 0.0 }, false).unwrap();
+        for tick in 1..=10 {
+            assert!(manager.tick_convoys(&mut state, 1.0).is_empty());
+            assert_eq!(manager.convoys[0].route.as_ref().unwrap().next_waypoint_index,
+                u32::from(tick == 10));
+            assert_eq!(state.entities[0].vel.unwrap().x, 2.0);
+            assert_eq!(state.entities[1].vel.unwrap().x, 2.0);
+            assert!(manager.convoys[0].traveling);
+        }
     }
 
     #[test]
@@ -814,6 +823,48 @@ mod tests {
     }
 
     #[test]
+    fn convoy_anchor_speed_is_recovered_mid_ramp_and_defaults_to_rest() {
+        use prost::Message;
+        let (mut manager, mut state) = fixture();
+        manager.entity_types.get_mut("slow").unwrap().speed = 90.0;
+        manager.entity_types.get_mut("fast").unwrap().speed = 110.0;
+        let order = &mut manager.convoys[0];
+        let target = pb::Vec2 { x: 100.0, y: 0.0 };
+        order.last_client_cmd_id = order.client_cmd_id.clone();
+        order.route = Some(pb::NavigationRoute::move_to(target));
+        order.destination = Some(target);
+        order.traveling = true;
+        for speed in [20.0, 40.0, 60.0] {
+            assert!(manager.tick_convoys(&mut state, 0.05).is_empty());
+            assert_eq!(manager.convoys[0].anchor_speed, speed);
+            assert_eq!(state.entities[0].vel.unwrap().x, speed);
+            assert_eq!(state.entities[1].vel.unwrap().x, speed);
+        }
+        let mut old = manager.convoys[0].clone();
+        old.anchor_speed = 0.0;
+        let old = pb::ConvoyOrderState::decode(old.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(old.anchor_speed, 0.0);
+        let saved = pb::Snapshot { entities: state.entities.clone(), convoys: manager.convoys.clone(), ..Default::default() };
+        let mut decoded = pb::Snapshot::decode(saved.encode_to_vec().as_slice()).unwrap();
+        let restored = recover_convoy(decoded.convoys.remove(0), &decoded.entities, &manager.entity_types).unwrap();
+        assert_eq!(restored.anchor_speed, 60.0);
+        let (mut recovered, mut recovered_state) = fixture();
+        recovered.convoys = vec![restored];
+        recovered.entity_types = manager.entity_types.clone();
+        recovered_state.entities = decoded.entities;
+        let mut old_state = recovered_state.clone();
+        assert!(manager.tick_convoys(&mut state, 0.05).is_empty());
+        assert!(recovered.tick_convoys(&mut recovered_state, 0.05).is_empty());
+        assert_eq!(recovered.convoys, manager.convoys);
+        assert_eq!(recovered_state.entities, state.entities);
+        assert_eq!(recovered.convoys[0].anchor_speed, 80.0);
+        recovered.convoys = vec![recover_convoy(old, &old_state.entities, &recovered.entity_types).unwrap()];
+        assert!(recovered.tick_convoys(&mut old_state, 0.05).is_empty());
+        assert_eq!(recovered.convoys[0].anchor_speed, 20.0);
+        assert_eq!(recovered.convoys[0].anchor.unwrap().x, 7.0);
+    }
+
+    #[test]
     fn convoy_shared_motion_is_not_distorted_by_ordinary_physics_damping() {
         let (mut manager, mut state) = fixture();
         manager.tick_convoys(&mut state, 1.0);
@@ -823,7 +874,9 @@ mod tests {
         };
         for step in 1..=3 {
             assert!(manager.follow_targets(&mut state, 1.0, 1.0).is_empty());
-            crate::physics::integrate(&cfg, &mut state, 1.0);
+            crate::physics::prepare_velocities(cfg.friction, &mut state.entities, None,
+                |entity| manager.is_commanded(entity.id), 1.0);
+            manager.advance_ordinary_entities(&mut state, 1.0);
             assert!(manager.tick_convoys(&mut state, 1.0).is_empty());
             let anchor_x = step as f32 * 2.0;
             assert_eq!(manager.convoys[0].anchor.unwrap().x, anchor_x);

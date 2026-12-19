@@ -249,6 +249,8 @@ pub struct SentryOrderState {
     pub phase: i32,
     #[prost(bytes = "vec", tag = "9")]
     pub last_client_cmd_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(float, tag = "10")]
+    pub anchor_speed: f32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SentryOrderRemoval {
@@ -315,6 +317,8 @@ pub struct ConvoyOrderState {
     pub route: ::core::option::Option<NavigationRoute>,
     #[prost(bytes = "vec", tag = "10")]
     pub last_client_cmd_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(float, tag = "11")]
+    pub anchor_speed: f32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ConvoyOrderRemoval {

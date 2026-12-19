@@ -8,7 +8,7 @@ const B = "b".repeat(64);
 const RELOAD_ID = "5b895de6-564e-4572-8bfc-7f3c9b3d647b";
 function content(revision: string): ContentData {
   return { content_version: revision, content_revision: revision, reload_id: RELOAD_ID,
-    entity_types: { ship: { fog_memory: "retain_last_known", speed: 1, mass: 1, health: 100, stop_radius: 0 } },
+    entity_types: { ship: { fog_memory: "retain_last_known", speed: 1, acceleration: 400, mass: 1, health: 100, stop_radius: 0 } },
     entities: { ship: { definition_hash: revision, asset_hash: null, files: {} } } };
 }
 function deferred<T>() {
@@ -200,3 +200,11 @@ it("reports loading before acknowledgement, omits empty reload IDs, and heartbea
   await vi.advanceTimersByTimeAsync(0);
 });
 
+it("regenerated entity schema requires acceleration with its minimum and conditional", async () => {
+  const { default: schema } = await import("@bitwars/content/entity.schema.json");
+  expect(schema.required).toContain("acceleration");
+  expect(schema.properties.acceleration.description).toBeTruthy();
+  expect(schema.properties.acceleration.minimum).toBe(0);
+  expect(schema.if).toEqual({ properties: { speed: { exclusiveMinimum: 0 } }, required: ["speed"] });
+  expect(schema.then).toEqual({ properties: { acceleration: { exclusiveMinimum: 0 } }, required: ["acceleration"] });
+});

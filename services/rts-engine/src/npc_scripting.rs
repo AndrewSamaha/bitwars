@@ -1,3 +1,4 @@
+use crate::movement::MotionLimits;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -277,9 +278,9 @@ impl RaiderScript {
                     .insert(entity.id, target_id);
             } else {
                 self.target_by_raider.borrow_mut().remove(&entity.id);
-                let velocity = entity.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                velocity.x = result.vx;
-                velocity.y = result.vy;
+                let limits = definition.map_or_else(|| MotionLimits::fallback(0.0), MotionLimits::from);
+                entity.vel = Some(limits.steer(entity.vel.unwrap_or_default(),
+                    Vec2 { x: result.vx, y: result.vy }, result.remaining, 1.0 / ticks_per_second.max(1) as f32));
             }
             self.last_processed_raider_id.set(Some(entity_id));
             commands.processed_raiders += 1;
@@ -369,6 +370,7 @@ impl RaiderScript {
             target_id: result.get("target_id").ok(),
             vx: result.get("vx").unwrap_or(0.0),
             vy: result.get("vy").unwrap_or(0.0),
+            remaining: result.get::<f32>("remaining").ok().filter(|d| d.is_finite() && *d > 0.0),
         })
     }
 
@@ -452,6 +454,7 @@ struct ScriptResult {
     target_id: Option<u64>,
     vx: f32,
     vy: f32,
+    remaining: Option<f32>,
 }
 
 fn distance_sq(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {

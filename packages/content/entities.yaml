@@ -41,6 +41,7 @@ technologies:
       energy: 1
 entity_types:
   theta:
+    acceleration: 0
     fog_memory: retain_last_known
     health: 100
     hull_radius: 50
@@ -68,6 +69,7 @@ entity_types:
       scale: 2
     z_index: -10
   planet_blue:
+    acceleration: 0
     builds:
       - duration_seconds: 1
         entity_type_id: dead_planet_blue
@@ -95,6 +97,7 @@ entity_types:
       scale: 4
     z_index: -2
   star_yellow:
+    acceleration: 0
     fog_memory: retain_last_known
     health: 100
     hull_radius: 50
@@ -122,6 +125,7 @@ entity_types:
       scale: 15
     z_index: -10
   minerals:
+    acceleration: 0
     builds:
       - duration_seconds: 1
         entity_type_id: asteroid
@@ -143,6 +147,7 @@ entity_types:
       scale: 3
     z_index: -1
   collector_solar:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 100
@@ -182,6 +187,7 @@ entity_types:
     visual:
       scale: 1.4
   worker:
+    acceleration: 400
     build_cost:
       energy: 30
       minerals: 30
@@ -247,6 +253,7 @@ entity_types:
     speed: 90
     stop_radius: 0.75
   habitat:
+    acceleration: 400
     build_cost:
       energy: 600
       minerals: 600
@@ -316,6 +323,7 @@ entity_types:
     visual:
       scale: 2
   processor:
+    acceleration: 400
     build_cost:
       energy: 100
       minerals: 100
@@ -342,6 +350,7 @@ entity_types:
     visual:
       scale: 1.5
   factory:
+    acceleration: 400
     build_cost:
       energy: 200
       minerals: 200
@@ -378,6 +387,7 @@ entity_types:
     visual:
       scale: 1.6
   scout:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 75
@@ -415,6 +425,7 @@ entity_types:
     speed: 500
     stop_radius: 0.5
   raider:
+    acceleration: 400
     combat:
       acquisition_range: 1200
       attacks:
@@ -441,6 +452,7 @@ entity_types:
       rotate_deg: 0
       scale: 0.75
   defense_pylon_v2:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 100
@@ -474,6 +486,7 @@ entity_types:
     visual:
       scale: 0.8
   defense_pylon:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 100
@@ -510,6 +523,7 @@ entity_types:
     visual:
       scale: 0.8
   collector_solar_v2:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 100
@@ -549,6 +563,7 @@ entity_types:
     visual:
       scale: 1.25
   defense_pylon_v3:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 100
@@ -579,6 +594,7 @@ entity_types:
     visual:
       scale: 0.8
   fighter_v1:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 75
@@ -611,6 +627,7 @@ entity_types:
       rotate_deg: 0
       scale: 1
   heavy_fighter:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 75
@@ -643,6 +660,7 @@ entity_types:
       rotate_deg: 0
       scale: 1
   kinetic_fighter:
+    acceleration: 400
     build_cost:
       energy: 55
       minerals: 90
@@ -676,6 +694,7 @@ entity_types:
     speed: 360
     stop_radius: 0.5
   kinetic_projectile:
+    acceleration: 0
     fog_memory: forget_when_hidden
     health: 1
     mass: 1
@@ -686,6 +705,7 @@ entity_types:
       scale: 1
     z_index: 10
   battleship:
+    acceleration: 400
     build_cost:
       energy: 2000
       minerals: 2005
@@ -721,6 +741,7 @@ entity_types:
     visual:
       scale: 2.3
   science_vessel:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 75
@@ -755,6 +776,7 @@ entity_types:
     visual:
       scale: 2.3
   scout_long_range:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 75
@@ -786,6 +808,7 @@ entity_types:
     visual:
       scale: 0.2
   resource_transport:
+    acceleration: 400
     build_cost:
       energy: 100
       minerals: 100
@@ -814,6 +837,7 @@ entity_types:
     visual:
       scale: 1.2
   military_factory:
+    acceleration: 400
     build_cost:
       energy: 200
       minerals: 200
@@ -852,6 +876,7 @@ entity_types:
     visual:
       scale: 2
   marine_worker:
+    acceleration: 400
     build_cost:
       energy: 50
       minerals: 50
@@ -909,6 +934,7 @@ entity_types:
     speed: 90
     stop_radius: 0.75
   waypoint:
+    acceleration: 400
     build_cost:
       energy: 25
       minerals: 20
@@ -927,6 +953,7 @@ entity_types:
     visual:
       scale: 0.8
   asteroid:
+    acceleration: 0
     fog_memory: retain_last_known
     health: 100
     hull_radius: 50
@@ -945,6 +972,7 @@ entity_types:
       scale: 1.2
     z_index: -1
   food_storage_container:
+    acceleration: 400
     build_cost:
       energy: 100
       minerals: 100
@@ -973,6 +1001,7 @@ entity_types:
     visual:
       scale: 1.5
   dead_planet_blue:
+    acceleration: 0
     fog_memory: retain_last_known
     health: 100
     hull_radius: 50
@@ -990,6 +1019,7 @@ entity_types:
       scale: 4
     z_index: -2
   mineral_storage_container:
+    acceleration: 400
     build_cost:
       energy: 100
       minerals: 100
@@ -1020,6 +1050,7 @@ entity_types:
     visual:
       scale: 1.5
   planet_ice:
+    acceleration: 0
     builds:
       - duration_seconds: 1
         entity_type_id: dead_planet_blue
@@ -1037,6 +1068,7 @@ entity_types:
       scale: 4
     z_index: -2
   planet_inhospitable:
+    acceleration: 0
     builds:
       - duration_seconds: 1
         entity_type_id: dead_planet_blue
@@ -1053,6 +1085,7 @@ entity_types:
       scale: 4
     z_index: -2
   planet_blue_inhabitated:
+    acceleration: 0
     build_cost:
       energy: 600
       minerals: 600
@@ -1108,6 +1141,7 @@ entity_types:
       scale: 4
     z_index: -2
   power_storage_pod:
+    acceleration: 400
     build_cost:
       energy: 100
       minerals: 100

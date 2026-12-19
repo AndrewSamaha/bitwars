@@ -184,6 +184,8 @@ impl<'a> Battle<'a> {
         for e in self.entities.iter().take_while(|e| e.projectile.is_none()) {
             before[e.id as usize - 1] = e.pos.unwrap();
         }
+        crate::physics::prepare_velocities(self.friction, &mut self.entities, Some(self.pack),
+            |_| false, self.dt);
         let combat = self.combat.tick(&mut self.entities, self.pack, u64::from(replay_tick - 1), self.dt);
         self.events.extend(combat.laser_shots.into_iter().map(|s| Event::Laser {
             attacker: s.attacker_id, target: s.target_id, from: [s.origin.x, s.origin.y], to: [s.target.x, s.target.y],
@@ -199,7 +201,7 @@ impl<'a> Battle<'a> {
             contain(e, before[i], self.hull_bounds[i]);
             self.starts.insert(e.id, e.pos.unwrap());
         }
-        crate::physics::integrate_entities(self.friction, &mut self.entities, self.dt);
+        crate::physics::advance_entities(&mut self.entities, self.dt);
         for e in self.entities.iter_mut().take_while(|e| e.projectile.is_none()) {
             let i = e.id as usize - 1;
             let start = self.starts[&e.id];
@@ -337,7 +339,7 @@ mod tests {
             .attacks[0].projectile.as_mut().unwrap().error_radians = 0.0;
         let entities = vec![
             unit(1, "kinetic_fighter", Team::A, 18.0, 80.0),
-            unit(2, "fighter_v1", Team::B, 137.0, 200.0),
+            unit(2, "fighter_v1", Team::B, 149.5, 200.0),
         ];
         let cfg = GameConfig { tps: 37, ..GameConfig::default() };
         let replay = simulate(&pack, Bounds { width: 500.0, height: 500.0 }, entities, &cfg).unwrap();
@@ -358,16 +360,22 @@ mod tests {
 
     #[test]
     fn replay_records_a_pursuit_snap_before_integration() {
-        let pack = ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let mut pack = ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../packages/content/entities.yaml")).unwrap();
+        let mut sentry = pack.get("fighter_v1").unwrap().clone();
+        sentry.combat.as_mut().unwrap().on_near_enemy_strategy = crate::content::NearEnemyStrategy::Stay;
+        pack.entity_types.insert("sentry".into(), sentry);
         let entities = vec![
             unit(1, "fighter_v1", Team::A, 0.0, 60.0),
-            unit(2, "fighter_v1", Team::B, 305.0, 60.0),
+            unit(2, "sentry", Team::B, 305.0, 60.0),
         ];
         let replay = simulate(&pack, Bounds { width: 1_000.0, height: 500.0 }, entities, &GameConfig::default()).unwrap();
         let frames: serde_json::Value = serde_json::from_slice(&replay.pages[0]).unwrap();
         assert_eq!(frames[0]["hulls"][0][1].as_f64(), Some(0.0));
-        assert_eq!(frames[1]["hull_motion"][0], serde_json::json!([1, [5.0, 0.0], [5.0, 0.0], 1.0]));
+        assert_eq!(frames[1]["hulls"][0][1].as_f64(), Some(1.0));
+        assert_eq!(frames[2]["hulls"][0][1].as_f64(), Some(3.0));
+        assert!(frames[3].get("hull_motion").is_none());
+        assert_eq!(frames[4]["hull_motion"][0], serde_json::json!([1, [5.0, 0.0], [5.0, 0.0], 1.0]));
     }
 
     #[test]

@@ -1,10 +1,10 @@
 use super::{
-    formation::approach,
+    formation::follow_slot,
     intent::{IntentManager, IntentMetadata},
     state::GameState,
     Engine,
 };
-use crate::{content::EntityTypeDef, pb};
+use crate::{content::EntityTypeDef, movement::MotionLimits, pb};
 use anyhow::{bail, Result};
 use std::collections::{HashMap, HashSet};
 
@@ -132,6 +132,7 @@ impl IntentManager {
     fn cancel_invalid_escort_members(
         &mut self,
         state: &mut GameState,
+        coast_dt: Option<f32>,
     ) -> Vec<(u64, IntentMetadata)> {
         self.prune_escorts();
         let mut canceled = Vec::new();
@@ -157,8 +158,13 @@ impl IntentManager {
         let result = canceled
             .into_iter()
             .filter_map(|id| {
-                if let Some(entity) = state.entities.iter_mut().find(|e| e.id == id) {
-                    entity.vel = Some(pb::Vec2::default());
+                self.formation_members.remove(&id);
+                if let Some(dt) = coast_dt {
+                    if let Some(entity) = state.entities.iter_mut().find(|e| e.id == id) {
+                        if let Some(def) = self.entity_types.get(&entity.entity_type_id) {
+                            MotionLimits::from(def).coast(entity, dt);
+                        }
+                    }
                 }
                 self.current_action
                     .remove(&id)
@@ -319,6 +325,7 @@ impl IntentManager {
         for order in &mut self.escorts {
             for slot in &mut order.slots {
                 if engagements.contains_key(&slot.entity_id) {
+                    self.formation_members.remove(&slot.entity_id);
                     slot.status = "engaging".into();
                 } else if slot.status == "engaging" {
                     slot.status = "returning".into();
@@ -357,11 +364,11 @@ impl IntentManager {
                 .or_insert(spacing);
         }
         for order in &mut self.escorts {
-            let Some(anchor) = state
+            let Some((anchor, leader_moving)) = state
                 .entities
                 .iter()
                 .find(|e| e.id == order.target_entity_id)
-                .and_then(|e| e.pos)
+                .and_then(|e| Some((e.pos?, e.vel.unwrap_or_default() != pb::Vec2::default())))
             else {
                 continue;
             };
@@ -376,19 +383,12 @@ impl IntentManager {
                 else {
                     continue;
                 };
-                let speed = self
-                    .entity_types
-                    .get(&entity.entity_type_id)
-                    .map(|d| d.speed)
-                    .unwrap_or(self.default_speed);
-                let Some(from) = entity.pos else { continue };
+                let limits = self.entity_types.get(&entity.entity_type_id)
+                    .map_or_else(|| MotionLimits::fallback(self.default_speed), MotionLimits::from);
                 let target = translated(anchor, desired_offset);
-                let (next, arrived) = approach(from, target, speed * dt);
-                entity.vel = Some(pb::Vec2 {
-                    x: (next.x - from.x) / dt,
-                    y: (next.y - from.y) / dt,
-                });
-                entity.pos = Some(next);
+                let Some((arrived, motion)) = follow_slot(entity, target, leader_moving, limits, dt, dt) else { continue; };
+                if let Some(motion) = motion { self.clamped_move_motions.insert(entity.id, motion); }
+                let next = entity.pos.unwrap();
                 if let Some(active) = self.current_action.get_mut(&slot.entity_id) {
                     if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut() {
                         if let Some(motion) = &mut mov.target {
@@ -484,8 +484,8 @@ impl Engine {
         }
         Ok(())
     }
-    pub(super) async fn cancel_invalid_escorts(&mut self) -> Result<()> {
-        for (id, metadata) in self.intents.cancel_invalid_escort_members(&mut self.state) {
+    pub(super) async fn cancel_invalid_escorts(&mut self, coast_dt: Option<f32>) -> Result<()> {
+        for (id, metadata) in self.intents.cancel_invalid_escort_members(&mut self.state, coast_dt) {
             self.redis.clear_active_intent(id).await?;
             self.emit_lifecycle_event(
                 &metadata,
@@ -613,7 +613,7 @@ mod tests {
             .into_iter()
             .map(|(name, speed)| {
                 let def = serde_json::from_value(serde_json::json!({
-                    "fog_memory": "forget_when_hidden", "speed": speed, "stop_radius": 5.0,
+                    "fog_memory": "forget_when_hidden", "speed": speed, "acceleration": 400.0, "stop_radius": 5.0,
                     "hull_radius": 1.0, "mass": 1.0, "health": 100.0, "max_capacity": {}
                 }))
                 .unwrap();
@@ -817,7 +817,7 @@ mod tests {
             } else {
                 state.entities.remove(0);
             }
-            let canceled = manager.cancel_invalid_escort_members(&mut state);
+            let canceled = manager.cancel_invalid_escort_members(&mut state, Some(1.0));
             assert_eq!(canceled.len(), 2);
             assert!(manager.escorts.is_empty());
             assert!(manager.current_action.contains_key(&1));
@@ -871,13 +871,19 @@ mod tests {
         }
     }
 
+    fn move_leader(state: &mut GameState, step: f32) {
+        let leader = &mut state.entities[0];
+        leader.pos.as_mut().unwrap().x += step;
+        leader.vel = Some(pb::Vec2 { x: step, y: 0.0 });
+    }
+
     #[test]
     fn catches_up_then_matches_worker_and_stops_without_overshoot() {
         let (mut manager, mut state) = fixture();
         let worker_action = manager.current_action[&1].action.clone();
         let mut settled = false;
         for _ in 0..30 {
-            state.entities[0].pos.as_mut().unwrap().x += 2.0;
+            move_leader(&mut state, 2.0);
             let before = pos(&state, 2);
             let leader = state.entities[0].clone();
             manager.tick_escorts(&mut state, 1.0);
@@ -898,10 +904,11 @@ mod tests {
         assert!(settled);
         assert_eq!(manager.current_action[&1].action, worker_action);
         let before = pos(&state, 2);
+        move_leader(&mut state, 0.0);
         manager.tick_escorts(&mut state, 1.0);
         assert_eq!(pos(&state, 2), before);
         assert_eq!(state.entities[1].vel.unwrap(), pb::Vec2::default());
-        state.entities[0].pos.as_mut().unwrap().x -= 2.0;
+        move_leader(&mut state, -2.0);
         manager.tick_escorts(&mut state, 1.0);
         assert_eq!(state.entities[1].vel.unwrap().x, -2.0);
     }
@@ -912,7 +919,7 @@ mod tests {
         manager.entity_types.get_mut("guard").unwrap().speed = 1.0;
         manager.escorts[0].slots[0].status = "in_formation".into();
         for _ in 0..5 {
-            state.entities[0].pos.as_mut().unwrap().x += 2.0;
+            move_leader(&mut state, 2.0);
             manager.tick_escorts(&mut state, 1.0);
         }
         assert_eq!(pos(&state, 1).x, 10.0);
@@ -933,7 +940,7 @@ mod tests {
         manager.prepare_escorts(&HashMap::new());
         assert_eq!(manager.escorts[0].slots[0].status, "returning");
         for _ in 0..12 {
-            state.entities[0].pos.as_mut().unwrap().x += 2.0;
+            move_leader(&mut state, 2.0);
             manager.tick_escorts(&mut state, 1.0);
         }
         assert_eq!(manager.escorts[0].slots[0].status, "in_formation");
@@ -971,8 +978,10 @@ mod tests {
         };
         for _ in 0..20 {
             manager.follow_targets(&mut state, 1.0, 1.0);
-            crate::physics::integrate(&cfg, &mut state, 1.0);
-            state.entities[0].pos.as_mut().unwrap().x += 2.0;
+            crate::physics::prepare_velocities(cfg.friction, &mut state.entities, None,
+                |entity| manager.is_commanded(entity.id), 1.0);
+            manager.advance_ordinary_entities(&mut state, 1.0);
+            state.entities[0].vel = Some(pb::Vec2 { x: 2.0, y: 0.0 });
             manager.tick_escorts(&mut state, 1.0);
         }
         assert_eq!(
