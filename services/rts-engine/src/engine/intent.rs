@@ -31,7 +31,6 @@ pub struct IntentMetadata {
 pub struct ActiveIntent {
     pub action: pb::ActionState,
     pub metadata: IntentMetadata,
-    pub(super) travel_fraction: f32,
 }
 
 pub struct ActivationOutcome {
@@ -287,7 +286,7 @@ impl IntentManager {
         log_start(&metadata, &action, entity_id);
         let started_meta = metadata.clone();
         self.current_action
-            .insert(entity_id, ActiveIntent { action, metadata, travel_fraction: 1.0 });
+            .insert(entity_id, ActiveIntent { action, metadata });
 
         ActivationOutcome {
             canceled,
@@ -309,7 +308,6 @@ impl IntentManager {
             self.refresh_formation_members(state.tick);
         }
         for (eid, active) in self.current_action.iter_mut() {
-            active.travel_fraction = 1.0;
             if self.formation_members.contains(eid) {
                 continue;
             }
@@ -342,7 +340,12 @@ impl IntentManager {
                             finished.push(*eid);
                         } else {
                             entity.vel = Some(motion.velocity);
-                            active.travel_fraction = motion.travel_fraction;
+                            if motion.travel_fraction < 1.0 {
+                                let stop = crate::movement::destination(start, motion.velocity, dt * motion.travel_fraction);
+                                self.clamped_move_motions.insert(*eid, crate::combat::ClampedMove {
+                                    start, stop, fraction: f64::from(motion.travel_fraction),
+                                });
+                            }
                             if motion.crossed {
                                 mt.target = self.move_routes[eid].destination();
                                 self.changed_move_routes.insert(*eid);
@@ -373,7 +376,7 @@ impl IntentManager {
     pub(super) fn advance_ordinary_entities(&self, state: &mut GameState, dt: f32) {
         crate::physics::advance_entities_with(&mut state.entities, |entity| {
             if self.formation_members.contains(&entity.id) { return None; }
-            let fraction = self.current_action.get(&entity.id).map_or(1.0, |active| active.travel_fraction);
+            let fraction = self.clamped_move_motions.get(&entity.id).map_or(1.0, |motion| motion.fraction as f32);
             Some(dt * fraction)
         });
     }

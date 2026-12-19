@@ -294,7 +294,6 @@ mod tests {
         let (pack, state, mut intents) = setup();
         let target = pack.get("worker").unwrap().builds.first().unwrap().entity_type_id.clone();
         intents.current_action.insert(91, super::super::intent::ActiveIntent {
-            travel_fraction: 1.0,
             action: pb::ActionState { exec: Some(pb::action_state::Exec::Build(pb::BuildState { blueprint_id: target.clone(), ..Default::default() })), ..Default::default() },
             metadata: super::super::intent::IntentMetadata { entity_id: 0, intent_id: vec![], client_cmd_id: vec![], player_id: "alice".into(),
                 protocol_version: 21, server_tick: 40, policy: pb::IntentPolicy::ReplaceActive },
@@ -318,7 +317,7 @@ mod tests {
             player_id: "alice".into(), protocol_version: 24, server_tick: 40, policy: pb::IntentPolicy::ReplaceActive };
         let channel = || pb::ActionState { exec: Some(pb::action_state::Exec::Colonize(pb::ColonizeState {
             planet_entity_id: 92, progress: 0.5 })), ..Default::default() };
-        intents.current_action.insert(93, super::super::intent::ActiveIntent { action: channel(), metadata: metadata.clone(), travel_fraction: 1.0 });
+        intents.current_action.insert(93, super::super::intent::ActiveIntent { action: channel(), metadata: metadata.clone() });
 
         validate_live(&state, &intents, Some(&pack), &pack).unwrap();
 

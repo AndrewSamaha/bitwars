@@ -155,40 +155,61 @@ pub(super) fn steer_route(
     limits: MotionLimits,
     dt: f32,
 ) -> RouteMotion {
-    let mut approach = Approach::new(position, target, stop_radius);
-    let next = route.as_ref().and_then(|route| {
-        let (index, _) = route.next_leg()?;
-        route.waypoints.get(index as usize).copied()
-    });
-    if approach.remaining <= 0.0 {
-        if let Some(next) = next {
-            approach.direction = movement::heading(movement::displacement(position, next));
-            if approach.direction == pb::Vec2::default() {
-                approach.direction = movement::heading(velocity);
-            }
-        }
-    }
-    let velocity = approach.steer(velocity, limits, next.is_none(), dt);
-    let mut crossed = false;
-    let mut arrival = None;
-    let mut travel_fraction = 1.0;
-    if let Some(fraction) = approach.arrival_fraction(velocity, dt) {
-        if let Some(next) = next {
-            crossed = route.unwrap().advance_leg();
-            let following = Approach::new(position, next, stop_radius);
-            let outgoing = movement::displacement(target, next);
-            let forward = outgoing.x * velocity.x + outgoing.y * velocity.y;
-            if next == target || (forward <= 0.0 && fraction > 0.0) {
-                travel_fraction = fraction;
-            } else if let Some(limit) = following.arrival_fraction(velocity, dt) {
-                if limit > fraction { travel_fraction = limit; }
+    let approach = Approach::new(position, target, stop_radius);
+    let Some((route, next_index, next_direction, next)) = route.and_then(|route| {
+        let (index, direction) = route.next_leg()?;
+        let next = route.waypoints.get(index as usize).copied()?;
+        Some((route, index, direction, next))
+    }) else {
+        let velocity = approach.steer(velocity, limits, true, dt);
+        let arrival = approach.arrival_fraction(velocity, dt).map(|fraction| {
+            (if fraction == 0.0 { position } else { approach.boundary() }, fraction)
+        });
+        return RouteMotion { velocity, arrival, crossed: false, travel_fraction: 1.0 };
+    };
+
+    let inside = approach.remaining <= 0.0;
+    let following = inside.then(|| Approach::new(position, next, stop_radius));
+    let steering = following.unwrap_or(approach);
+    let heading = if inside && steering.direction == pb::Vec2::default() {
+        movement::heading(velocity)
+    } else {
+        steering.direction
+    };
+    let final_leg = route.traversal == pb::RouteTraversal::FinishAtEnd as i32
+        && next_index as usize + 1 == route.waypoints.len();
+    let carried = limits.steer(velocity, movement::scale(heading, limits.speed),
+        (inside && final_leg).then_some(steering.remaining), dt);
+    let Some(crossing) = approach.arrival_fraction(carried, dt) else {
+        return RouteMotion { velocity: carried, arrival: None, crossed: false, travel_fraction: 1.0 };
+    };
+    route.next_waypoint_index = next_index;
+    route.direction = next_direction;
+
+    let following = following.unwrap_or_else(|| Approach::new(position, next, stop_radius));
+    let continuation = movement::displacement(target, next);
+    let forward = continuation.x * carried.x + continuation.y * carried.y;
+    let (velocity, travel_fraction) = if inside {
+        (carried, following.arrival_fraction(carried, dt).unwrap_or(1.0))
+    } else if forward <= 0.0 {
+        (carried, crossing)
+    } else if let Some(next_crossing) = following.arrival_fraction(carried, dt) {
+        if next_crossing <= crossing {
+            (carried, crossing)
+        } else if final_leg {
+            let braking = following.steer(velocity, limits, true, dt);
+            if let Some(first) = approach.arrival_fraction(braking, dt) {
+                (braking, following.arrival_fraction(braking, dt).unwrap_or(1.0).max(first))
+            } else {
+                (carried, crossing)
             }
         } else {
-            let stop = if fraction == 0.0 { position } else { approach.boundary() };
-            arrival = Some((stop, fraction));
+            (carried, next_crossing)
         }
-    }
-    RouteMotion { velocity, arrival, crossed, travel_fraction }
+    } else {
+        (carried, 1.0)
+    };
+    RouteMotion { velocity, arrival: None, crossed: true, travel_fraction }
 }
 
 impl IntentManager {
@@ -622,10 +643,11 @@ mod tests {
             })),
         }, metadata.clone(), "");
         state.entities[0].vel = Some(point(40.0));
-        for (cursor, x, speed) in [(1, 2.0, 60.0), (2, 2.0, 80.0), (3, 3.0, 90.0)] {
+        for (cursor, x, speed) in [(1, 2.0, 60.0), (2, 2.0, 80.0), (3, 3.0, 724.0_f32.sqrt())] {
             assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
             assert_eq!(manager.move_routes[&1].next_waypoint_index, cursor);
-            assert!(manager.clamped_move_motions().is_empty());
+            let sweep = manager.clamped_move_motions()[&1];
+            assert_eq!(sweep.stop, point(x));
             let mut delta = pb::Delta::default();
             manager.append_move_order_changes(&mut delta);
             assert_eq!(delta.move_order_updates[0].route.as_ref().unwrap().next_waypoint_index, cursor);
