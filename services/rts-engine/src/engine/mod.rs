@@ -5275,13 +5275,16 @@ impl Engine {
         by_id: &HashMap<u64, usize>,
         retry: Option<(&mut u64, u64, u64)>,
     ) -> (&'static str, f32, Option<u64>) {
-        let distance = Self::distance_sq(collector.x, collector.y, node.x, node.y).sqrt();
+        let distance = (collector.x - node.x).hypot(collector.y - node.y);
         if let Some(entity) = collection_entity_mut(entities, collector.id, by_id) {
             let mut travel_max = node.max_effective_distance;
-            if distance == travel_max && travel_max > node.min_effective_distance && def.speed > 0.0 {
-                let scale = collector.x.abs().max(collector.y.abs()).max(travel_max);
-                let inset = (movement::floor_speed(def.speed) * dt).max(4.0 * f32::EPSILON * scale);
-                travel_max = (travel_max - inset).max(node.min_effective_distance);
+            if distance >= travel_max && travel_max > node.min_effective_distance && def.speed > 0.0 {
+                let scale = collector.x.abs().max(collector.y.abs()).max(node.x.abs()).max(node.y.abs()).max(travel_max);
+                let roundoff = 4.0 * f32::EPSILON * scale;
+                if distance - travel_max <= roundoff {
+                    let inset = (movement::floor_speed(def.speed) * dt).max(roundoff);
+                    travel_max = (travel_max - inset).max(node.min_effective_distance);
+                }
             }
             Self::drive_velocity_to_band(entity, def, pb::Vec2 { x: node.x, y: node.y },
                 node.min_effective_distance, travel_max, dt);
