@@ -1,10 +1,14 @@
 # Retrospective: repairing the coordinator instead of the run
 
-Date: 2026-12-18 (times UTC).
+Dates: 2026-12-18 and 2026-12-19 (times UTC).
 Repository: Bitwars, with coordinator work in the Tesselate repository.
 Run: `ed80df87-393f-43f7-b279-a1008ae67c55` (launched 2026-12-17 15:27).
-Status: Foundation work approved by round 5 and fully dispositioned. The run is
-active and paused on a person's decision about one further round.
+Current status: [Development paused](#pause-handoff-2026-12-19). The latest
+Movers candidate was rejected and is not ready to merge.
+December 18 snapshot: Foundation work approved by round 5 and fully dispositioned.
+The run was paused on a person's decision about one further round.
+See the [December 19 follow-up](#december-19-follow-up-from-review-admission-to-transport-recovery)
+for what happened next.
 Specification: [Entity acceleration and braking](../requirements/entity-acceleration.md).
 Squad: [Entity acceleration squad](../requirements/entity-acceleration-squad.md).
 Predecessor: [Launch failures](tesselate-acceleration-launch-2026-12-17.md).
@@ -120,7 +124,7 @@ The gate accepted it because the gate checks exit status. This is worth fixing
 before the next feature, because a passing gate that rests on a build failure is
 worse than a failing one.
 
-## Where the run stands
+## Where the run stood on December 18
 
 Task `ecf34205` is `revision_required`, paused on a person's decision, with 23
 findings and 23 dispositions. Every gate below the coding budget is closed:
@@ -189,3 +193,111 @@ notion of a scoped re-review.
 3. When a gate can be satisfied by any non-zero exit, is that a gate or a
    formality? This document argues it is a formality, and that the evidence
    rules should say so explicitly.
+
+
+## December 19 follow-up: from review admission to transport recovery
+
+**Foundation recovery succeeded.** Scoped round 6 let two independent reviewers
+check the five omitted dispositions on the unchanged foundation submission. It
+used no coding attempt. Both reviewers reported a pass, but Tesselate initially
+admitted neither response. One omitted `findings: []`; the other addressed the
+accepted documentation exception in prose but omitted its numbered assessment.
+The prompt did not show a complete scoped response, and the controller gave
+neither reviewer a cheap way to correct its submission. The bounded correction
+loop later admitted both reviews: one by deterministic normalization, the other
+with one tool-free call to the original reviewer model. The exception remained
+accepted, not fixed.
+
+**Movers exposed the next gap.** In round 1 on `67bb904`, two reviewers submitted
+valid rejections. Reviewer 3 returned `passed: true` with three unverified checks.
+That contradicted the review contract, but it did not establish a third defect.
+The new submission feedback distinguishes a worker finishing from a verdict being
+admitted. It lets the original reviewer clarify that its assessment was incomplete
+without removing any unverified checks. The other two verdicts stand either way.
+
+**The correction itself needed actionable feedback.** The first clarification
+call stopped with `correction_transport_failed`. Its receipt reported exactly
+512 output tokens, the configured cap, but saved no provider finish reason.
+Truncation was plausible, not confirmed. One of the two correction calls stayed
+unused, yet ordinary resume could not retry and status did not offer a usable
+recovery path. A cheap repair is only useful if the operator can tell whether
+it was admitted, whether another call is safe, and what that call would cost.
+
+The transport fix records the HTTP status and finish reason when available. It
+separates confirmed truncation and rate limiting from unclassified failures,
+and explicitly labels older exact-cap receipts as **suspected truncation**.
+For an eligible stopped attempt, status offers a read-only preview. The attached
+Driver can then authorize the one remaining correction call, with a higher cap
+for truncation if needed. Tesselate preserves the prior receipt and refuses to
+resend a reservation with no receipt. The same candidate, round, reviewer model,
+and independent-review requirements remain in force.
+
+**Verified:** isolated fixtures covered confirmed truncation, rate limiting, a
+legacy exact-cap receipt, an unsupported provider reply, and restart after a
+saved correction receipt without a duplicate call. Rust and TypeScript checks
+and the Freehand smoke test passed. A read-only live preview on the saved Movers
+candidate confirmed eligibility for call 2, with a proposed cap of 2,048 tokens.
+It did not queue a retry, admit a verdict, or resume the run. At that check the
+retry code was local and uncommitted, the updated bridge was not installed, and
+Movers remained stopped. The pending live step is to install the update and use
+the authorized preview/apply flow in Tesselate's
+`docs/response-correction-spec.md` ("Recover the Bitwars Movers verdict").
+
+That live step subsequently succeeded. The second clarification call admitted
+the original review as incomplete (`passed: false`), retaining all three
+unverified checks. The two peer rejections stayed in place. The supervisor
+grouped their 12 findings into nine correction groups and dispatched Movers
+revision round 2.
+
+## December 19 follow-up: coder retries and review
+
+| Time (UTC) | Event | Outcome |
+| --- | --- | --- |
+| 13:35-15:35 | First revision attempt on `fw-deepseek-flash-1214` | Hit the two-hour cap; left six modified files and no commit. Some tests failed on the incomplete work. |
+| 20:32-22:32 | Authorized replacement on the same model | Read and tested the prior work, saved its diff, and cleared the worktree for baseline checks. Timed out without new implementation edits, a commit, or restoring the patch to the worktree. |
+| 23:03-23:22 | Third attempt on `oauth-gpt-6.2-sol` | Received a narrower, regression-first brief and the preserved patch as evidence. Delivered six commits on top of `67bb904`. |
+| By 23:44 | Three reviews completed on `53a9345` | All three rejections were admitted. The controller stopped before the supervisor could assess them: `checkpoint packet exceeds 32 KiB; no evidence was truncated`. |
+
+Authorizing a timeout retry starts a fresh model invocation in the same
+worktree; it does not extend the old attempt or resume its session. A live
+process and a growing log are signs of activity, not implementation progress.
+Check early for a reproduced failure, a focused test, or a checkpoint commit.
+The third attempt changed both the model and the instructions, so this run
+does not isolate which change mattered most.
+
+The coder reported nine red-to-green regression cases, a passing component
+validation run on `53a9345`, and a mixed-workload tick benchmark. Those are
+worker results, not acceptance. The reviewers found cases the regressions
+missed, and one reviewer noted that the benchmark measured `7a4b2ca` before
+the later wireless collection change. Final controller validation did not run.
+Rendered browser, live gameplay, and live cross-surface behavior remain
+unverified.
+
+## Pause handoff (2026-12-19)
+
+| Item | Recorded state |
+| --- | --- |
+| Base | `d4482855c2ce071f1f53c4bd64b9301fb14b7b89`, which is also Bitwars `main` at the pause. |
+| Foundation | `b0fc6be45d76bbc6ce769a39886089745a2058d6`; both scoped round-6 review receipts were admitted. Not merged into `main`. |
+| Latest Movers candidate | `53a9345292d77faea38d855764af2fc7085f5048`, retained locally on `archive/entity-acceleration-paused` without rewriting the candidate. |
+| Movers round 2 | `721c4870-13ed-4203-bf16-e7c4f2a222b9`; review receipts `6fd75c22-49d8-467a-b453-bd39283187f4`, `9462e9ce-ac0e-47de-b1fc-0f4f00241020`, and `5f546d51-6540-4e3b-a38c-090ca7ff2074`. All three rejected the candidate; the 16 finding entries include duplicates. |
+| Tesselate state | Stopped in Movers review. No running workers, pending approval, next correction round, or final controller validation. Effective run deadline: 2026-12-21 15:27 UTC; review the run clock and budgets before any future resume. |
+| Earlier work | `movers-coder-round-2-wip-preserved.diff` remains in the local run directory as evidence, not as an accepted patch. |
+
+The review receipts are the authoritative list of open findings. Among the
+highest-priority issues are inherited velocity after switching from Move to
+Build, same-tick combat movement after a final Move snap, engine/sim disagreement
+on redirected arrival, and reported brake-rate violations. Reviewers also
+flagged reverse waypoints, off-axis formation overshoot, wireless collection
+steering, duplicate Escort velocity updates, and gaps in the test and
+performance evidence. No finding is closed by this handoff.
+
+If development resumes, first reproduce the oversized checkpoint packet in
+isolated Tesselate state. Keep the verdicts, finding IDs, dispositions, and
+evidence accessible via compact references rather than dropping evidence or
+raising the limit by hand. Resume the same run from the three saved reviews
+after verifying recovery compatibility; do not spend another review round
+merely to rebuild a packet. Use the resulting correction brief to address the
+findings, then require fresh independent review and controller validation of
+the exact eventual integration commit. This documentation handoff does not
+ship the gameplay candidate.
