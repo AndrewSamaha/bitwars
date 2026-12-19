@@ -237,15 +237,11 @@ pub(super) fn follow_slot(
         movement::scale(approach.direction, limits.speed)
     };
     let velocity = limits.steer(current, command, (!moving_slot).then_some(approach.remaining), dt);
-    let forward = movement::closing_step(velocity, approach.direction, travel_dt);
-    let arrived = approach.remaining <= forward
-        || (approach.remaining <= 0.0001 && approach.remaining <= limits.speed * travel_dt);
-    entity.vel = Some(if arrived {
-        movement::divide(movement::displacement(from, target), travel_dt)
-    } else { velocity });
-    crate::physics::advance_entity(entity, travel_dt);
-    if arrived && !moving_slot { super::hold_position(entity); }
-    Some(arrived)
+    let arrival = approach.arrival_fraction(velocity, travel_dt);
+    entity.vel = Some(velocity);
+    crate::physics::advance_entity(entity, travel_dt * arrival.unwrap_or(1.0));
+    if arrival.is_some() && !moving_slot { super::hold_position(entity); }
+    Some(arrival.is_some())
 }
 
 pub(super) fn sync_member_targets(

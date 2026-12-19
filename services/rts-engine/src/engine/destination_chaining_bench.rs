@@ -423,7 +423,7 @@ fn offline_destination_cost() {
                 manager.follow_targets(&mut state, 80.0, 0.05);
                 crate::physics::integrate(&cfg, &mut state, 0.05);
                 manager.tick_convoys(&mut state, 0.05);
-                manager.tick_sentries(&mut state, &HashSet::new(), 0.05);
+                manager.tick_sentries(&mut state, |_| false, 0.05);
                 let mut delta = crate::delta::compute_delta(
                     &previous,
                     &state,
@@ -431,7 +431,6 @@ fn offline_destination_cost() {
                     &HashMap::new(),
                     &HashMap::new(),
                     &HashMap::new(),
-                    0.01,
                     0.01,
                     &HashMap::new(),
                     &HashSet::new(),

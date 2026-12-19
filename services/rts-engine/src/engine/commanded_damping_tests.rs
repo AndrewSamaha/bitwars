@@ -3,6 +3,10 @@ use super::*;
 use crate::engine::intent::{IntentManager, IntentMetadata};
 use crate::movement;
 
+fn velocity_commanded(intents: &IntentManager, scripted: &HashSet<u64>, engagements: &HashMap<u64, u64>, id: u64) -> bool {
+    intents.is_commanded(id) || scripted.contains(&id) || engagements.contains_key(&id)
+}
+
 fn content() -> ContentPack {
     ContentPack::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/content/entities.yaml"),
@@ -64,10 +68,10 @@ fn formation_manager(entity_id: u64) -> IntentManager {
 }
 
 fn ramp(
-    is_commanded: impl Fn(&IntentManager, &HashSet<u64>, &CombatSystem, u64) -> bool,
+    is_commanded: impl Fn(&IntentManager, &HashSet<u64>, &HashMap<u64, u64>, u64) -> bool,
     manager: &IntentManager,
     scripted: &HashSet<u64>,
-    combat: &CombatSystem,
+    combat: &HashMap<u64, u64>,
     max_speed: f32,
 ) -> Vec<f32> {
     let dt = 1.0 / 20.0;
@@ -94,7 +98,7 @@ fn ramp(
 #[test]
 fn a_commanded_move_ramps_at_the_authored_acceleration_under_default_friction() {
     let manager = manager_with_move(1);
-    let published = ramp(is_velocity_commanded, &manager, &HashSet::new(), &CombatSystem::default(), 400.0);
+    let published = ramp(velocity_commanded, &manager, &HashSet::new(), &HashMap::new(), 400.0);
     for (index, value) in published.iter().enumerate().take(19) {
         assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-4,
             "a commanded Move builds speed at the authored acceleration: tick {} is {value}: {published:?}", index + 1);
@@ -106,7 +110,7 @@ fn a_commanded_move_ramps_at_the_authored_acceleration_under_default_friction() 
 fn a_convoy_member_ramps_at_the_authored_acceleration_under_default_friction() {
     let mut manager = formation_manager(1);
     manager.refresh_formation_members(0);
-    let published = ramp(is_velocity_commanded, &manager, &HashSet::new(), &CombatSystem::default(), 400.0);
+    let published = ramp(velocity_commanded, &manager, &HashSet::new(), &HashMap::new(), 400.0);
     for (index, value) in published.iter().enumerate().take(19) {
         assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-4,
             "a Convoy member builds speed at the authored acceleration: tick {} is {value}: {published:?}", index + 1);
@@ -117,7 +121,7 @@ fn a_convoy_member_ramps_at_the_authored_acceleration_under_default_friction() {
 fn a_scripted_raider_ramps_at_the_authored_acceleration_under_default_friction() {
     let manager = manager_with_move(1);
     let scripted: HashSet<u64> = [2_u64].into_iter().collect();
-    let published = ramp(is_velocity_commanded, &manager, &scripted, &CombatSystem::default(), 400.0);
+    let published = ramp(velocity_commanded, &manager, &scripted, &HashMap::new(), 400.0);
     let entity_two = ramp_two(manager_no_intent(), &scripted);
     for (index, value) in entity_two.iter().enumerate().take(19) {
         assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-4,
@@ -142,7 +146,7 @@ fn ramp_two(manager: IntentManager, scripted: &HashSet<u64>) -> Vec<f32> {
     };
     let mut published = Vec::new();
     for _ in 0..20 {
-        damp_entities(0.3, &mut state.entities, |entity| is_velocity_commanded(&manager, scripted, &CombatSystem::default(), entity.id), dt);
+        damp_entities(0.3, &mut state.entities, |entity| velocity_commanded(&manager, scripted, &HashMap::new(), entity.id), dt);
         for entity in &mut state.entities {
             entity.vel = Some(movement::steer(entity.vel.unwrap(), pb::Vec2 { x: 400.0, y: 0.0 }, None, 400.0, 400.0, dt));
         }
@@ -163,8 +167,8 @@ fn an_engaged_pursuer_ramps_at_the_authored_acceleration_under_default_friction(
         pb::Entity { id: 2, entity_type_id: "fighter_v1".into(), owner_player_id: "b".into(),
             health: 100.0, pos: Some(pb::Vec2 { x: 300.0, y: 0.0 }), vel: Some(pb::Vec2 { x: 0.0, y: 0.0 }), ..Default::default() },
     ];
-    combat.tick(&mut entities, &pack, 0, dt);
-    assert!(combat.engaged_entity_ids().contains(&1), "entity 1 engages entity 2");
+    let engagements = combat.tick(&mut entities, &pack, 0, dt).engagements;
+    assert!(engagements.contains_key(&1), "entity 1 engages entity 2");
     let manager = manager_no_intent();
     let mut state = GameState {
         discovered_entities: Default::default(),
@@ -175,7 +179,7 @@ fn an_engaged_pursuer_ramps_at_the_authored_acceleration_under_default_friction(
     };
     let mut published = Vec::new();
     for _ in 0..20 {
-        damp_entities(0.3, &mut state.entities, |entity| is_velocity_commanded(&manager, &HashSet::new(), &combat, entity.id), dt);
+        damp_entities(0.3, &mut state.entities, |entity| velocity_commanded(&manager, &HashSet::new(), &engagements, entity.id), dt);
         let pursuit = state.entities[0].vel.unwrap();
         let next = movement::steer(pursuit, pb::Vec2 { x: 400.0, y: 0.0 }, None, 400.0, 400.0, dt);
         state.entities[0].vel = Some(next);
@@ -200,7 +204,7 @@ fn uncommanded_fragments_and_knockback_keep_their_damping() {
         entities: vec![entity(1, 0.0), entity(2, 0.0)],
     };
     state.entities[1].vel = Some(pb::Vec2 { x: 100.0, y: 0.0 });
-    damp_entities(0.3, &mut state.entities, |entity| is_velocity_commanded(&manager, &HashSet::new(), &CombatSystem::default(), entity.id), dt);
+    damp_entities(0.3, &mut state.entities, |entity| velocity_commanded(&manager, &HashSet::new(), &HashMap::new(), entity.id), dt);
     let fragment = state.entities[1].vel.unwrap().x;
     assert!((fragment - 100.0 * (-0.3f32 * dt).exp()).abs() < 1e-4,
         "an uncommanded fragment still damps: {fragment}");
@@ -219,13 +223,14 @@ fn canceled_move_coasts_at_the_authored_rate_without_a_floor() {
         generation: Default::default(),
     };
     let dt = 0.05;
-    let combat = CombatSystem::default();
     let scripted = HashSet::new();
     assert!(manager.finish(1).is_some());
     assert!(manager.active_intents().is_empty());
+    let mut combat = CombatSystem::default();
     for (speed, position) in [(70.0, 3.5), (50.0, 6.0), (30.0, 7.5), (10.0, 8.0), (0.0, 8.0)] {
         prepare_velocities(100.0, &mut state.entities, Some(&pack),
-            |entity| is_velocity_commanded(&manager, &scripted, &combat, entity.id), dt);
+            |entity| velocity_commanded(&manager, &scripted, &HashMap::new(), entity.id), dt);
+        combat.tick(&mut state.entities, &pack, state.tick, dt);
         manager.advance_ordinary_entities(&mut state, dt);
         assert_eq!(state.entities[0].pos.unwrap().x, position);
         assert_eq!(state.entities[0].vel.unwrap().x, speed);

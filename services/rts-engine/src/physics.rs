@@ -90,7 +90,10 @@ pub(crate) fn prepare_velocities(
             content.and_then(|pack| pack.get(&entity.entity_type_id)).filter(|def| def.speed > 0.0)
         } else { None };
         if let Some(def) = def {
-            if def.combat.is_none() || !crate::spawn_config::is_system_owner(&entity.owner_player_id) {
+            let combat_can_steer = entity.pos.is_some()
+                && entity.supply.as_ref().is_none_or(|supply| supply.operational)
+                && def.combat.as_ref().is_some_and(|profile| !profile.attacks.is_empty());
+            if !combat_can_steer {
                 crate::movement::MotionLimits::from(def).coast(entity, dt);
             }
         } else {

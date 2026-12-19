@@ -118,7 +118,7 @@ impl IntentManager {
             }
         }
     }
-    pub fn tick_sentries(&mut self, state: &mut GameState, engaged: &HashSet<u64>, dt: f32) {
+    pub fn tick_sentries(&mut self, state: &mut GameState, engaged: impl Fn(u64) -> bool, dt: f32) {
         if dt <= 0.0 {
             return;
         }
@@ -134,7 +134,7 @@ impl IntentManager {
                         && entity.health > 0.0
                 }) else { return false; };
                 if suspended {
-                    if !engaged.contains(&entity.id) {
+                    if !engaged(entity.id) {
                         if let Some(def) = types.get(&entity.entity_type_id) {
                             MotionLimits::from(def).coast(entity, dt);
                         }
@@ -578,7 +578,7 @@ mod tests {
         assert!(manager.move_orders_for_snapshot().is_empty());
         assert!(manager.follow_targets(&mut state, 10.0, 1.0).is_empty());
         assert_eq!(state.entities[0].pos, Some(origin));
-        manager.tick_sentries(&mut state, &HashSet::new(), 1.0);
+        manager.tick_sentries(&mut state, |_| false, 1.0);
         assert_eq!(state.entities[0].pos, Some(destination));
         assert_eq!(manager.sentries[0].route.as_ref().unwrap().destination(), Some(origin));
     }
@@ -589,7 +589,7 @@ mod tests {
         manager.default_speed = 90.0;
         let slots = manager.sentries[0].slots.clone();
         for (tick, expected_speed) in [20.0, 40.0, 60.0, 80.0].into_iter().enumerate() {
-            manager.tick_sentries(&mut state, &HashSet::new(), 0.05);
+            manager.tick_sentries(&mut state, |_| false, 0.05);
             let order = &manager.sentries[0];
             assert_eq!(order.phase, pb::SentryPhase::Patrolling as i32);
             assert_eq!(order.anchor_speed, expected_speed);
@@ -611,7 +611,7 @@ mod tests {
             .join("../../packages/content/entities.yaml")).unwrap();
         manager.entity_types = pack.entity_types;
         manager.sentries[0].route.as_mut().unwrap().waypoints[1].x = 200.0;
-        for _ in 0..3 { manager.tick_sentries(&mut state, &HashSet::new(), 0.05); }
+        for _ in 0..3 { manager.tick_sentries(&mut state, |_| false, 0.05); }
         let checkpoint = pb::Snapshot { sentry_orders: manager.sentries.clone(), entities: state.entities.clone(), ..Default::default() };
         let mut decoded = pb::Snapshot::decode(checkpoint.encode_to_vec().as_slice()).unwrap();
         let saved = decoded.sentry_orders.remove(0);
@@ -620,8 +620,8 @@ mod tests {
         restored.entity_types = manager.entity_types.clone();
         restored_state.entities = decoded.entities;
         restored.sentries = vec![recover_sentry_order(saved, &restored_state.entities, &restored.entity_types).unwrap()];
-        manager.tick_sentries(&mut state, &HashSet::new(), 0.05);
-        restored.tick_sentries(&mut restored_state, &HashSet::new(), 0.05);
+        manager.tick_sentries(&mut state, |_| false, 0.05);
+        restored.tick_sentries(&mut restored_state, |_| false, 0.05);
         assert_eq!(restored_state.entities, state.entities);
         assert_eq!(restored.sentries, manager.sentries);
         assert_eq!(restored.sentries[0].anchor_speed, 80.0);
@@ -631,7 +631,7 @@ mod tests {
         assert_eq!(old.anchor_speed, 0.0);
         restored_state.entities = checkpoint.entities;
         restored.sentries = vec![recover_sentry_order(old, &restored_state.entities, &restored.entity_types).unwrap()];
-        restored.tick_sentries(&mut restored_state, &HashSet::new(), 0.05);
+        restored.tick_sentries(&mut restored_state, |_| false, 0.05);
         assert_eq!(restored.sentries[0].anchor_speed, 20.0);
         assert_eq!(restored.sentries[0].anchor.unwrap().x, 7.0);
     }
@@ -647,7 +647,7 @@ mod tests {
         manager.follow_targets(&mut state, 10.0, 0.05);
         manager.advance_ordinary_entities(&mut state, 0.05);
         assert_eq!(state.entities[0].pos.unwrap().x, 0.0);
-        manager.tick_sentries(&mut state, &HashSet::from([1]), 0.05);
+        manager.tick_sentries(&mut state, |id| id == 1, 0.05);
         assert_eq!(state.entities[0].pos.unwrap().x, 0.4);
         assert_eq!(state.entities[0].vel.unwrap().x, 8.0);
         assert_eq!(manager.sentries[0].phase, pb::SentryPhase::Engaged as i32);

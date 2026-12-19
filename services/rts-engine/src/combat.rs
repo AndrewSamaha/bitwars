@@ -5,13 +5,11 @@ use std::collections::{HashMap, HashSet};
 use crate::content::{AttackDef, AttackType, ContentPack, NearEnemyStrategy};
 use crate::pb::{Entity, ProjectileState, Vec2};
 use crate::spatial::{SpatialIndex, CELL_SIZE};
-use crate::spawn_config::is_system_owner;
 
 #[derive(Default)]
 pub struct CombatSystem {
     next_attack_tick: HashMap<(u64, String), u64>,
     return_positions: HashMap<u64, Vec2>,
-    engaged_entity_ids: std::collections::HashSet<u64>,
 }
 
 impl CombatSystem {
@@ -30,17 +28,17 @@ impl CombatSystem {
             .collect();
     }
 
-    pub fn engaged_entity_ids(&self) -> &std::collections::HashSet<u64> {
-        &self.engaged_entity_ids
-    }
-
-    pub(crate) fn controls_velocity(&self, id: u64) -> bool {
-        self.engaged_entity_ids.contains(&id) || self.return_positions.contains_key(&id)
-    }
-
     pub fn cancel_return(&mut self, entity_id: u64) -> bool {
         self.return_positions.remove(&entity_id).is_some()
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CombatOrder {
+    Idle,
+    Stationary,
+    Moving,
+    Formation,
 }
 
 pub struct CombatTick {
@@ -203,6 +201,24 @@ impl CombatSystem {
         scripted_entity_ids: &HashSet<u64>, leashes: &HashMap<u64, (Vec2, f32)>,
         moving_entity_ids: &HashSet<u64>, maintained_entity_ids: &HashSet<u64>,
     ) -> CombatTick {
+        self.tick_with_current_orders(entities, content, tick, dt, scripted_targets, scripted_entity_ids, leashes, |id| {
+            if maintained_entity_ids.contains(&id) {
+                CombatOrder::Formation
+            } else if moving_entity_ids.contains(&id) {
+                CombatOrder::Moving
+            } else if commanded_entity_ids.contains(&id) {
+                CombatOrder::Stationary
+            } else {
+                CombatOrder::Idle
+            }
+        })
+    }
+
+    pub(crate) fn tick_with_current_orders(
+        &mut self, entities: &mut [Entity], content: &ContentPack, tick: u64, dt: f32,
+        scripted_targets: &HashMap<u64, u64>, scripted_entity_ids: &HashSet<u64>,
+        leashes: &HashMap<u64, (Vec2, f32)>, order_for: impl Fn(u64) -> CombatOrder,
+    ) -> CombatTick {
         if dt <= 0.0 {
             return CombatTick {
                 dead_entity_ids: Vec::new(),
@@ -261,13 +277,14 @@ impl CombatSystem {
             if attacker.projectile.is_some() {
                 continue;
             }
-            if commanded_entity_ids.contains(&attacker.id) {
+            let order = order_for(attacker.id);
+            if matches!(order, CombatOrder::Moving | CombatOrder::Stationary) {
                 self.return_positions.remove(&attacker.id);
             }
             if attacker.owner_player_id.is_empty()
                 || attacker.supply.as_ref().is_some_and(|s| !s.operational)
                 || attacker.health <= 0.0
-                || (commanded_entity_ids.contains(&attacker.id) && !moving_entity_ids.contains(&attacker.id))
+                || order == CombatOrder::Stationary
             {
                 continue;
             }
@@ -282,18 +299,17 @@ impl CombatSystem {
             }
             let Some(pos) = attacker.pos else { continue; };
             let limits = MotionLimits::from(definition);
+            let scripted = scripted_entity_ids.contains(&attacker.id);
             let idle_approach = profile.on_near_enemy_strategy == NearEnemyStrategy::Approach
-                && !commanded_entity_ids.contains(&attacker.id)
-                && !moving_entity_ids.contains(&attacker.id)
-                && !maintained_entity_ids.contains(&attacker.id)
-                && !scripted_entity_ids.contains(&attacker.id)
+                && order == CombatOrder::Idle
+                && !scripted
                 && !leashes.contains_key(&attacker.id);
             if !idle_approach {
                 self.return_positions.remove(&attacker.id);
             }
-            let ordered_movement = moving_entity_ids.contains(&attacker.id);
+            let ordered_movement = order == CombatOrder::Moving;
             let acquisition_sq = profile.acquisition_range.max(0.0).powi(2);
-            let target = if scripted_entity_ids.contains(&attacker.id) {
+            let target = if scripted {
                 scripted_targets
                     .get(&attacker.id)
                     .and_then(|target_id| target_by_id.get(target_id))
@@ -346,10 +362,8 @@ impl CombatSystem {
                         continue;
                     }
                 }
-                if (is_system_owner(&attacker.owner_player_id) || self.engaged_entity_ids.contains(&attacker.id))
-                    && !ordered_movement
-                    && !scripted_entity_ids.contains(&attacker.id)
-                    && !maintained_entity_ids.contains(&attacker.id)
+                if order == CombatOrder::Idle && !scripted && !leashes.contains_key(&attacker.id)
+                    && attacker.vel.is_some_and(|velocity| velocity != Vec2::default())
                 {
                     limits.coast(attacker, dt);
                 }
@@ -389,7 +403,9 @@ impl CombatSystem {
                 ordered_movement,
             ) {
                 let origin = Vec2 { x: pos.x, y: pos.y };
-                if !ordered_movement { hold_position(attacker); }
+                if !ordered_movement && attacker.vel.is_some_and(|velocity| velocity != Vec2::default()) {
+                    limits.coast(attacker, dt);
+                }
                 let next_tick = self
                     .next_attack_tick
                     .get(&(attacker.id, attack.id.clone()))
@@ -480,8 +496,6 @@ impl CombatSystem {
             }
         }
 
-        self.engaged_entity_ids.clear();
-        self.engaged_entity_ids.extend(engagements.keys().copied());
         let destructions = apply_damage(entities, &damage_by_target);
         let dead: Vec<_> = destructions.iter().map(|death| death.victim.id).collect();
         self.forget_destroyed(&dead);
@@ -1619,14 +1633,14 @@ mod tests {
     }
 
     #[test]
-    fn player_combatant_preserves_velocity_when_no_hostile_is_nearby() {
+    fn idle_player_combatant_coasts_when_no_hostile_is_nearby() {
         let pack = content();
         let mut entities = vec![entity(1, "raider", "player-a", 0.0, 20.0)];
         entities[0].vel = Some(Vec2 { x: 7.0, y: -3.0 });
 
         CombatSystem::default().tick(&mut entities, &pack, 0, 1.0);
 
-        assert_eq!(entities[0].vel, Some(Vec2 { x: 7.0, y: -3.0 }));
+        assert_eq!(entities[0].vel, Some(Vec2::default()));
     }
 
     #[test]

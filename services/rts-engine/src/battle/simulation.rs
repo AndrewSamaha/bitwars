@@ -185,7 +185,7 @@ impl<'a> Battle<'a> {
             before[e.id as usize - 1] = e.pos.unwrap();
         }
         crate::physics::prepare_velocities(self.friction, &mut self.entities, Some(self.pack),
-            |entity| self.combat.controls_velocity(entity.id), self.dt);
+            |_| false, self.dt);
         let combat = self.combat.tick(&mut self.entities, self.pack, u64::from(replay_tick - 1), self.dt);
         self.events.extend(combat.laser_shots.into_iter().map(|s| Event::Laser {
             attacker: s.attacker_id, target: s.target_id, from: [s.origin.x, s.origin.y], to: [s.target.x, s.target.y],

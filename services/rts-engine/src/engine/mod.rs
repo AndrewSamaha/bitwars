@@ -1374,7 +1374,7 @@ mod radiation_tests {
         let current = GameState { entities, ..previous.clone() };
         let delta = compute_delta(&previous, &current,
             &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(),
-            0.0, 0.0, &HashMap::new(), &HashSet::new());
+            0.0, &HashMap::new(), &HashSet::new());
         assert_eq!(delta.removed_entity_ids, vec![42]);
         assert!(should_publish_delta(&delta));
         let mut entities = current.entities;
@@ -1492,20 +1492,26 @@ pub struct Engine {
     prev_combat_effect_ui_state_by_entity: HashMap<u64, CombatEffectUiState>,
     combat: CombatSystem,
     raider_script: RaiderScript,
-    scripted_entity_ids: HashSet<u64>,
     scenario_runtime: scenario::ScenarioRuntime,
     loaded_scenario: Option<(scenario::Scenario, std::collections::BTreeMap<String, String>)>,
 }
 
-fn is_velocity_commanded(
-    intents: &IntentManager,
-    scripted: &HashSet<u64>,
-    combat: &CombatSystem,
-    entity_id: u64,
-) -> bool {
-    intents.is_commanded(entity_id)
-        || scripted.contains(&entity_id)
-        || combat.controls_velocity(entity_id)
+fn prepare_tick_velocities(
+    cfg: &GameConfig, state: &mut GameState, intents: &IntentManager,
+    content: Option<&ContentPack>, commands: &NpcCommands, dt: f32,
+) {
+    prepare_velocities(cfg.friction, &mut state.entities, content,
+        |entity| intents.is_commanded(entity.id) || commands.scripted_entity_ids.contains(&entity.id), dt);
+}
+
+fn tick_combat_with_orders(
+    combat: &mut CombatSystem, intents: &IntentManager, state: &mut GameState,
+    content: &ContentPack, dt: f32, commands: &NpcCommands,
+) -> crate::combat::CombatTick {
+    let escort_leashes = intents.escort_combat_leashes(state);
+    combat.tick_with_current_orders(&mut state.entities, content, state.tick, dt,
+        &commands.target_by_entity, &commands.scripted_entity_ids, &escort_leashes,
+        |id| intents.combat_order(id))
 }
 
 fn hold_position(entity: &mut pb::Entity) {
@@ -1743,7 +1749,7 @@ mod kinetic_engine_tests {
         let mut delta = compute_delta(
             &previous, &state,
             &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(),
-            0.0, 0.0, &HashMap::new(), &HashSet::new(),
+            0.0, &HashMap::new(), &HashSet::new(),
         );
         apply_kinetic_sweep(&mut delta, outcome);
         let published = delta.kinetic_removals.iter().find(|removal| removal.entity_id == 2)
@@ -1778,7 +1784,7 @@ mod kinetic_engine_tests {
             let mut casualty_tick = None;
             for tick in 0..180 {
                 prepare_velocities(cfg.friction, &mut live.entities, Some(&content),
-                    |entity| live_combat.controls_velocity(entity.id), dt);
+                    |_| false, dt);
                 let mut instant = live_combat.tick(&mut live.entities, &content, tick, dt);
                 live.entities.retain(|e| !instant.dead_entity_ids.contains(&e.id));
                 let motion = begin_combat_motion(&live, Some(&content), dt, &HashMap::new());
@@ -3142,7 +3148,6 @@ impl Engine {
                     prev_combat_effect_ui_state_by_entity: HashMap::new(),
                     combat: CombatSystem::default(),
                     raider_script: RaiderScript::new()?,
-                    scripted_entity_ids: HashSet::new(),
                     scenario_runtime: Default::default(),
                     loaded_scenario: None,
                 };
@@ -3474,7 +3479,6 @@ impl Engine {
             prev_combat_effect_ui_state_by_entity: HashMap::new(),
             combat: CombatSystem::default(),
             raider_script: RaiderScript::new()?,
-            scripted_entity_ids: HashSet::new(),
             scenario_runtime: Default::default(),
             loaded_scenario: None,
         };
@@ -4503,16 +4507,12 @@ impl Engine {
         }
     }
 
-    fn record_scripted_entities(&mut self, commands: &NpcCommands) {
-        self.scripted_entity_ids.clear();
-        self.scripted_entity_ids.extend(commands.scripted_entity_ids.iter().copied());
-    }
-
     fn apply_autonomous_combat(
         &mut self,
         dt: f32,
         commands: &NpcCommands,
     ) -> crate::combat::CombatTick {
+        prepare_tick_velocities(&self.cfg, &mut self.state, &self.intents, self.content.as_ref(), commands, dt);
         let Some(content) = self.content.as_ref() else {
             return crate::combat::CombatTick {
                 dead_entity_ids: Vec::new(),
@@ -4523,27 +4523,8 @@ impl Engine {
                 engagements: HashMap::new(),
             };
         };
-        let mut sentry_members = self.intents.sentry_member_ids().clone();
-        sentry_members.extend(self.intents.escort_member_ids().iter().copied());
-        let escort_leashes = self.intents.escort_combat_leashes(&self.state);
-        let commanded_entity_ids: HashSet<u64> = self.intents.active_intents().keys()
-            .filter(|id| !sentry_members.contains(id)).copied().collect();
-        let moving_entity_ids: HashSet<u64> = self.intents.active_intents().iter()
-            .filter(|(id, active)| !sentry_members.contains(id)
-                && matches!(active.action.exec.as_ref(), Some(pb::action_state::Exec::Move(_))))
-            .map(|(id, _)| *id).collect();
-        let outcome = self.combat.tick_with_ordered_movement(
-            &mut self.state.entities,
-            content,
-            self.state.tick,
-            dt,
-            &commanded_entity_ids,
-            &commands.target_by_entity,
-            &commands.scripted_entity_ids,
-            &escort_leashes,
-            &moving_entity_ids,
-            &sentry_members,
-        );
+        let outcome = tick_combat_with_orders(&mut self.combat, &self.intents, &mut self.state,
+            content, dt, commands);
         self.update_combat_effect_states(&outcome.dismantling);
         self.remove_combat_casualties(&outcome.dead_entity_ids);
         outcome
@@ -4560,7 +4541,7 @@ impl Engine {
         }
     }
 
-    async fn advance_combat_motion(&mut self, dt: f32, mut spawns: Vec<pb::Entity>) -> Result<KineticSweep> {
+    async fn advance_combat_motion(&mut self, dt: f32, mut spawns: Vec<pb::Entity>, engagements: &HashMap<u64, u64>) -> Result<KineticSweep> {
         let motion = begin_combat_motion(
             &self.state,
             self.content.as_ref(),
@@ -4570,7 +4551,7 @@ impl Engine {
         self.cancel_invalid_escorts(Some(dt)).await?;
         self.intents.advance_ordinary_entities(&mut self.state, dt);
         self.advance_convoys(dt).await?;
-        self.intents.tick_sentries(&mut self.state, self.combat.engaged_entity_ids(), dt);
+        self.intents.tick_sentries(&mut self.state, |id| engagements.contains_key(&id), dt);
         self.intents.tick_escorts(&mut self.state, dt);
 
         Ok(finish_combat_motion(
@@ -5296,8 +5277,14 @@ impl Engine {
     ) -> (&'static str, f32, Option<u64>) {
         let distance = Self::distance_sq(collector.x, collector.y, node.x, node.y).sqrt();
         if let Some(entity) = collection_entity_mut(entities, collector.id, by_id) {
+            let mut travel_max = node.max_effective_distance;
+            if distance >= travel_max && travel_max > node.min_effective_distance && def.speed > 0.0 {
+                let scale = collector.x.abs().max(collector.y.abs()).max(travel_max);
+                let inset = (movement::floor_speed(def.speed) * dt).max(4.0 * f32::EPSILON * scale);
+                travel_max = (travel_max - inset).max(node.min_effective_distance);
+            }
             Self::drive_velocity_to_band(entity, def, pb::Vec2 { x: node.x, y: node.y },
-                node.min_effective_distance, node.max_effective_distance, dt);
+                node.min_effective_distance, travel_max, dt);
         }
         if distance < node.min_effective_distance || distance > node.max_effective_distance {
             return (COLLECTOR_ACTIVITY_MOVING_TO_SOURCE, 0.0, active);
@@ -5853,13 +5840,6 @@ impl Engine {
         states
     }
 
-    fn prepare_tick_velocities(&mut self, dt: f32) {
-        self.intents.refresh_formation_members(self.state.tick);
-        let Engine { cfg, state, intents, scripted_entity_ids, combat, content, .. } = self;
-        prepare_velocities(cfg.friction, &mut state.entities, content.as_ref(),
-            |entity| is_velocity_commanded(intents, scripted_entity_ids, combat, entity.id), dt);
-    }
-
     pub async fn run_one_tick(&mut self) -> Result<()> {
         if !self.process_scenario_controls().await? { return Ok(()); }
         let dt = 1.0 / self.cfg.tps as f32;
@@ -5908,7 +5888,6 @@ impl Engine {
         self.intents.prune_sentries();
         self.intents.prune_escorts();
         self.cancel_invalid_escorts(None).await?;
-        self.prepare_tick_velocities(dt);
         let finished =
             self.intents
                 .follow_targets(&mut self.state, self.cfg.default_entity_speed, dt);
@@ -5932,7 +5911,6 @@ impl Engine {
             }
         }
         let npc_commands = self.apply_raider_ai();
-        self.record_scripted_entities(&npc_commands);
         let combat = self.apply_autonomous_combat(dt, &npc_commands);
         self.intents.prepare_sentries(&combat.engagements, dt);
         self.intents.prepare_escorts(&combat.engagements);
@@ -5946,7 +5924,7 @@ impl Engine {
         let starvation_damage = self.maintain_depot_operations(dt).await;
         self.advance_builds(dt).await;
         self.advance_research(dt).await;
-        let kinetic_sweep = self.advance_combat_motion(dt, combat.projectile_spawns).await?;
+        let kinetic_sweep = self.advance_combat_motion(dt, combat.projectile_spawns, &combat.engagements).await?;
         self.finish_kinetic_sweep(&kinetic_sweep).await;
         let radiation_source_by_victim = self.apply_radiation_damage(dt);
         let radiation_damaged_entities: HashSet<u64> = radiation_source_by_victim.keys().copied().collect();
@@ -5989,7 +5967,6 @@ impl Engine {
             &self.prev_combat_effect_ui_state_by_entity,
             &self.combat_effect_ui_state_by_entity,
             self.cfg.eps_pos,
-            self.cfg.eps_vel,
             &starvation_damage,
             &radiation_damaged_entities,
         );
@@ -6144,7 +6121,6 @@ impl Engine {
             self.intents.prune_sentries();
             self.intents.prune_escorts();
             self.cancel_invalid_escorts(None).await?;
-            self.prepare_tick_velocities(dt);
             let finished =
                 self.intents
                     .follow_targets(&mut self.state, self.cfg.default_entity_speed, dt);
@@ -6197,7 +6173,6 @@ impl Engine {
                 "raider_ai",
                 &mut phase_started,
             );
-            self.record_scripted_entities(&npc_commands);
             let combat = self.apply_autonomous_combat(dt, &npc_commands);
             self.intents.prepare_sentries(&combat.engagements, dt);
             self.intents.prepare_escorts(&combat.engagements);
@@ -6247,7 +6222,7 @@ impl Engine {
                 "economy",
                 &mut phase_started,
             );
-            let kinetic_sweep = self.advance_combat_motion(dt, combat.projectile_spawns).await?;
+            let kinetic_sweep = self.advance_combat_motion(dt, combat.projectile_spawns, &combat.engagements).await?;
             self.finish_kinetic_sweep(&kinetic_sweep).await;
             record_tick_phase(
                 phase_durations.as_mut(),
@@ -6308,7 +6283,6 @@ impl Engine {
                 &self.prev_combat_effect_ui_state_by_entity,
                 &self.combat_effect_ui_state_by_entity,
                 self.cfg.eps_pos,
-                self.cfg.eps_vel,
                 &starvation_damage,
                 &radiation_damaged_entities,
             );
@@ -7768,7 +7742,7 @@ mod jettison_tests {
         assert_eq!(intents.active_intents()[&1].metadata.intent_id, metadata.intent_id);
         let delta = compute_delta(&previous, &current,
             &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(),
-            0.0, 0.0, &HashMap::new(), &HashSet::new());
+            0.0, &HashMap::new(), &HashSet::new());
         let decoded = pb::Delta::decode(delta.encode_to_vec().as_slice()).unwrap();
         let update = decoded.updates.iter().find(|update| update.id == 1).unwrap();
         assert!(update.resources.as_ref().unwrap().resources.is_empty());
