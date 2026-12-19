@@ -34,19 +34,21 @@ const tests = `
     }
     #[test]
     fn correction_route_steers_to_next_waypoint_when_entering_inside_radius() {
-        let (mut manager, mut state) = fixture();
-        manager.default_speed = 90.0;
-        manager.edit_move_route(1, point(-40.0), &[], pb::IntentPolicy::Append).unwrap().unwrap();
-        state.entities[0].pos = Some(point(10.5));
-        state.entities[0].vel = Some(point(10.0));
-        if let Some(pb::action_state::Exec::Move(mov)) = manager.current_action.get_mut(&1).unwrap().action.exec.as_mut() {
-            mov.target.as_mut().unwrap().stop_radius = 1.0;
+        for (target, expected_speed, expected_position) in [(-40.0, -10.0, 10.0), (9.45, -2.0, 10.45)] {
+            let (mut manager, mut state) = fixture();
+            manager.default_speed = 90.0;
+            manager.edit_move_route(1, point(target), &[], pb::IntentPolicy::Append).unwrap().unwrap();
+            state.entities[0].pos = Some(point(10.5));
+            state.entities[0].vel = Some(point(10.0));
+            if let Some(pb::action_state::Exec::Move(mov)) = manager.current_action.get_mut(&1).unwrap().action.exec.as_mut() {
+                mov.target.as_mut().unwrap().stop_radius = 1.0;
+            }
+            assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+            assert_eq!(manager.move_routes[&1].next_waypoint_index, 1);
+            assert_eq!(state.entities[0].vel, Some(point(expected_speed)));
+            manager.advance_ordinary_entities(&mut state, 0.05);
+            assert_eq!(state.entities[0].pos, Some(point(expected_position)));
         }
-        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
-        assert_eq!(manager.move_routes[&1].next_waypoint_index, 1);
-        assert_eq!(state.entities[0].vel, Some(point(-10.0)));
-        manager.advance_ordinary_entities(&mut state, 0.05);
-        assert_eq!(state.entities[0].pos, Some(point(10.0)));
     }
 
     #[test]

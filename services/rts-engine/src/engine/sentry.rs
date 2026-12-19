@@ -161,7 +161,7 @@ impl IntentManager {
                 route,
                 slots: &order.slots,
             }
-            .step(
+            .step_with_sweep(
                 &mut state.entities,
                 command,
                 |entity| {
@@ -170,6 +170,7 @@ impl IntentManager {
                         .map_or_else(|| MotionLimits::fallback(fallback), MotionLimits::from)
                 },
                 dt,
+                |id, motion| { self.clamped_move_motions.insert(id, motion); },
             );
             match progress {
                 FormationProgress::Ready => order.phase = pb::SentryPhase::Patrolling as i32,

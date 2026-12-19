@@ -1669,7 +1669,7 @@ mod kinetic_engine_tests {
         let motion = begin_combat_motion(state, Some(content), dt, &HashMap::new());
         integrate(&cfg, state, dt);
         finish_combat_motion(
-            state, Some(content), combat, &motion, dt, spawns, collectors,
+            state, Some(content), combat, &motion, &HashMap::new(), dt, spawns, collectors,
         )
     }
 
@@ -1790,7 +1790,7 @@ mod kinetic_engine_tests {
                 let motion = begin_combat_motion(&live, Some(&content), dt, &HashMap::new());
                 advance_entities(&mut live.entities, dt);
                 let kinetic = finish_combat_motion(&mut live, Some(&content), &mut live_combat,
-                    &motion, dt, &mut instant.projectile_spawns, &mut HashMap::new());
+                    &motion, &HashMap::new(), dt, &mut instant.projectile_spawns, &mut HashMap::new());
                 sandbox.step(tick as u32 + 1).unwrap();
                 assert_eq!(sandbox.entities, live.entities, "{cause}, step {tick}");
                 if cause == "kinetic" && tick == 0 {
@@ -1904,7 +1904,7 @@ mod kinetic_engine_tests {
         integrate(&cfg, &mut state, 1.0);
 
         let outcome = finish_combat_motion(
-            &mut state, Some(&content), &mut combat, &motion, 1.0,
+            &mut state, Some(&content), &mut combat, &motion, &HashMap::new(), 1.0,
             &mut Vec::new(), &mut HashMap::new(),
         );
 
@@ -1915,7 +1915,7 @@ mod kinetic_engine_tests {
             "impact point lands just outside max(sensor range, visibility range), got {distance}");
         assert!(distance > 1_000.0);
         let sensors = discovery::ImpactSensors::new(
-            &state, &content, &motion.starts, &motion.clamped_moves);
+            &state, &content, &motion.starts, &HashMap::new());
         assert!(!sensors.witnesses(impact, 1_000.0).contains("alice"),
             "impact-time coverage alone does not reach the impact");
         assert!(!sensors.witnesses(impact, (distance - 0.75) as f32).contains("alice"),
@@ -2511,7 +2511,6 @@ fn advance_kinetic_motion(
 struct CombatMotion {
     swept: bool,
     starts: HashMap<u64, pb::Vec2>,
-    clamped_moves: HashMap<u64, crate::combat::ClampedMove>,
 }
 
 fn begin_combat_motion(
@@ -2523,12 +2522,11 @@ fn begin_combat_motion(
     let swept = dt > 0.0 && content.is_some()
         && state.entities.iter().any(|entity| entity.projectile.is_some());
     if !swept {
-        return CombatMotion { swept, starts: HashMap::new(), clamped_moves: HashMap::new() };
+        return CombatMotion { swept, starts: HashMap::new() };
     }
     CombatMotion {
         swept,
         starts: combat_motion_starts(&state.entities, clamped_moves),
-        clamped_moves: clamped_moves.clone(),
     }
 }
 
@@ -2537,13 +2535,14 @@ fn finish_combat_motion(
     content: Option<&ContentPack>,
     combat: &mut CombatSystem,
     motion: &CombatMotion,
+    clamped_moves: &HashMap<u64, crate::combat::ClampedMove>,
     dt: f32,
     spawns: &mut Vec<pb::Entity>,
     collector_ui_state: &mut HashMap<u64, CollectorUiState>,
 ) -> KineticSweep {
     if let Some(content) = content.filter(|_| motion.swept) {
         advance_kinetic_motion(
-            state, content, combat, &motion.starts, &motion.clamped_moves, dt,
+            state, content, combat, &motion.starts, clamped_moves, dt,
             spawns, collector_ui_state,
         )
     } else {
@@ -4559,6 +4558,7 @@ impl Engine {
             self.content.as_ref(),
             &mut self.combat,
             &motion,
+            self.intents.clamped_move_motions(),
             dt,
             &mut spawns,
             &mut self.collector_ui_state_by_entity,
@@ -5278,7 +5278,7 @@ impl Engine {
         let distance = Self::distance_sq(collector.x, collector.y, node.x, node.y).sqrt();
         if let Some(entity) = collection_entity_mut(entities, collector.id, by_id) {
             let mut travel_max = node.max_effective_distance;
-            if distance >= travel_max && travel_max > node.min_effective_distance && def.speed > 0.0 {
+            if distance == travel_max && travel_max > node.min_effective_distance && def.speed > 0.0 {
                 let scale = collector.x.abs().max(collector.y.abs()).max(travel_max);
                 let inset = (movement::floor_speed(def.speed) * dt).max(4.0 * f32::EPSILON * scale);
                 travel_max = (travel_max - inset).max(node.min_effective_distance);

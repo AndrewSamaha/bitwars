@@ -60,7 +60,7 @@ pub struct IntentManager {
     pub(super) move_route_last_cmd: HashMap<u64, Vec<u8>>,
     pub(super) move_routes: HashMap<u64, pb::NavigationRoute>,
     pub(super) changed_move_routes: std::collections::HashSet<u64>,
-    clamped_move_motions: HashMap<u64, crate::combat::ClampedMove>,
+    pub(super) clamped_move_motions: HashMap<u64, crate::combat::ClampedMove>,
     pub(super) entity_types: HashMap<String, EntityTypeDef>,
     default_stop_radius: f32,
     pub(super) default_speed: f32,

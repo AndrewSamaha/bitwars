@@ -325,7 +325,9 @@ impl IntentManager {
                 route,
                 slots: &order.slots,
             }
-            .step(&mut state.entities, command, limits_for, dt);
+            .step_with_sweep(&mut state.entities, command, limits_for, dt, |id, motion| {
+                self.clamped_move_motions.insert(id, motion);
+            });
             match progress {
                 FormationProgress::Ready => {
                     order.traveling = true;

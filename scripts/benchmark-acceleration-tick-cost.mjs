@@ -40,7 +40,7 @@ for (const [label, sha] of [["original", original], ["prior", prior], ["correcte
   if (!engineModule.includes("mod tick_cost_bench;")) {
     writeFileSync(module, `${engineModule}\n#[cfg(test)]\n#[allow(unexpected_cfgs)]\nmod tick_cost_bench;\n`);
   }
-  const env = { ...process.env, CARGO_TARGET_DIR: resolve(target, "acceleration-benchmark-build"), TICK_COST_LABEL: label };
+  const env = { ...process.env, CARGO_TARGET_DIR: resolve(target, `acceleration-benchmark-${label}`), TICK_COST_LABEL: label };
   console.log(`${label}: ${sha}`);
   const result = run("cargo", ["test", "--locked", "--release", "-p", "rts-engine", "--lib",
     "offline_tick_cost", "--", "--ignored", "--nocapture"], checkout, env, resolve(dir, `${label}.log`));

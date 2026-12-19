@@ -1,4 +1,5 @@
 use super::navigation::steer_route;
+use crate::combat::ClampedMove;
 use crate::movement::{self, Approach, MotionLimits};
 use crate::pb;
 
@@ -136,12 +137,24 @@ pub(super) struct FormationMover<'a> {
 }
 
 impl FormationMover<'_> {
+    #[cfg(test)]
     pub fn step(
         &mut self,
         entities: &mut [pb::Entity],
         command: FormationCommand,
         limits_for: impl Fn(&pb::Entity) -> MotionLimits,
         dt: f32,
+    ) -> FormationProgress {
+        self.step_with_sweep(entities, command, limits_for, dt, |_, _| {})
+    }
+
+    pub fn step_with_sweep(
+        &mut self,
+        entities: &mut [pb::Entity],
+        command: FormationCommand,
+        limits_for: impl Fn(&pb::Entity) -> MotionLimits,
+        dt: f32,
+        mut on_clamp: impl FnMut(u64, ClampedMove),
     ) -> FormationProgress {
         if self.slots.is_empty() || !finite(*self.anchor) || !dt.is_finite() || dt <= 0.0 {
             return FormationProgress::Unavailable;
@@ -210,7 +223,9 @@ impl FormationMover<'_> {
             let entity = entities.iter_mut().find(|entity| entity.id == slot.entity_id).unwrap();
             let target = translated(*self.anchor, slot.offset.unwrap());
             let limits = limits_for(entity);
-            at_slots &= follow_slot(entity, target, keep_moving, limits, dt, travel_dt).unwrap_or(false);
+            let slot_step = follow_slot(entity, target, keep_moving, limits, dt, travel_dt);
+            at_slots &= slot_step.is_some_and(|(arrived, _)| arrived);
+            if let Some((_, Some(motion))) = slot_step { on_clamp(entity.id, motion); }
         }
         match (progress, at_slots) {
             (FormationProgress::Ready, false) => FormationProgress::Assembling,
@@ -227,7 +242,7 @@ pub(super) fn follow_slot(
     limits: MotionLimits,
     dt: f32,
     travel_dt: f32,
-) -> Option<bool> {
+) -> Option<(bool, Option<ClampedMove>)> {
     let from = entity.pos?;
     let approach = Approach::new(from, target, 0.0);
     let current = entity.vel.unwrap_or_default();
@@ -239,9 +254,14 @@ pub(super) fn follow_slot(
     let velocity = limits.steer(current, command, (!moving_slot).then_some(approach.remaining), dt);
     let arrival = approach.arrival_fraction(velocity, travel_dt);
     entity.vel = Some(velocity);
-    crate::physics::advance_entity(entity, travel_dt * arrival.unwrap_or(1.0));
+    let active_dt = travel_dt * arrival.unwrap_or(1.0);
+    crate::physics::advance_entity(entity, active_dt);
     if arrival.is_some() && !moving_slot { super::hold_position(entity); }
-    Some(arrival.is_some())
+    let stop = entity.pos.unwrap();
+    let motion = (active_dt < dt && from != stop).then(|| ClampedMove {
+        start: from, stop, fraction: f64::from(active_dt / dt),
+    });
+    Some((arrival.is_some(), motion))
 }
 
 pub(super) fn sync_member_targets(

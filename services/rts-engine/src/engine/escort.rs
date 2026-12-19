@@ -386,7 +386,8 @@ impl IntentManager {
                 let limits = self.entity_types.get(&entity.entity_type_id)
                     .map_or_else(|| MotionLimits::fallback(self.default_speed), MotionLimits::from);
                 let target = translated(anchor, desired_offset);
-                let Some(arrived) = follow_slot(entity, target, leader_moving, limits, dt, dt) else { continue; };
+                let Some((arrived, motion)) = follow_slot(entity, target, leader_moving, limits, dt, dt) else { continue; };
+                if let Some(motion) = motion { self.clamped_move_motions.insert(entity.id, motion); }
                 let next = entity.pos.unwrap();
                 if let Some(active) = self.current_action.get_mut(&slot.entity_id) {
                     if let Some(pb::action_state::Exec::Move(mov)) = active.action.exec.as_mut() {

@@ -224,8 +224,9 @@ fn measure_tick(
     #[cfg(not(any(accel_bench_original, accel_bench_prior)))]
     intents.tick_sentries(state, |id| result.engagements.contains_key(&id), DT);
     intents.tick_escorts(state, DT);
-    let sweep = super::finish_combat_motion(state, Some(pack), combat, &motion, DT,
-        &mut result.projectile_spawns, &mut HashMap::new());
+    let sweep = super::finish_combat_motion(state, Some(pack), combat, &motion,
+        #[cfg(not(any(accel_bench_original, accel_bench_prior)))] intents.clamped_move_motions(),
+        DT, &mut result.projectile_spawns, &mut HashMap::new());
     state.tick += 1;
     #[cfg(not(any(accel_bench_original, accel_bench_prior)))]
     let mut delta = crate::delta::compute_delta(&previous, state, &HashMap::new(), &HashMap::new(),
