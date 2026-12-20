@@ -375,7 +375,8 @@ mod tests {
         assert_eq!(frames[1]["hulls"][0][1].as_f64(), Some(1.0));
         assert_eq!(frames[2]["hulls"][0][1].as_f64(), Some(3.0));
         assert!(frames[3].get("hull_motion").is_none());
-        assert_eq!(frames[4]["hull_motion"][0], serde_json::json!([1, [5.0, 0.0], [5.0, 0.0], 1.0]));
+        assert!(frames[4].get("hull_motion").is_none());
+        assert_eq!(frames[5]["hull_motion"][0], serde_json::json!([1, [5.0, 0.0], [5.0, 0.0], 1.0]));
     }
 
     #[test]

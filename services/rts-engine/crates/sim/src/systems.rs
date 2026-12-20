@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::movement::{closing_step, steer, Vec2};
+use crate::movement::{arrival_fraction, steer, Vec2};
 use crate::state::{SerializableVec2, WorldState};
 use crate::{MotionTarget, SimEntityTypeDef};
 
@@ -31,18 +31,17 @@ pub fn tick_movement(
 
         let dx = target.x - pos.x;
         let dy = target.y - pos.y;
-        let dist_sq = dx * dx + dy * dy;
+        let dist = dx.hypot(dy);
         let stop_r = target.stop_radius;
-        let sr_sq = stop_r * stop_r;
 
-        if dist_sq <= sr_sq {
+
+        if dist <= stop_r {
             vel.x = 0.0;
             vel.y = 0.0;
             finished.push(entity.id);
             continue;
         }
 
-        let dist = dist_sq.sqrt();
         let dir_x = dx / dist;
         let dir_y = dy / dist;
         let effective_dist = dist - stop_r;
@@ -58,8 +57,7 @@ pub fn tick_movement(
         vel.x = steered.x;
         vel.y = steered.y;
 
-        let closing = closing_step(Vec2 { x: vel.x, y: vel.y }, Vec2 { x: dir_x, y: dir_y }, dt);
-        if closing >= effective_dist {
+        if arrival_fraction(Vec2 { x: dir_x, y: dir_y }, effective_dist, stop_r, steered, dt).is_some() {
             pos.x = target.x - dir_x * stop_r;
             pos.y = target.y - dir_y * stop_r;
             vel.x = 0.0;

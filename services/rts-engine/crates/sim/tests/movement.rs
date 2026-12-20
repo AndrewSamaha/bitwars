@@ -86,7 +86,7 @@ fn arrival_within_stop_radius() {
     }
 
     let tick = arrival_tick.expect("entity should arrive");
-    assert_eq!(tick, 4, "the reserved brake cap starts braking at the derived distance, so the ramp plus brake tail arrives at loop tick 4");
+    assert_eq!(tick, 6, "the discrete braking tail includes a final floor step");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -131,7 +131,10 @@ fn no_oscillation_near_boundary() {
     );
     let finished = engine.tick();
     engine.state.tick += 1;
-    assert!(finished.contains(&1), "the floor hold closes the last gap on the second tick");
+    assert!(finished.is_empty());
+    let finished = engine.tick();
+    engine.state.tick += 1;
+    assert_eq!(finished, [1], "the floor step closes the last gap on the third tick");
 
     let entity = engine.state.find_entity(1).unwrap();
     let pos = entity.pos.as_ref().unwrap();
@@ -215,6 +218,7 @@ fn replace_active_mid_move_no_residual() {
     );
 
     run_ticks(&mut engine, 50);
+    assert!(engine.motion_targets().is_empty());
     assert_eq!(world_hash(&engine), GOLDEN_REPLACE_MID_MOVE, "replace-mid-move golden hash");
 }
 
@@ -264,7 +268,7 @@ fn two_entities_same_target() {
 
     assert!(arrived[0], "entity 1 should arrive");
     assert!(arrived[1], "entity 2 should arrive");
-    assert_eq!(arrival_ticks, [Some(4), Some(4)], "equal distances arrive on the same tick under the reserved brake cap");
+    assert_eq!(arrival_ticks, [Some(6), Some(6)], "equal distances arrive on the same tick under the reserved brake cap");
 
     for id in [1, 2] {
         let entity = engine.state.find_entity(id).unwrap();
@@ -344,16 +348,16 @@ fn per_entity_type_speed() {
         ft * 2 < st,
         "the ramp compresses the arrival ratio while preserving the ordering: fast={ft}, slow={st}"
     );
-    assert_eq!((ft, st), (13, 34), "the reserved brake cap shortens each approach, so these speeds arrive at tick 13 and 34");
+    assert_eq!((ft, st), (15, 35), "each type brakes at its authored rate");
 
     run_ticks(&mut engine, 10);
     assert_eq!(world_hash(&engine), GOLDEN_PER_TYPE_SPEED, "per-entity-type-speed golden hash");
 }
 
-const GOLDEN_ARRIVAL: u64 = 8181026428370537548;
-const GOLDEN_NO_OSCILLATION: u64 = 11625195870799628359;
-const GOLDEN_REPLACE_MID_MOVE: u64 = 7173299557635706400;
+const GOLDEN_ARRIVAL: u64 = 5924118258432714776;
+const GOLDEN_NO_OSCILLATION: u64 = 16664281733873065139;
+const GOLDEN_REPLACE_MID_MOVE: u64 = 9026121634406424691;
 const GOLDEN_STATIONARY: u64 = 16753721005208475270;
-const GOLDEN_TWO_SAME_TARGET: u64 = 10892481273520986768;
-const GOLDEN_PER_TYPE_SPEED: u64 = 12319071411843431479;
+const GOLDEN_TWO_SAME_TARGET: u64 = 1139734944603382756;
+const GOLDEN_PER_TYPE_SPEED: u64 = 562690325683613844;
 
