@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EntityTypeDef } from "../src/features/content/contentManager";
 import { CollectionPlanner, MovePlanner, type PlanRequest, type RouteEntity } from "../src/features/collection-routing/planner";
 
-const base: EntityTypeDef = { fog_memory: "retain_last_known", speed: 0, stop_radius: 0, mass: 1, health: 100 };
+const base: EntityTypeDef = { fog_memory: "retain_last_known", speed: 0, acceleration: 0, stop_radius: 0, mass: 1, health: 100 };
 function fixture(): PlanRequest {
   return {
     workerId: 1, playerId: "me", assignment: { resourceTypeId: "minerals", nearestCompatible: false },

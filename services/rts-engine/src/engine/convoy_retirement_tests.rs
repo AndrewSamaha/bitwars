@@ -27,7 +27,7 @@ fn activate(manager: &mut IntentManager, id: u64, root: u8) {
 }
 fn fixture() -> (IntentManager, GameState) {
     let def = serde_json::from_value(serde_json::json!({
-        "fog_memory": "forget_when_hidden", "speed": 2.0, "stop_radius": 1.0,
+        "fog_memory": "forget_when_hidden", "speed": 2.0, "acceleration": 400.0, "stop_radius": 1.0,
         "mass": 1.0, "health": 10.0, "max_capacity": {}
     }))
     .unwrap();
@@ -61,6 +61,7 @@ fn fixture() -> (IntentManager, GameState) {
         player_id: "me".into(),
         started_tick: 7,
         traveling: true,
+        anchor_speed: 0.0,
         anchor: Some(pb::Vec2 { x: 0.0, y: 0.0 }),
         destination: Some(pb::Vec2 { x: 20.0, y: 0.0 }),
         route: Some(pb::NavigationRoute::move_to(pb::Vec2 { x: 20.0, y: 0.0 })),

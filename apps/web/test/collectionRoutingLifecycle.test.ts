@@ -3,7 +3,7 @@ import type { RouteEntity, TravelPlan } from "../src/features/collection-routing
 import { CollectionPlanner } from "../src/features/collection-routing/planner";
 
 const env = vi.hoisted(() => {
-  const base = { fog_memory: "retain_last_known", speed: 0, stop_radius: 0, mass: 1, health: 100 };
+  const base = { fog_memory: "retain_last_known", speed: 0, acceleration: 0, stop_radius: 0, mass: 1, health: 100 };
   return {
     entities: [] as RouteEntity[], memory: [] as RouteEntity[],
     states: new Map<number, { active: { kind: string; clientCmdId: string } | null; collectionRoutingHold?: unknown }>(),

@@ -4,6 +4,7 @@ export type EntityTypeDef = {
   colonizes?: { entity_type_id: string; duration_seconds: number; range: number };
   fog_memory: "retain_last_known" | "forget_when_hidden";
   speed: number;
+  acceleration: number;
   stop_radius: number;
   mass: number;
   health: number;

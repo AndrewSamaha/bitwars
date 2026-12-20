@@ -13,6 +13,7 @@ pub(super) const MAX_UNITS: usize = 64;
 const MAX_WEAPONS: usize = 16;
 const MAX_RANGE: f32 = 20_000.0;
 const MAX_SPEED: f32 = 20_000.0;
+const MAX_ACCELERATION: f32 = 20_000.0;
 const MAX_HP: f32 = 1_000_000.0;
 const MAX_COOLDOWN: u64 = 2_400;
 
@@ -93,6 +94,11 @@ fn stat(label: &str, n: f32, min: f32, max: f32) -> Result<()> {
 fn validate_definition(def: &EntityTypeDef) -> Result<()> {
     stat("Health (HP)", def.health, 0.01, MAX_HP)?;
     stat("Speed (world units/sec)", def.speed, 0.0, MAX_SPEED)?;
+    stat("Acceleration (world units/sec²)", def.acceleration, 0.0, MAX_ACCELERATION)?;
+    ensure!(def.speed > 0.0 || def.acceleration == 0.0,
+        "Acceleration must be zero when speed is zero.");
+    ensure!(def.speed <= 0.0 || def.acceleration > 0.0,
+        "Acceleration must be positive when speed is positive.");
     stat("Hull radius", def.hull_radius, 0.0, 2_000.0)?;
     if let Some(profile) = &def.combat {
         stat("Acquisition range", profile.acquisition_range, 0.0, MAX_RANGE)?;
@@ -129,7 +135,10 @@ impl Variant {
     fn apply(&self, pack: &ContentPack) -> Result<EntityTypeDef> {
         let mut def = base(pack, &self.type_id)?.clone();
         if let Some(health) = self.health { def.health = health; }
-        if let Some(speed) = self.speed { def.speed = speed; }
+        if let Some(speed) = self.speed {
+            def.speed = speed;
+            if speed <= 0.0 { def.acceleration = 0.0; }
+        }
         if let Some(range) = self.acquisition_range {
             def.combat.as_mut().context("This unit has no acquisition range.")?.acquisition_range = range;
         }
@@ -207,6 +216,69 @@ impl Draft {
             });
         }
         Ok(entities)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack() -> ContentPack {
+        ContentPack::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/content/entities.yaml")).unwrap()
+    }
+
+    fn draft(type_id: &str, speed: Option<f32>) -> Draft {
+        serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "revision": "a".repeat(64),
+            "bounds": {"width": 4_000.0, "height": 4_000.0},
+            "placements": [
+                {"id": "a", "team": "a", "type_id": type_id, "x": -100.0, "y": 0.0},
+                {"id": "b", "team": "b", "type_id": type_id, "x": 100.0, "y": 0.0},
+            ],
+            "variants": [{"id": "v", "name": "V", "type_id": type_id, "speed": speed, "weapons": []}],
+        })).unwrap()
+    }
+
+    #[test]
+    fn a_zero_speed_variant_materializes_without_acceleration() {
+        let mut content = pack();
+        let entities = draft("fighter_v1", Some(0.0)).materialize(&mut content).unwrap();
+        assert_eq!(entities.len(), 2);
+        let variant = content.get("battle:0").unwrap();
+        assert_eq!(variant.speed, 0.0, "the variant keeps its zero speed override");
+        assert_eq!(variant.acceleration, 0.0, "a stationary variant cannot retain the base acceleration");
+        let fighter = content.get("fighter_v1").unwrap();
+        assert!(fighter.speed > 0.0 && fighter.acceleration > 0.0, "the base definition is untouched");
+    }
+
+    #[test]
+    fn a_stationary_base_with_a_speed_override_is_rejected() {
+        let mut content = pack();
+        let mut def = content.get("fighter_v1").unwrap().clone();
+        def.speed = 0.0;
+        def.acceleration = 0.0;
+        content.entity_types.insert("anvil".into(), def);
+        let error = draft("anvil", Some(90.0)).materialize(&mut content).unwrap_err();
+        assert!(format!("{error:#}").contains("Acceleration must be positive when speed is positive"),
+            "unexpected error: {error:#}");
+    }
+
+    #[test]
+    fn a_negative_speed_override_is_still_rejected() {
+        let mut content = pack();
+        let error = draft("fighter_v1", Some(-1.0)).materialize(&mut content).unwrap_err();
+        assert!(format!("{error:#}").contains("Speed (world units/sec) must be between"),
+            "unexpected error: {error:#}");
+    }
+
+    #[test]
+    fn a_variant_that_keeps_a_mobile_speed_materializes_without_its_override() {
+        let mut content = pack();
+        let entities = draft("fighter_v1", None).materialize(&mut content).unwrap();
+        assert_eq!(entities.len(), 2);
+        let variant = content.get("battle:0").unwrap();
+        assert_eq!((variant.speed, variant.acceleration), (400.0, 400.0));
     }
 }
 

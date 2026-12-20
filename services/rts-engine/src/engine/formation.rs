@@ -1,10 +1,12 @@
+use super::navigation::steer_route;
+use crate::combat::ClampedMove;
+use crate::movement::{self, Approach, MotionLimits};
 use crate::pb;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum FormationCommand {
     Assemble,
-    TravelTo(pb::Vec2),
-    Suspended,
+    Travel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,8 +14,8 @@ pub(super) enum FormationProgress {
     Assembling,
     Ready,
     Traveling,
+    Crossed,
     Arrived,
-    Suspended,
     Unavailable,
 }
 
@@ -129,94 +131,144 @@ pub(super) fn formation_slots(mut ids: Vec<u64>, spacing: f32) -> Vec<pb::Convoy
 
 pub(super) struct FormationMover<'a> {
     pub anchor: &'a mut pb::Vec2,
+    pub anchor_speed: &'a mut f32,
+    pub route: &'a mut pb::NavigationRoute,
     pub slots: &'a [pb::ConvoySlot],
 }
 
 impl FormationMover<'_> {
+    #[cfg(test)]
     pub fn step(
         &mut self,
         entities: &mut [pb::Entity],
         command: FormationCommand,
-        speed_for: impl Fn(&pb::Entity) -> f32,
+        limits_for: impl Fn(&pb::Entity) -> MotionLimits,
         dt: f32,
     ) -> FormationProgress {
-        if matches!(command, FormationCommand::Suspended) {
-            return FormationProgress::Suspended;
-        }
-        if self.slots.is_empty() || !finite(*self.anchor) || !dt.is_finite() || dt < 0.0 {
+        self.step_with_sweep(entities, command, limits_for, dt, |_, _| {})
+    }
+
+    pub fn step_with_sweep(
+        &mut self,
+        entities: &mut [pb::Entity],
+        command: FormationCommand,
+        limits_for: impl Fn(&pb::Entity) -> MotionLimits,
+        dt: f32,
+        mut on_clamp: impl FnMut(u64, ClampedMove),
+    ) -> FormationProgress {
+        if self.slots.is_empty() || !finite(*self.anchor) || !dt.is_finite() || dt <= 0.0 {
             return FormationProgress::Unavailable;
         }
-        if self.slots.iter().any(|slot| {
-            !slot.offset.is_some_and(finite)
-                || !entities.iter().any(|entity| {
-                    entity.id == slot.entity_id
-                        && entity.pos.is_some_and(finite)
-                        && entity.health > 0.0
-                        && speed_for(entity).is_finite()
-                        && speed_for(entity) >= 0.0
-                })
-        }) {
-            return FormationProgress::Unavailable;
+        let mut anchor_limits = MotionLimits { speed: f32::INFINITY, acceleration: f32::INFINITY };
+        let mut heading = pb::Vec2::default();
+        let mut closest_to_slot = f32::INFINITY;
+        for slot in self.slots {
+            let Some(offset) = slot.offset.filter(|point| finite(*point)) else {
+                return FormationProgress::Unavailable;
+            };
+            let Some(entity) = entities.iter().find(|entity| entity.id == slot.entity_id) else {
+                return FormationProgress::Unavailable;
+            };
+            let Some(position) = entity.pos.filter(|point| finite(*point)) else {
+                return FormationProgress::Unavailable;
+            };
+            let limits = limits_for(entity);
+            if entity.health <= 0.0 || !limits.speed.is_finite() || limits.speed < 0.0 {
+                return FormationProgress::Unavailable;
+            }
+            anchor_limits.speed = anchor_limits.speed.min(limits.speed);
+            anchor_limits.acceleration = anchor_limits.acceleration.min(limits.acceleration);
+            if *self.anchor_speed > 0.0 {
+                if let Some(velocity) = entity.vel.filter(|v| *v != pb::Vec2::default()) {
+                    let error = movement::displacement(position, translated(*self.anchor, offset));
+                    let error_sq = error.x * error.x + error.y * error.y;
+                    if error_sq < closest_to_slot {
+                        heading = velocity;
+                        closest_to_slot = error_sq;
+                    }
+                }
+            }
         }
-        match command {
-            FormationCommand::Assemble => {
-                let mut ready = true;
-                for slot in self.slots {
-                    let offset = slot.offset.unwrap();
-                    let entity = entities
-                        .iter_mut()
-                        .find(|entity| entity.id == slot.entity_id)
-                        .unwrap();
-                    let speed = speed_for(entity);
-                    let position = entity.pos.as_mut().unwrap();
-                    let target = translated(*self.anchor, offset);
-                    let (next, arrived) = approach(*position, target, speed * dt);
-                    entity.vel = Some(velocity(*position, next, arrived, dt));
-                    *position = next;
-                    ready &= arrived;
-                }
-                if ready {
-                    FormationProgress::Ready
-                } else {
-                    FormationProgress::Assembling
-                }
+
+        let mut progress = FormationProgress::Ready;
+        let mut keep_moving = false;
+        let mut travel_dt = dt;
+        if matches!(command, FormationCommand::Travel) {
+            let Some(destination) = self.route.destination().filter(|point| finite(*point)) else {
+                return FormationProgress::Unavailable;
+            };
+            if heading == pb::Vec2::default() {
+                heading = movement::displacement(*self.anchor, destination);
             }
-            FormationCommand::TravelTo(destination) => {
-                if !finite(destination) {
-                    return FormationProgress::Unavailable;
-                }
-                let speed = self
-                    .slots
-                    .iter()
-                    .map(|slot| {
-                        speed_for(
-                            entities
-                                .iter()
-                                .find(|entity| entity.id == slot.entity_id)
-                                .unwrap(),
-                        )
-                    })
-                    .fold(f32::INFINITY, f32::min);
-                let (next, arrived) = approach(*self.anchor, destination, speed * dt);
-                let shared_velocity = velocity(*self.anchor, next, arrived, dt);
-                *self.anchor = next;
-                for slot in self.slots {
-                    let entity = entities
-                        .iter_mut()
-                        .find(|entity| entity.id == slot.entity_id)
-                        .unwrap();
-                    entity.pos = Some(translated(next, slot.offset.unwrap()));
-                    entity.vel = Some(shared_velocity);
-                }
-                if arrived {
-                    FormationProgress::Arrived
-                } else {
-                    FormationProgress::Traveling
-                }
+            let previous = movement::scale(movement::heading(heading), *self.anchor_speed);
+            let motion = steer_route(Some(self.route), destination, *self.anchor, previous, 0.0, anchor_limits, dt);
+            if let Some((stop, _)) = motion.arrival {
+                *self.anchor = stop;
+                *self.anchor_speed = 0.0;
+                progress = FormationProgress::Arrived;
+            } else {
+                travel_dt *= motion.travel_fraction;
+                *self.anchor = movement::destination(*self.anchor, motion.velocity, travel_dt);
+                *self.anchor_speed = motion.velocity.x.hypot(motion.velocity.y);
+                keep_moving = true;
+                progress = if motion.crossed { FormationProgress::Crossed } else { FormationProgress::Traveling };
             }
-            FormationCommand::Suspended => unreachable!(),
+        } else {
+            *self.anchor_speed = 0.0;
+        }
+
+        if travel_dt == 0.0 { return progress; }
+        let mut at_slots = true;
+        for slot in self.slots {
+            let entity = entities.iter_mut().find(|entity| entity.id == slot.entity_id).unwrap();
+            let target = translated(*self.anchor, slot.offset.unwrap());
+            let limits = limits_for(entity);
+            let slot_step = follow_slot(entity, target, keep_moving, limits, dt, travel_dt);
+            at_slots &= slot_step.is_some_and(|(arrived, _)| arrived);
+            if let Some((_, Some(motion))) = slot_step { on_clamp(entity.id, motion); }
+        }
+        match (progress, at_slots) {
+            (FormationProgress::Ready, false) => FormationProgress::Assembling,
+            (FormationProgress::Arrived, false) => FormationProgress::Traveling,
+            _ => progress,
         }
     }
+}
+
+pub(super) fn follow_slot(
+    entity: &mut pb::Entity,
+    target: pb::Vec2,
+    moving_slot: bool,
+    limits: MotionLimits,
+    dt: f32,
+    travel_dt: f32,
+) -> Option<(bool, Option<ClampedMove>)> {
+    let from = entity.pos?;
+    let approach = Approach::new(from, target, 0.0);
+    let current = entity.vel.unwrap_or_default();
+    let command = if moving_slot {
+        movement::scale(approach.direction, limits.speed.min(approach.remaining / travel_dt))
+    } else {
+        movement::scale(approach.direction, limits.speed)
+    };
+    let velocity = limits.steer(current, command, (!moving_slot).then_some(approach.remaining), dt);
+    let arrival = approach.arrival_fraction(velocity, travel_dt);
+    entity.vel = Some(velocity);
+    let active_dt = if let Some(fraction) = arrival {
+        travel_dt * fraction
+    } else {
+        let gap = movement::displacement(from, target);
+        let projection = gap.x * velocity.x + gap.y * velocity.y;
+        let speed_sq = velocity.x * velocity.x + velocity.y * velocity.y;
+        if speed_sq > 0.0 { (projection / speed_sq).clamp(0.0, travel_dt) } else { travel_dt }
+    };
+    crate::physics::advance_entity(entity, active_dt);
+    if arrival.is_some() && !moving_slot { super::hold_position(entity); }
+    let stop = entity.pos.unwrap();
+    let motion = (active_dt < dt && from != stop).then(|| ClampedMove {
+        start: from, stop, fraction: f64::from(active_dt / dt),
+    });
+    Some((arrival.is_some(), motion))
 }
 
 pub(super) fn sync_member_targets(
@@ -244,33 +296,6 @@ pub(super) fn translated(anchor: pb::Vec2, offset: pb::Vec2) -> pb::Vec2 {
         y: anchor.y + offset.y,
     }
 }
-fn velocity(from: pb::Vec2, to: pb::Vec2, arrived: bool, dt: f32) -> pb::Vec2 {
-    if arrived || dt <= 0.0 {
-        pb::Vec2 { x: 0.0, y: 0.0 }
-    } else {
-        pb::Vec2 {
-            x: (to.x - from.x) / dt,
-            y: (to.y - from.y) / dt,
-        }
-    }
-}
-pub(super) fn approach(from: pb::Vec2, to: pb::Vec2, step: f32) -> (pb::Vec2, bool) {
-    let dx = to.x - from.x;
-    let dy = to.y - from.y;
-    let distance = dx.hypot(dy);
-    if distance <= step.max(0.0) || distance <= 0.0001 {
-        return (to, true);
-    }
-    let fraction = step.max(0.0) / distance;
-    (
-        pb::Vec2 {
-            x: from.x + dx * fraction,
-            y: from.y + dy * fraction,
-        },
-        false,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,12 +319,29 @@ mod tests {
             },
         ]
     }
-    fn speed_for(entity: &pb::Entity) -> f32 {
-        if entity.id == 1 {
-            2.0
-        } else {
-            8.0
+    fn limits_for(entity: &pb::Entity) -> MotionLimits {
+        MotionLimits { speed: if entity.id == 1 { 2.0 } else { 8.0 }, acceleration: 400.0 }
+    }
+
+    #[test]
+    fn off_axis_slot_stops_at_closest_point_and_preserves_velocity_for_the_sweep() {
+        let mut entity = pb::Entity { pos: Some(point(0.0)), vel: Some(point(90.0)), ..Default::default() };
+        let target = pb::Vec2 { x: 1.5, y: 0.1 };
+        let limits = MotionLimits::fallback(90.0);
+        let (arrived, motion) = follow_slot(&mut entity, target, true, limits, 0.05, 0.05).unwrap();
+        assert!(!arrived);
+        let motion = motion.unwrap();
+        let v = entity.vel.unwrap();
+        assert!((v.x - 90.0).hypot(v.y) <= 20.001);
+        assert!(motion.fraction > 0.0 && motion.fraction < 1.0);
+        assert_eq!(entity.pos, Some(motion.stop));
+        let error = movement::displacement(motion.stop, target);
+        assert!(error.x.hypot(error.y) < 0.1);
+        assert!((error.x * v.x + error.y * v.y).abs() < 0.001);
+        for _ in 0..20 {
+            if follow_slot(&mut entity, target, false, limits, 0.05, 0.05).unwrap().0 { return; }
         }
+        panic!("guard failed to settle");
     }
 
     #[test]
@@ -321,28 +363,10 @@ mod tests {
     }
 
     #[test]
-    fn suspension_preserves_combat_motion_and_navigation_anchor() {
-        let mut anchor = point(0.0);
-        let slots = formation_slots(vec![1, 2], 2.0);
-        let mut entities = members();
-        entities[0].pos = Some(point(30.0));
-        entities[0].vel = Some(point(8.0));
-        entities[1].pos = Some(point(-10.0));
-        entities[1].vel = Some(point(-2.0));
-        let before = entities.clone();
-        let progress = FormationMover {
-            anchor: &mut anchor,
-            slots: &slots,
-        }
-        .step(&mut entities, FormationCommand::Suspended, speed_for, 1.0);
-        assert_eq!(progress, FormationProgress::Suspended);
-        assert_eq!(anchor, point(0.0));
-        assert_eq!(entities, before);
-    }
-
-    #[test]
     fn regrouping_reuses_offsets_and_waits_for_the_slowest_returning_member() {
         let mut anchor = point(0.0);
+        let mut anchor_speed = 0.0;
+        let mut route = pb::NavigationRoute::move_to(point(10.0));
         let slots = formation_slots(vec![1, 2], 2.0);
         let original_slots = slots.clone();
         let mut entities = members();
@@ -351,20 +375,22 @@ mod tests {
         entities[1].pos = Some(point(9.0));
         let mut mover = FormationMover {
             anchor: &mut anchor,
+            anchor_speed: &mut anchor_speed,
+            route: &mut route,
             slots: &slots,
         };
         assert_eq!(
-            mover.step(&mut entities, FormationCommand::Assemble, speed_for, 1.0),
+            mover.step(&mut entities, FormationCommand::Assemble, limits_for, 1.0),
             FormationProgress::Assembling
         );
         assert_eq!(entities[1].pos, Some(point(1.0)));
         assert_eq!(entities[1].vel, Some(point(0.0)));
         assert_eq!(
-            mover.step(&mut entities, FormationCommand::Assemble, speed_for, 1.0),
+            mover.step(&mut entities, FormationCommand::Assemble, limits_for, 1.0),
             FormationProgress::Assembling
         );
         assert_eq!(
-            mover.step(&mut entities, FormationCommand::Assemble, speed_for, 1.0),
+            mover.step(&mut entities, FormationCommand::Assemble, limits_for, 1.0),
             FormationProgress::Ready
         );
         assert_eq!(*mover.anchor, point(0.0));
@@ -372,8 +398,8 @@ mod tests {
         assert_eq!(
             mover.step(
                 &mut entities,
-                FormationCommand::TravelTo(point(10.0)),
-                speed_for,
+                FormationCommand::Travel,
+                limits_for,
                 1.0
             ),
             FormationProgress::Traveling
@@ -393,28 +419,31 @@ mod tests {
             traversal: pb::RouteTraversal::PingPong as i32,
         };
         let mut anchor = point(0.0);
+        let mut anchor_speed = 0.0;
         let slots = formation_slots(vec![1, 2], 2.0);
         let mut entities = members();
         let mut reached = Vec::new();
         for _ in 0..5 {
-            let destination = route.destination().unwrap();
+            let distance = (route.destination().unwrap().x - anchor.x).abs();
             let progress = FormationMover {
                 anchor: &mut anchor,
+                anchor_speed: &mut anchor_speed,
+                route: &mut route,
                 slots: &slots,
             }
             .step(
                 &mut entities,
-                FormationCommand::TravelTo(destination),
-                speed_for,
-                100.0,
+                FormationCommand::Travel,
+                limits_for,
+                distance / 2.0,
             );
-            assert_eq!(progress, FormationProgress::Arrived);
+            assert_eq!(progress, FormationProgress::Crossed);
             reached.push(anchor.x);
             assert_eq!(entities.len(), 2);
             assert_eq!(entities[0].pos.unwrap().x, anchor.x - 1.0);
             assert_eq!(entities[1].pos.unwrap().x, anchor.x + 1.0);
-            assert_eq!(entities[0].vel, Some(point(0.0)));
-            assert!(route.advance());
+            assert_eq!(entities[0].vel.unwrap().x.abs(), 2.0);
+            assert_eq!(anchor_speed, 2.0);
         }
         assert_eq!(reached, vec![10.0, 20.0, 10.0, 0.0, 10.0]);
     }
@@ -424,19 +453,23 @@ mod tests {
         let mut entities = vec![members().remove(0)];
         let mut layout = formation_layout(&entities, &[1], |_| 50.0).unwrap();
         assert_eq!(layout.slots[0].offset, Some(point(0.0)));
+        let mut route = pb::NavigationRoute::move_to(point(10.0));
+        let mut anchor_speed = 0.0;
         let mut mover = FormationMover {
             anchor: &mut layout.anchor,
+            anchor_speed: &mut anchor_speed,
+            route: &mut route,
             slots: &layout.slots,
         };
         assert_eq!(
-            mover.step(&mut entities, FormationCommand::Assemble, speed_for, 1.0),
+            mover.step(&mut entities, FormationCommand::Assemble, limits_for, 1.0),
             FormationProgress::Ready
         );
         assert_eq!(
             mover.step(
                 &mut entities,
-                FormationCommand::TravelTo(point(10.0)),
-                speed_for,
+                FormationCommand::Travel,
+                limits_for,
                 1.0
             ),
             FormationProgress::Traveling
@@ -447,15 +480,19 @@ mod tests {
     #[test]
     fn missing_members_and_invalid_steps_cannot_partially_move_the_formation() {
         let mut anchor = point(0.0);
+        let mut anchor_speed = 0.0;
+        let mut route = pb::NavigationRoute::move_to(point(10.0));
         let slots = formation_slots(vec![1, 2, 3], 2.0);
         let mut entities = members();
         let before = entities.clone();
         let mut mover = FormationMover {
             anchor: &mut anchor,
+            anchor_speed: &mut anchor_speed,
+            route: &mut route,
             slots: &slots,
         };
         assert_eq!(
-            mover.step(&mut entities, FormationCommand::Assemble, speed_for, 1.0),
+            mover.step(&mut entities, FormationCommand::Assemble, limits_for, 1.0),
             FormationProgress::Unavailable
         );
         assert_eq!(entities, before);
@@ -463,14 +500,16 @@ mod tests {
         let slots = formation_slots(vec![1, 2], 2.0);
         let mut mover = FormationMover {
             anchor: &mut anchor,
+            anchor_speed: &mut anchor_speed,
+            route: &mut route,
             slots: &slots,
         };
         for dt in [-1.0, f32::NAN, f32::INFINITY] {
             assert_eq!(
                 mover.step(
                     &mut entities,
-                    FormationCommand::TravelTo(point(10.0)),
-                    speed_for,
+                    FormationCommand::Travel,
+                    limits_for,
                     dt
                 ),
                 FormationProgress::Unavailable

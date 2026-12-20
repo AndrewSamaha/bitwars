@@ -46,7 +46,7 @@ function bundle(id: string, files: Record<string, string>): EntityContentHashes 
 }
 function content(ship: EntityContentHashes, fallback = bundle("corvette", { "idle.png": "fallback" })): ContentData {
   return { content_version: "a".repeat(64), content_revision: "a".repeat(64),
-    entity_types: { ship: { fog_memory: "retain_last_known", speed: 1, mass: 1, health: 100, stop_radius: 0 } },
+    entity_types: { ship: { fog_memory: "retain_last_known", speed: 1, acceleration: 400, mass: 1, health: 100, stop_radius: 0 } },
     entities: { ship, corvette: fallback } };
 }
 async function load(data: ContentData) {

@@ -10,6 +10,8 @@ This directory contains specifications, designs, and decision records for the pr
   - [Client input action mapping (v1 draft)](./requirements/configurable-keyboard-controls.md)
   - [Destination chaining parity: Move, Sentry, and Convoy](./requirements/destination-chaining.md) - Agreed PR #87 follow-up; Resupply and Build excluded.
   - [Entity Intent System Requirements](./requirements/entity-intents.md)
+  - [Entity acceleration and braking](./requirements/entity-acceleration.md) - Proposed: authored per-type acceleration with braking and a floor speed.
+  - [Entity acceleration squad](./requirements/entity-acceleration-squad.md) - Proposed Tesselate squad, gates, and delegated Driver/Supervisor authority.
   - [Entities and Abilities Requirements](./requirements/entities-and-abilities.md)
   - [Localized Resources](./requirements/localized_resources.md)
   - [Procedural Solar Systems and Player Starts](./requirements/procedural-solar-systems.md)
@@ -24,6 +26,7 @@ This directory contains specifications, designs, and decision records for the pr
   `tesselate-workflow` skill for command formats.
 - [Tesselate handoff retry retrospective](./retrospectives/tesselate-handoff-retry-2026-12-14.md) - Implementation, parallel review, validation evidence, and the blocked correction dispatch.
 - [Tesselate correction evidence retrospective](./retrospectives/tesselate-correction-evidence-2026-12-14.md) - Approved recovery, passing re-reviews, and the multi-finding regression evidence mismatch that stopped delivery.
+- [Tesselate acceleration launch retrospective](./retrospectives/tesselate-acceleration-launch-2026-12-17.md) - Six failed intake attempts: request-schema, goal-size, base-branch, stale-intent, and credential defects.
 - Production
   - [Hosting Options and Cost Estimates](./production/hosting.md)
 - Glossary

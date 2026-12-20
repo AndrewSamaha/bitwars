@@ -1,10 +1,10 @@
+use crate::movement::{self, Approach, MotionLimits};
 
 use std::collections::{HashMap, HashSet};
 
 use crate::content::{AttackDef, AttackType, ContentPack, NearEnemyStrategy};
 use crate::pb::{Entity, ProjectileState, Vec2};
 use crate::spatial::{SpatialIndex, CELL_SIZE};
-use crate::spawn_config::is_system_owner;
 
 #[derive(Default)]
 pub struct CombatSystem {
@@ -31,6 +31,14 @@ impl CombatSystem {
     pub fn cancel_return(&mut self, entity_id: u64) -> bool {
         self.return_positions.remove(&entity_id).is_some()
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CombatOrder {
+    Idle,
+    Stationary,
+    Moving,
+    Formation,
 }
 
 pub struct CombatTick {
@@ -193,6 +201,26 @@ impl CombatSystem {
         scripted_entity_ids: &HashSet<u64>, leashes: &HashMap<u64, (Vec2, f32)>,
         moving_entity_ids: &HashSet<u64>, maintained_entity_ids: &HashSet<u64>,
     ) -> CombatTick {
+        self.tick_with_current_orders(entities, content, tick, dt, scripted_targets, scripted_entity_ids, leashes, |_, _| {}, |id| {
+            if maintained_entity_ids.contains(&id) {
+                CombatOrder::Formation
+            } else if moving_entity_ids.contains(&id) {
+                CombatOrder::Moving
+            } else if commanded_entity_ids.contains(&id) {
+                CombatOrder::Stationary
+            } else {
+                CombatOrder::Idle
+            }
+        })
+    }
+
+    pub(crate) fn tick_with_current_orders(
+        &mut self, entities: &mut [Entity], content: &ContentPack, tick: u64, dt: f32,
+        scripted_targets: &HashMap<u64, u64>, scripted_entity_ids: &HashSet<u64>,
+        leashes: &HashMap<u64, (Vec2, f32)>,
+        prepare: impl Fn(&mut Entity, Option<&crate::content::EntityTypeDef>),
+        order_for: impl Fn(u64) -> CombatOrder,
+    ) -> CombatTick {
         if dt <= 0.0 {
             return CombatTick {
                 dead_entity_ids: Vec::new(),
@@ -213,9 +241,8 @@ impl CombatSystem {
             .iter()
             .filter_map(|entity| {
                 let pos = entity.pos.as_ref()?;
-                let combat_targetable = content
-                    .get(&entity.entity_type_id)
-                    .is_some_and(|definition| definition.combat_targetable);
+                let definition = content.get(&entity.entity_type_id);
+                let combat_targetable = definition.is_some_and(|definition| definition.combat_targetable);
                 ((combat_targetable || scripted_target_ids.contains(&entity.id))
                     && !entity.owner_player_id.is_empty()
                     && entity.health > 0.0)
@@ -225,8 +252,7 @@ impl CombatSystem {
                         combat_targetable,
                         x: pos.x,
                         y: pos.y,
-                        hull_radius: content
-                            .get(&entity.entity_type_id)
+                        hull_radius: definition
                             .map(|definition| definition.hull_radius.max(0.0))
                             .unwrap_or(0.0),
                     })
@@ -251,17 +277,20 @@ impl CombatSystem {
             if attacker.projectile.is_some() {
                 continue;
             }
-            if commanded_entity_ids.contains(&attacker.id) {
+            let definition = content.get(&attacker.entity_type_id);
+            prepare(attacker, definition);
+            let order = order_for(attacker.id);
+            if matches!(order, CombatOrder::Moving | CombatOrder::Stationary) {
                 self.return_positions.remove(&attacker.id);
             }
             if attacker.owner_player_id.is_empty()
                 || attacker.supply.as_ref().is_some_and(|s| !s.operational)
                 || attacker.health <= 0.0
-                || (commanded_entity_ids.contains(&attacker.id) && !moving_entity_ids.contains(&attacker.id))
+                || order == CombatOrder::Stationary
             {
                 continue;
             }
-            let Some(definition) = content.get(&attacker.entity_type_id) else {
+            let Some(definition) = definition else {
                 continue;
             };
             let Some(profile) = definition.combat.as_ref() else {
@@ -270,21 +299,19 @@ impl CombatSystem {
             if profile.attacks.is_empty() {
                 continue;
             }
-            let Some(pos) = attacker.pos.as_mut() else {
-                continue;
-            };
+            let Some(pos) = attacker.pos else { continue; };
+            let limits = MotionLimits::from(definition);
+            let scripted = scripted_entity_ids.contains(&attacker.id);
             let idle_approach = profile.on_near_enemy_strategy == NearEnemyStrategy::Approach
-                && !commanded_entity_ids.contains(&attacker.id)
-                && !moving_entity_ids.contains(&attacker.id)
-                && !maintained_entity_ids.contains(&attacker.id)
-                && !scripted_entity_ids.contains(&attacker.id)
+                && order == CombatOrder::Idle
+                && !scripted
                 && !leashes.contains_key(&attacker.id);
             if !idle_approach {
                 self.return_positions.remove(&attacker.id);
             }
-            let ordered_movement = moving_entity_ids.contains(&attacker.id);
+            let ordered_movement = order == CombatOrder::Moving;
             let acquisition_sq = profile.acquisition_range.max(0.0).powi(2);
-            let target = if scripted_entity_ids.contains(&attacker.id) {
+            let target = if scripted {
                 scripted_targets
                     .get(&attacker.id)
                     .and_then(|target_id| target_by_id.get(target_id))
@@ -325,29 +352,22 @@ impl CombatSystem {
             let Some(target) = target else {
                 if idle_approach {
                     if let Some(home) = self.return_positions.get(&attacker.id).copied() {
-                        let dx = home.x - pos.x;
-                        let dy = home.y - pos.y;
-                        let distance = (dx * dx + dy * dy).sqrt();
-                        let speed = definition.speed.max(0.0);
-                        if distance <= speed * dt {
-                            *pos = home;
-                            zero_velocity(attacker);
+                        let approach = Approach::new(pos, home, 0.0);
+                        let velocity = approach.steer(attacker.vel.unwrap_or_default(), limits, true, dt);
+                        if approach.arrival_fraction(velocity, dt).is_some() {
+                            attacker.pos = Some(home);
+                            hold_position(attacker);
                             self.return_positions.remove(&attacker.id);
-                        } else if speed > 0.0 {
-                            let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                            velocity.x = dx / distance * speed;
-                            velocity.y = dy / distance * speed;
                         } else {
-                            zero_velocity(attacker);
+                            attacker.vel = Some(velocity);
                         }
                         continue;
                     }
                 }
-                if is_system_owner(&attacker.owner_player_id)
-                    && !ordered_movement
-                    && !scripted_entity_ids.contains(&attacker.id)
+                if order == CombatOrder::Idle && !scripted && !leashes.contains_key(&attacker.id)
+                    && attacker.vel.is_some_and(|velocity| velocity != Vec2::default())
                 {
-                    zero_velocity(attacker);
+                    limits.coast(attacker, dt);
                 }
                 continue;
             };
@@ -365,22 +385,13 @@ impl CombatSystem {
             if !ordered_movement {
                 match profile.on_near_enemy_strategy {
                     NearEnemyStrategy::Flee => {
-                        if distance_sq > f32::EPSILON {
-                            let distance = distance_sq.sqrt();
-                            let speed = content
-                                .get(&attacker.entity_type_id)
-                                .map(|definition| definition.speed.max(0.0))
-                                .unwrap_or(0.0);
-                            let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                            velocity.x = -dx / distance * speed;
-                            velocity.y = -dy / distance * speed;
-                        } else {
-                            zero_velocity(attacker);
-                        }
+                        let away = movement::heading(Vec2 { x: -dx, y: -dy });
+                        attacker.vel = Some(limits.steer(attacker.vel.unwrap_or_default(),
+                            movement::scale(away, limits.speed), None, dt));
                         continue;
                     }
                     NearEnemyStrategy::Stay if distance_sq > max_range * max_range => {
-                        zero_velocity(attacker);
+                        limits.coast(attacker, dt);
                         continue;
                     }
                     NearEnemyStrategy::Approach | NearEnemyStrategy::Stay => {}
@@ -394,7 +405,9 @@ impl CombatSystem {
                 ordered_movement,
             ) {
                 let origin = Vec2 { x: pos.x, y: pos.y };
-                if !ordered_movement { zero_velocity(attacker); }
+                if !ordered_movement && attacker.vel.is_some_and(|velocity| velocity != Vec2::default()) {
+                    limits.coast(attacker, dt);
+                }
                 let next_tick = self
                     .next_attack_tick
                     .get(&(attacker.id, attack.id.clone()))
@@ -466,30 +479,22 @@ impl CombatSystem {
 
             if ordered_movement { continue; }
             if idle_approach && definition.speed > 0.0 {
-                self.return_positions.entry(attacker.id).or_insert(*pos);
+                self.return_positions.entry(attacker.id).or_insert(pos);
             }
-            let distance = distance_sq.sqrt();
-            let direction_x = dx / distance;
-            let direction_y = dy / distance;
-            let speed = content
-                .get(&attacker.entity_type_id)
-                .map(|definition| definition.speed.max(0.0))
-                .unwrap_or(0.0);
-            let remaining = distance - max_range;
-            if speed * dt >= remaining {
-                pos.x = target.x - direction_x * max_range;
-                pos.y = target.y - direction_y * max_range;
-                if squared_distance(pos.x, pos.y, target.x, target.y) > max_range * max_range {
+            let target = Vec2 { x: target.x, y: target.y };
+            let approach = Approach::new(pos, target, max_range);
+            let velocity = approach.steer(attacker.vel.unwrap_or_default(), limits, true, dt);
+            if approach.arrival_fraction(velocity, dt).is_some() {
+                let mut boundary = approach.boundary();
+                if squared_distance(boundary.x, boundary.y, target.x, target.y) > max_range * max_range {
                     let coordinate_scale = target.x.abs().max(target.y.abs()).max(max_range);
                     let inset_range = (max_range - 4.0 * f32::EPSILON * coordinate_scale).max(0.0);
-                    pos.x = target.x - direction_x * inset_range;
-                    pos.y = target.y - direction_y * inset_range;
+                    boundary = movement::destination(target, approach.direction, -inset_range);
                 }
-                zero_velocity(attacker);
+                attacker.pos = Some(boundary);
+                hold_position(attacker);
             } else {
-                let velocity = attacker.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
-                velocity.x = direction_x * speed;
-                velocity.y = direction_y * speed;
+                attacker.vel = Some(velocity);
             }
         }
 
@@ -974,7 +979,7 @@ fn squared_distance(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     dx * dx + dy * dy
 }
 
-fn zero_velocity(entity: &mut Entity) {
+fn hold_position(entity: &mut Entity) {
     let velocity = entity.vel.get_or_insert(Vec2 { x: 0.0, y: 0.0 });
     velocity.x = 0.0;
     velocity.y = 0.0;
@@ -1003,6 +1008,7 @@ mod tests {
             resource_sharing: None,
             fog_memory: Default::default(),
             speed: 10.0,
+            acceleration: 400.0,
             stop_radius: 0.5,
             mass: 1.0,
             health: 20.0,
@@ -1293,6 +1299,21 @@ mod tests {
         let result = advance_projectiles(&mut entities, &starts, &HashMap::new(), &pack, 1.0);
         assert_eq!(result.terminations[0].1.position.0, f64::from(origin) + 462.0);
         assert_eq!(result.destructions[0].victim.id, 2);
+    }
+
+    #[test]
+    fn pursuit_publishes_the_authored_first_tick_ramp() {
+        let pack = ContentPack::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/content/entities.yaml")).unwrap();
+        let mut entities = vec![
+            Entity { id: 1, entity_type_id: "fighter_v1".into(), owner_player_id: "a".into(),
+                health: 100.0, pos: Some(Vec2 { x: 0.0, y: 0.0 }), ..Default::default() },
+            Entity { id: 2, entity_type_id: "fighter_v1".into(), owner_player_id: "b".into(),
+                health: 100.0, pos: Some(Vec2 { x: 800.0, y: 0.0 }), ..Default::default() },
+        ];
+        let outcome = CombatSystem::default().tick(&mut entities, &pack, 0, 0.05);
+        assert!(outcome.laser_shots.is_empty());
+        assert_eq!(entities[0].vel, Some(Vec2 { x: 20.0, y: 0.0 }));
     }
 
     #[test]
@@ -1614,14 +1635,14 @@ mod tests {
     }
 
     #[test]
-    fn player_combatant_preserves_velocity_when_no_hostile_is_nearby() {
+    fn idle_player_combatant_coasts_when_no_hostile_is_nearby() {
         let pack = content();
         let mut entities = vec![entity(1, "raider", "player-a", 0.0, 20.0)];
         entities[0].vel = Some(Vec2 { x: 7.0, y: -3.0 });
 
         CombatSystem::default().tick(&mut entities, &pack, 0, 1.0);
 
-        assert_eq!(entities[0].vel, Some(Vec2 { x: 7.0, y: -3.0 }));
+        assert_eq!(entities[0].vel, Some(Vec2::default()));
     }
 
     #[test]

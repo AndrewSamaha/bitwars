@@ -13,7 +13,6 @@ pub fn compute_delta(
     prev_combat_effect_states: &HashMap<u64, CombatEffectUiState>,
     curr_combat_effect_states: &HashMap<u64, CombatEffectUiState>,
     eps_pos: f32,
-    eps_vel: f32,
     resource_starvation_damaged_entities: &HashMap<u64, Vec<String>>,
     radiation_damaged_entities: &HashSet<u64>,
 ) -> Delta {
@@ -75,7 +74,7 @@ pub fn compute_delta(
             }
 
             if let (Some(cv), Some(pv)) = (&ce.vel, &pe.vel) {
-                if (cv.x - pv.x).abs() > eps_vel || (cv.y - pv.y).abs() > eps_vel {
+                if cv != pv {
                     ed.vel = Some(cv.clone());
                 }
             } else if ce.vel.is_some() {
@@ -220,7 +219,7 @@ mod tests {
         let previous = GameState { discovered_entities: Default::default(), generation: Default::default(), tick: 1, entities: vec![source], technologies: HashMap::new() };
         let mut current = previous.clone();
         current.entities[0].resource_deposit.as_mut().unwrap().remaining = 0.0;
-        let delta = compute_delta(&previous, &current, &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(), 0.01, 0.01, &HashMap::new(), &HashSet::new());
+        let delta = compute_delta(&previous, &current, &HashMap::new(), &HashMap::new(), &HashMap::new(), &HashMap::new(), 0.01, &HashMap::new(), &HashSet::new());
         assert_eq!(delta.updates.len(), 1);
         let decoded = Delta::decode(delta.encode_to_vec().as_slice()).unwrap();
         let deposit = decoded.updates[0].resource_deposit.as_ref().unwrap();
@@ -248,7 +247,6 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
-            0.01,
             0.01,
             &HashMap::new(),
             &HashSet::new(),
@@ -286,7 +284,6 @@ mod tests {
             &combat_states,
             &combat_states,
             0.01,
-            0.01,
             &HashMap::new(),
             &HashSet::new(),
         );
@@ -295,7 +292,7 @@ mod tests {
         let mut inventory_changed = state.clone();
         crate::engine::state::set_resource_amount(&mut inventory_changed.entities[0], "minerals", 8.0);
         let inventory_delta = compute_delta(&state, &inventory_changed, &previous, &current,
-            &combat_states, &combat_states, 0.01, 0.01, &HashMap::new(), &HashSet::new());
+            &combat_states, &combat_states, 0.01, &HashMap::new(), &HashSet::new());
         assert_eq!(inventory_delta.updates.len(), 1);
         assert_eq!(inventory_delta.updates[0].resources.as_ref().unwrap().resources[0].amount, 8.0);
         assert!(inventory_delta.collector_state_updates.is_empty(), "inventory changes need no duplicate cargo telemetry");
@@ -309,7 +306,6 @@ mod tests {
             &combat_states,
             &combat_states,
             0.01,
-            0.01,
             &HashMap::new(),
             &HashSet::new(),
         );
@@ -320,7 +316,7 @@ mod tests {
         current.get_mut(&4).unwrap().resource_type = "minerals".into();
         current.get_mut(&4).unwrap().route_block_code = "source_depleted".into();
         let blocked = compute_delta(&state, &state, &previous, &current,
-            &combat_states, &combat_states, 0.01, 0.01, &HashMap::new(), &HashSet::new());
+            &combat_states, &combat_states, 0.01, &HashMap::new(), &HashSet::new());
         assert_eq!(blocked.collector_state_updates.len(), 1);
         assert_eq!(blocked.collector_state_updates[0].route_block_code.as_deref(), Some("source_depleted"));
     }

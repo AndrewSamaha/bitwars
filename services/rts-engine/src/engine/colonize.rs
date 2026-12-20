@@ -928,7 +928,6 @@ mod tests {
             &Default::default(),
             &Default::default(),
             0.01,
-            0.01,
             &Default::default(),
             &Default::default(),
         );

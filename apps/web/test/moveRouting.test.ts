@@ -7,10 +7,10 @@ const env = vi.hoisted(() => ({
   workers: [] as Array<{ onmessage?: (event: { data: { id: number; result: MovePlanResult } }) => void;
     onerror?: (event?: ErrorEvent) => void; postMessage: Mock; terminate: Mock }>,
   definitions: {
-    ship: { fog_memory: "retain_last_known", speed: 100, stop_radius: 0, mass: 1, health: 100 },
-    star: { fog_memory: "retain_last_known", speed: 0, stop_radius: 0, mass: 1, health: 100,
+    ship: { fog_memory: "retain_last_known", speed: 100, acceleration: 400, stop_radius: 0, mass: 1, health: 100 },
+    star: { fog_memory: "retain_last_known", speed: 0, acceleration: 0, stop_radius: 0, mass: 1, health: 100,
       radiation_sources: [{ radiation_type: "heat", damage_per_second: 10, max_effective_distance: 1200 }] },
-    waypoint: { fog_memory: "retain_last_known", speed: 0, stop_radius: 0, mass: 1, health: 100 },
+    waypoint: { fog_memory: "retain_last_known", speed: 0, acceleration: 0, stop_radius: 0, mass: 1, health: 100 },
   },
   state: "live", ready: true,
 }));
