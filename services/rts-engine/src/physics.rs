@@ -78,27 +78,32 @@ pub(crate) fn prepare_velocities(
     friction: f32,
     entities: &mut [crate::pb::Entity],
     content: Option<&ContentPack>,
-    is_commanded: impl Fn(&crate::pb::Entity) -> bool,
+    is_commanded: impl Fn(&mut crate::pb::Entity) -> bool,
     dt: f32,
 ) {
     let damping = (-friction * dt).exp();
     for entity in entities {
         if entity.projectile.is_some() || is_commanded(entity) { continue; }
-        let Some(velocity) = entity.vel else { continue; };
-        if velocity == Vec2::default() { continue; }
-        let def = if !entity.owner_player_id.is_empty() && entity.health > 0.0 {
-            content.and_then(|pack| pack.get(&entity.entity_type_id)).filter(|def| def.speed > 0.0)
-        } else { None };
-        if let Some(def) = def {
-            let combat_can_steer = entity.pos.is_some()
-                && entity.supply.as_ref().is_none_or(|supply| supply.operational)
-                && def.combat.as_ref().is_some_and(|profile| !profile.attacks.is_empty());
-            if !combat_can_steer {
-                crate::movement::MotionLimits::from(def).coast(entity, dt);
-            }
-        } else {
-            entity.vel = Some(v_scale(&velocity, damping));
+        if entity.vel.is_none_or(|velocity| velocity == Vec2::default()) { continue; }
+        let definition = content.and_then(|pack| pack.get(&entity.entity_type_id));
+        prepare_velocity(entity, definition, damping, dt);
+    }
+}
+
+pub(crate) fn prepare_velocity(
+    entity: &mut crate::pb::Entity, definition: Option<&crate::content::EntityTypeDef>, damping: f32, dt: f32,
+) {
+    let Some(velocity) = entity.vel.filter(|velocity| *velocity != Vec2::default()) else { return; };
+    let def = definition.filter(|def| !entity.owner_player_id.is_empty() && entity.health > 0.0 && def.speed > 0.0);
+    if let Some(def) = def {
+        let combat_can_steer = entity.pos.is_some()
+            && entity.supply.as_ref().is_none_or(|supply| supply.operational)
+            && def.combat.as_ref().is_some_and(|profile| !profile.attacks.is_empty());
+        if !combat_can_steer {
+            crate::movement::MotionLimits::from(def).coast(entity, dt);
         }
+    } else {
+        entity.vel = Some(v_scale(&velocity, damping));
     }
 }
 

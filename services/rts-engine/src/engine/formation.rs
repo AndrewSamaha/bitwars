@@ -254,7 +254,14 @@ pub(super) fn follow_slot(
     let velocity = limits.steer(current, command, (!moving_slot).then_some(approach.remaining), dt);
     let arrival = approach.arrival_fraction(velocity, travel_dt);
     entity.vel = Some(velocity);
-    let active_dt = travel_dt * arrival.unwrap_or(1.0);
+    let active_dt = if let Some(fraction) = arrival {
+        travel_dt * fraction
+    } else {
+        let gap = movement::displacement(from, target);
+        let projection = gap.x * velocity.x + gap.y * velocity.y;
+        let speed_sq = velocity.x * velocity.x + velocity.y * velocity.y;
+        if speed_sq > 0.0 { (projection / speed_sq).clamp(0.0, travel_dt) } else { travel_dt }
+    };
     crate::physics::advance_entity(entity, active_dt);
     if arrival.is_some() && !moving_slot { super::hold_position(entity); }
     let stop = entity.pos.unwrap();
@@ -314,6 +321,27 @@ mod tests {
     }
     fn limits_for(entity: &pb::Entity) -> MotionLimits {
         MotionLimits { speed: if entity.id == 1 { 2.0 } else { 8.0 }, acceleration: 400.0 }
+    }
+
+    #[test]
+    fn off_axis_slot_stops_at_closest_point_and_preserves_velocity_for_the_sweep() {
+        let mut entity = pb::Entity { pos: Some(point(0.0)), vel: Some(point(90.0)), ..Default::default() };
+        let target = pb::Vec2 { x: 1.5, y: 0.1 };
+        let limits = MotionLimits::fallback(90.0);
+        let (arrived, motion) = follow_slot(&mut entity, target, true, limits, 0.05, 0.05).unwrap();
+        assert!(!arrived);
+        let motion = motion.unwrap();
+        let v = entity.vel.unwrap();
+        assert!((v.x - 90.0).hypot(v.y) <= 20.001);
+        assert!(motion.fraction > 0.0 && motion.fraction < 1.0);
+        assert_eq!(entity.pos, Some(motion.stop));
+        let error = movement::displacement(motion.stop, target);
+        assert!(error.x.hypot(error.y) < 0.1);
+        assert!((error.x * v.x + error.y * v.y).abs() < 0.001);
+        for _ in 0..20 {
+            if follow_slot(&mut entity, target, false, limits, 0.05, 0.05).unwrap().0 { return; }
+        }
+        panic!("guard failed to settle");
     }
 
     #[test]

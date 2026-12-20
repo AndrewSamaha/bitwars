@@ -178,8 +178,11 @@ pub(super) fn steer_route(
     };
     let final_leg = route.traversal == pb::RouteTraversal::FinishAtEnd as i32
         && next_index as usize + 1 == route.waypoints.len();
-    let carried = limits.steer(velocity, movement::scale(heading, limits.speed),
+    let mut carried = limits.steer(velocity, movement::scale(heading, limits.speed),
         (inside && final_leg).then_some(steering.remaining), dt);
+    if inside && carried == pb::Vec2::default() {
+        carried = velocity;
+    }
     let Some(crossing) = approach.arrival_fraction(carried, dt) else {
         return RouteMotion { velocity: carried, arrival: None, crossed: false, travel_fraction: 1.0 };
     };
@@ -187,29 +190,30 @@ pub(super) fn steer_route(
     route.direction = next_direction;
 
     let following = following.unwrap_or_else(|| Approach::new(position, next, stop_radius));
-    let continuation = movement::displacement(target, next);
-    let forward = continuation.x * carried.x + continuation.y * carried.y;
-    let (velocity, travel_fraction) = if inside {
-        (carried, following.arrival_fraction(carried, dt).unwrap_or(1.0))
-    } else if forward <= 0.0 {
-        (carried, crossing)
-    } else if let Some(next_crossing) = following.arrival_fraction(carried, dt) {
-        if next_crossing <= crossing {
-            (carried, crossing)
-        } else if final_leg {
-            let braking = following.steer(velocity, limits, true, dt);
-            if let Some(first) = approach.arrival_fraction(braking, dt) {
-                (braking, following.arrival_fraction(braking, dt).unwrap_or(1.0).max(first))
-            } else {
-                (carried, crossing)
-            }
-        } else {
-            (carried, next_crossing)
+    if final_leg && !inside && following.arrival_fraction(carried, dt).is_some() {
+        let braking = following.steer(velocity, limits, true, dt);
+        if approach.arrival_fraction(braking, dt).is_some() {
+            carried = braking;
         }
-    } else {
-        (carried, 1.0)
-    };
-    RouteMotion { velocity, arrival: None, crossed: true, travel_fraction }
+    }
+    let crossing = approach.arrival_fraction(carried, dt).unwrap_or(crossing);
+    let at_crossing = movement::destination(position, carried, dt * crossing);
+    let continuation = Approach::new(at_crossing, next, stop_radius);
+    let forward = continuation.direction.x * carried.x + continuation.direction.y * carried.y;
+    let end = continuation.arrival_fraction(carried, dt * (1.0 - crossing))
+        .map(|fraction| crossing + fraction * (1.0 - crossing));
+    if final_leg {
+        if end.is_some() && (target == next || (!inside && continuation.remaining > 0.0)) {
+            return RouteMotion { velocity: carried, arrival: None, crossed: true, travel_fraction: crossing };
+        }
+        if let Some(fraction) = end {
+            let stop = movement::destination(position, carried, dt * fraction);
+            return RouteMotion { velocity: carried, arrival: Some((stop, fraction)), crossed: true, travel_fraction: fraction };
+        }
+    }
+    let travel_fraction = if !inside && forward <= 0.0 { crossing } else { end.unwrap_or(1.0) };
+    RouteMotion { velocity: carried, arrival: None, crossed: true, travel_fraction }
+
 }
 
 impl IntentManager {
@@ -605,12 +609,12 @@ mod tests {
             assert_eq!(state.entities[0].vel, Some(pb::Vec2 { x: vel.x, y: vel.y }), "tick {tick}");
             assert!(pos.x <= 40.0);
             if tick <= 5 { assert_eq!(vel.x, (20.0 * tick as f32).min(90.0)); }
-            if let Some((manager, state)) = restored.as_mut() {
-                let after_restore = manager.follow_targets(state, 0.0, 0.05);
-                manager.advance_ordinary_entities(state, 0.05);
-                assert_eq!(after_restore.len(), expected.len());
-                assert_eq!(state.entities[0].pos, Some(point(pos.x)));
-                assert_eq!(state.entities[0].vel, Some(point(vel.x)));
+            if let Some((recovered, restored_state)) = restored.as_mut() {
+                let after_restore = recovered.follow_targets(restored_state, 0.0, 0.05);
+                recovered.advance_ordinary_entities(restored_state, 0.05);
+                assert_eq!(after_restore, finished);
+                assert_eq!(restored_state.entities, state.entities);
+                assert_eq!(recovered.move_orders_for_snapshot(), manager.move_orders_for_snapshot());
             }
             if tick == 3 {
                 let checkpoint = pb::Snapshot { entities: state.entities.clone(),
@@ -628,7 +632,7 @@ mod tests {
                 assert_eq!(vel.x, 0.0);
             }
         }
-        assert_eq!(arrived, Some(12));
+        assert_eq!(arrived, Some(14));
     }
 
     #[test]
@@ -643,7 +647,7 @@ mod tests {
             })),
         }, metadata.clone(), "");
         state.entities[0].vel = Some(point(40.0));
-        for (cursor, x, speed) in [(1, 2.0, 60.0), (2, 2.0, 80.0), (3, 3.0, 724.0_f32.sqrt())] {
+        for (cursor, x, speed) in [(1, 2.0, 60.0), (2, 2.0, 80.0)] {
             assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
             assert_eq!(manager.move_routes[&1].next_waypoint_index, cursor);
             let sweep = manager.clamped_move_motions()[&1];
@@ -661,6 +665,88 @@ mod tests {
         assert_eq!(state.entities[0].pos, Some(point(3.0)));
         assert_eq!(state.entities[0].vel, Some(point(0.0)));
         assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+    }
+
+    #[test]
+    fn checkpoint_after_turn_keeps_cursor_velocity_and_exact_finish() {
+        use prost::Message;
+        let (mut manager, mut state) = fixture();
+        manager.default_speed = 90.0;
+        let root = manager.active_intents()[&1].metadata.clone();
+        manager.edit_move_route(1, pb::Vec2 { x: 10.0, y: 30.0 }, &[], pb::IntentPolicy::Append)
+            .unwrap().unwrap();
+        state.entities[0].pos = Some(point(9.0));
+        state.entities[0].vel = Some(point(40.0));
+        for _ in 0..2 {
+            assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+            manager.advance_ordinary_entities(&mut state, 0.05);
+        }
+        let snapshot = pb::Snapshot { entities: state.entities.clone(),
+            move_orders: manager.move_orders_for_snapshot(), ..Default::default() };
+        let mut decoded = pb::Snapshot::decode(snapshot.encode_to_vec().as_slice()).unwrap();
+        let mut recovered = IntentManager::new(HashMap::new(), 0.0, 90.0);
+        recovered.restore_move_order(decoded.move_orders.remove(0), "");
+        let mut restored = state.clone();
+        restored.entities = decoded.entities;
+        assert_eq!(recovered.move_routes[&1].next_waypoint_index, 1);
+        assert!(restored.entities[0].vel.unwrap().y > 0.0);
+        let mut events = Vec::new();
+        for _ in 0..80 {
+            assert_eq!(recovered.move_orders_for_snapshot(), manager.move_orders_for_snapshot());
+            let finished = manager.follow_targets(&mut state, 90.0, 0.05);
+            assert_eq!(recovered.follow_targets(&mut restored, 90.0, 0.05), finished);
+            events.extend(finished);
+            manager.advance_ordinary_entities(&mut state, 0.05);
+            recovered.advance_ordinary_entities(&mut restored, 0.05);
+            assert_eq!(restored.entities, state.entities);
+        }
+        assert_eq!(events, [(1, root)]);
+        assert_eq!(state.entities[0].pos, Some(pb::Vec2 { x: 10.0, y: 30.0 }));
+    }
+
+    #[test]
+    fn exact_reversal_carries_velocity_and_overlapping_final_stops_on_entry() {
+        for (x, speed, destination) in [(10.5, 20.0, -100.0), (8.5, 90.0, 9.5)] {
+            let mut route = pb::NavigationRoute::move_to(point(10.0));
+            route.edit(&[], point(destination), false).unwrap();
+            let motion = steer_route(Some(&mut route), point(10.0), point(x), point(speed),
+                1.0, MotionLimits::fallback(90.0), 0.05);
+            assert_eq!(route.next_waypoint_index, 1);
+            if destination < 0.0 {
+                assert_eq!(motion.velocity, point(20.0));
+                assert_eq!(motion.arrival, None);
+            } else {
+                assert_eq!(motion.arrival.unwrap().0, point(9.0));
+            }
+        }
+    }
+
+    #[test]
+    fn redirected_move_matches_sim_when_forward_progress_misses_the_circle() {
+        use prost::Message;
+        let (mut manager, mut state) = fixture();
+        manager.default_speed = 90.0;
+        let metadata = manager.active_intents()[&1].metadata.clone();
+        manager = IntentManager::new(HashMap::new(), 0.75, 90.0);
+        manager.try_activate(pb::Intent { kind: Some(pb::intent::Kind::Move(pb::MoveToLocationIntent {
+            entity_id: 1, target: Some(point(1.15)), ..Default::default()
+        })) }, metadata, "");
+        state.entities[0].vel = Some(pb::Vec2 { x: 50.0, y: 75.0 });
+        let snapshot = pb::Snapshot { entities: state.entities.clone(), ..Default::default() };
+        let mut model = sim::codec::from_snapshot_proto(&snapshot.encode_to_vec()).unwrap();
+        let mut targets = HashMap::from([(1, sim::MotionTarget { x: 1.15, y: 0.0, stop_radius: 0.75 })]);
+        for tick in 1..=50 {
+            let expected = sim::systems::tick_movement(&mut model, &mut targets, 90.0, 0.05, &HashMap::new(), 400.0);
+            let finished = manager.follow_targets(&mut state, 90.0, 0.05);
+            manager.advance_ordinary_entities(&mut state, 0.05);
+            assert_eq!(finished.iter().map(|entry| entry.0).collect::<Vec<_>>(), expected);
+            let pos = model.entities[0].pos.unwrap();
+            let vel = model.entities[0].vel.unwrap();
+            assert_eq!(state.entities[0].pos, Some(pb::Vec2 { x: pos.x, y: pos.y }));
+            assert_eq!(state.entities[0].vel, Some(pb::Vec2 { x: vel.x, y: vel.y }));
+            if !finished.is_empty() { assert!(tick > 1); return; }
+        }
+        panic!("redirect did not converge");
     }
 
     #[test]

@@ -201,7 +201,7 @@ impl CombatSystem {
         scripted_entity_ids: &HashSet<u64>, leashes: &HashMap<u64, (Vec2, f32)>,
         moving_entity_ids: &HashSet<u64>, maintained_entity_ids: &HashSet<u64>,
     ) -> CombatTick {
-        self.tick_with_current_orders(entities, content, tick, dt, scripted_targets, scripted_entity_ids, leashes, |id| {
+        self.tick_with_current_orders(entities, content, tick, dt, scripted_targets, scripted_entity_ids, leashes, |_, _| {}, |id| {
             if maintained_entity_ids.contains(&id) {
                 CombatOrder::Formation
             } else if moving_entity_ids.contains(&id) {
@@ -217,7 +217,9 @@ impl CombatSystem {
     pub(crate) fn tick_with_current_orders(
         &mut self, entities: &mut [Entity], content: &ContentPack, tick: u64, dt: f32,
         scripted_targets: &HashMap<u64, u64>, scripted_entity_ids: &HashSet<u64>,
-        leashes: &HashMap<u64, (Vec2, f32)>, order_for: impl Fn(u64) -> CombatOrder,
+        leashes: &HashMap<u64, (Vec2, f32)>,
+        prepare: impl Fn(&mut Entity, Option<&crate::content::EntityTypeDef>),
+        order_for: impl Fn(u64) -> CombatOrder,
     ) -> CombatTick {
         if dt <= 0.0 {
             return CombatTick {
@@ -239,9 +241,8 @@ impl CombatSystem {
             .iter()
             .filter_map(|entity| {
                 let pos = entity.pos.as_ref()?;
-                let combat_targetable = content
-                    .get(&entity.entity_type_id)
-                    .is_some_and(|definition| definition.combat_targetable);
+                let definition = content.get(&entity.entity_type_id);
+                let combat_targetable = definition.is_some_and(|definition| definition.combat_targetable);
                 ((combat_targetable || scripted_target_ids.contains(&entity.id))
                     && !entity.owner_player_id.is_empty()
                     && entity.health > 0.0)
@@ -251,8 +252,7 @@ impl CombatSystem {
                         combat_targetable,
                         x: pos.x,
                         y: pos.y,
-                        hull_radius: content
-                            .get(&entity.entity_type_id)
+                        hull_radius: definition
                             .map(|definition| definition.hull_radius.max(0.0))
                             .unwrap_or(0.0),
                     })
@@ -277,6 +277,8 @@ impl CombatSystem {
             if attacker.projectile.is_some() {
                 continue;
             }
+            let definition = content.get(&attacker.entity_type_id);
+            prepare(attacker, definition);
             let order = order_for(attacker.id);
             if matches!(order, CombatOrder::Moving | CombatOrder::Stationary) {
                 self.return_positions.remove(&attacker.id);
@@ -288,7 +290,7 @@ impl CombatSystem {
             {
                 continue;
             }
-            let Some(definition) = content.get(&attacker.entity_type_id) else {
+            let Some(definition) = definition else {
                 continue;
             };
             let Some(profile) = definition.combat.as_ref() else {

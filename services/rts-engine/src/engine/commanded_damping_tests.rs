@@ -236,3 +236,41 @@ fn canceled_move_coasts_at_the_authored_rate_without_a_floor() {
         assert_eq!(state.entities[0].vel.unwrap().x, speed);
     }
 }
+
+#[test]
+fn stationary_build_brakes_inherited_move_and_final_move_blocks_pursuit_for_one_tick() {
+    let pack = content();
+    let mut manager = manager_with_move(1);
+    let mut hostile = entity(2, 900.0);
+    hostile.owner_player_id = "enemy".into();
+    let mut state = GameState {
+        entities: vec![entity(1, 0.0), hostile],
+        tick: 0, technologies: Default::default(), discovered_entities: Default::default(),
+        generation: Default::default(),
+    };
+    let cfg = GameConfig::default();
+    let commands = NpcCommands::default();
+    let mut combat = CombatSystem::default();
+    let metadata = manager.active_intents()[&1].metadata.clone();
+    state.entities[0].entity_type_id = "worker".into();
+    state.entities[0].vel.as_mut().unwrap().x = 90.0;
+    manager.try_activate(pb::Intent { kind: Some(pb::intent::Kind::Build(pb::BuildIntent { entity_id: 1, ..Default::default() })) },
+        metadata, "worker");
+    for expected in [70.0, 50.0, 30.0, 10.0, 0.0] {
+        tick_combat_with_orders(&mut combat, &manager, &mut state, &pack, 0.05, &commands, cfg.friction);
+        assert_eq!(state.entities[0].vel.unwrap().x, expected);
+    }
+    manager = manager_with_move(1);
+    let radius = 0.75;
+    state.entities[0] = entity(1, 10_000.0 - radius - 0.1);
+    state.entities[1].pos.as_mut().unwrap().x = 10_900.0;
+    for tick in 0..2 {
+        state.tick = tick;
+        let finished = manager.follow_targets(&mut state, 400.0, 0.05);
+        assert_eq!(finished.len(), usize::from(tick == 0));
+        tick_combat_with_orders(&mut combat, &manager, &mut state, &pack, 0.05, &commands, cfg.friction);
+        manager.advance_ordinary_entities(&mut state, 0.05);
+        assert_eq!(state.entities[0].vel.unwrap().x, tick as f32 * 20.0);
+        assert_eq!(state.entities[0].pos.unwrap().x, 10_000.0 - radius + tick as f32);
+    }
+}

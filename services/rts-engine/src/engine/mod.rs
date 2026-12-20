@@ -494,6 +494,17 @@ mod wireless_collection_tests {
     }
 
     #[test]
+    fn crossing_the_source_core_lands_on_the_actual_exit_side() {
+        let (pack, mut entities, _) = setup(0.01);
+        let entity = &mut entities[0];
+        entity.vel = Some(pb::Vec2 { x: -42.0, y: 0.0 });
+        Engine::drive_velocity_to_band(entity, pack.get("worker").unwrap(), pb::Vec2::default(), 1.0, 2.0, 0.05);
+        assert!((entity.vel.unwrap().x + 20.2).abs() < 0.001);
+        crate::physics::advance_entity(entity, 0.05);
+        assert!((entity.pos.unwrap().x + 1.0).abs() < 0.0001);
+    }
+
+    #[test]
     fn moves_toward_radiation_source_even_when_wireless_depot_is_full() {
         let (content, mut entities, node) = setup(16000.0);
         entities[1].pos.as_mut().unwrap().x = 17000.0;
@@ -1501,16 +1512,22 @@ fn prepare_tick_velocities(
     content: Option<&ContentPack>, commands: &NpcCommands, dt: f32,
 ) {
     prepare_velocities(cfg.friction, &mut state.entities, content,
-        |entity| intents.is_commanded(entity.id) || commands.scripted_entity_ids.contains(&entity.id), dt);
+        |entity| commands.scripted_entity_ids.contains(&entity.id) || intents.prepare_order_velocity(entity, dt), dt);
 }
 
 fn tick_combat_with_orders(
     combat: &mut CombatSystem, intents: &IntentManager, state: &mut GameState,
-    content: &ContentPack, dt: f32, commands: &NpcCommands,
+    content: &ContentPack, dt: f32, commands: &NpcCommands, friction: f32,
 ) -> crate::combat::CombatTick {
+    let damping = (-friction * dt).exp();
     let escort_leashes = intents.escort_combat_leashes(state);
     combat.tick_with_current_orders(&mut state.entities, content, state.tick, dt,
         &commands.target_by_entity, &commands.scripted_entity_ids, &escort_leashes,
+        |entity, definition| {
+            if !commands.scripted_entity_ids.contains(&entity.id) && !intents.prepare_order_velocity(entity, dt) {
+                crate::physics::prepare_velocity(entity, definition, damping, dt);
+            }
+        },
         |id| intents.combat_order(id))
 }
 
@@ -4511,8 +4528,8 @@ impl Engine {
         dt: f32,
         commands: &NpcCommands,
     ) -> crate::combat::CombatTick {
-        prepare_tick_velocities(&self.cfg, &mut self.state, &self.intents, self.content.as_ref(), commands, dt);
         let Some(content) = self.content.as_ref() else {
+            prepare_tick_velocities(&self.cfg, &mut self.state, &self.intents, None, commands, dt);
             return crate::combat::CombatTick {
                 dead_entity_ids: Vec::new(),
                 laser_shots: Vec::new(),
@@ -4523,7 +4540,7 @@ impl Engine {
             };
         };
         let outcome = tick_combat_with_orders(&mut self.combat, &self.intents, &mut self.state,
-            content, dt, commands);
+            content, dt, commands, self.cfg.friction);
         self.update_combat_effect_states(&outcome.dismantling);
         self.remove_combat_casualties(&outcome.dead_entity_ids);
         outcome
@@ -5257,7 +5274,17 @@ impl Engine {
                 let next = movement::destination(pos, velocity, dt);
                 let next_distance = (next.x - anchor.x).hypot(next.y - anchor.y);
                 entity.vel = Some(if next_distance >= min_distance {
-                    movement::scale(outward, remaining / dt)
+                    let offset = movement::displacement(anchor, pos);
+                    let projection = offset.x * velocity.x + offset.y * velocity.y;
+                    let speed_sq = velocity.x * velocity.x + velocity.y * velocity.y;
+                    let gap = remaining * (min_distance + distance);
+                    let root = (projection * projection + speed_sq * gap).sqrt();
+                    let exit_time = if projection >= 0.0 {
+                        gap / (root + projection)
+                    } else {
+                        (root - projection) / speed_sq
+                    };
+                    movement::scale(velocity, (exit_time / dt).clamp(0.0, 1.0))
                 } else { velocity });
             }
         }

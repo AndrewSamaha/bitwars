@@ -150,16 +150,16 @@ impl IntentManager {
                             && eligible(e, &self.entity_types)
                     });
                 if !valid {
-                    canceled.push(slot.entity_id);
+                    canceled.push((slot.entity_id, slot.status == "engaging"));
                 }
                 valid
             });
         }
         let result = canceled
             .into_iter()
-            .filter_map(|id| {
+            .filter_map(|(id, engaged)| {
                 self.formation_members.remove(&id);
-                if let Some(dt) = coast_dt {
+                if let Some(dt) = coast_dt.filter(|_| !engaged) {
                     if let Some(entity) = state.entities.iter_mut().find(|e| e.id == id) {
                         if let Some(def) = self.entity_types.get(&entity.entity_type_id) {
                             MotionLimits::from(def).coast(entity, dt);
@@ -806,6 +806,16 @@ mod tests {
             ),
             Err(pb::LifecycleReason::InvalidTarget)
         );
+    }
+
+    #[test]
+    fn leader_loss_does_not_coast_an_engaged_guard_twice() {
+        let (mut manager, mut state) = fixture();
+        manager.prepare_escorts(&HashMap::from([(2, 99)]));
+        state.entities.remove(0);
+        state.entities[0].vel = Some(pb::Vec2 { x: 70.0, y: 0.0 });
+        assert_eq!(manager.cancel_invalid_escort_members(&mut state, Some(0.05)).len(), 2);
+        assert_eq!(state.entities[0].vel.unwrap().x, 70.0);
     }
 
     #[test]

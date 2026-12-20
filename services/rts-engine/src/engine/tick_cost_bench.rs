@@ -185,8 +185,7 @@ fn measure_tick(
     let commands = raiders.tick(&mut state.entities, pack, state.tick, cfg.tps, 24).unwrap();
     #[cfg(not(any(accel_bench_original, accel_bench_prior)))]
     let mut result = {
-        super::prepare_tick_velocities(cfg, state, intents, Some(pack), &commands, DT);
-        super::tick_combat_with_orders(combat, intents, state, pack, DT, &commands)
+        super::tick_combat_with_orders(combat, intents, state, pack, DT, &commands, cfg.friction)
     };
     #[cfg(any(accel_bench_original, accel_bench_prior))]
     let mut result = {

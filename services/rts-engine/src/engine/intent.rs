@@ -17,7 +17,7 @@ pub(super) fn envelope_identity_rejection(client_seq: u64, last_seq: Option<u64>
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IntentMetadata {
     pub entity_id: u64,
     pub intent_id: Vec<u8>,
@@ -69,6 +69,21 @@ pub struct IntentManager {
 impl IntentManager {
     pub fn is_commanded(&self, entity_id: u64) -> bool {
         self.current_action.contains_key(&entity_id) || self.formation_members.contains_key(&entity_id)
+    }
+
+    pub(super) fn prepare_order_velocity(&self, entity: &mut pb::Entity, dt: f32) -> bool {
+        use pb::action_state::Exec;
+        let Some(action) = self.current_action.get(&entity.id) else {
+            return self.formation_members.contains_key(&entity.id);
+        };
+        if matches!(action.action.exec, Some(Exec::Build(_) | Exec::Upgrade(_) | Exec::Research(_) | Exec::Colonize(_)))
+            && entity.vel.is_some_and(|velocity| velocity != pb::Vec2::default())
+        {
+            self.entity_types.get(&entity.entity_type_id)
+                .map_or_else(|| MotionLimits::fallback(self.default_speed), MotionLimits::from)
+                .coast(entity, dt);
+        }
+        true
     }
 
     pub(super) fn refresh_formation_members(&mut self, tick: u64) {
@@ -139,6 +154,7 @@ impl IntentManager {
         match self.current_action.get(&id) {
             Some(active) if matches!(active.action.exec, Some(pb::action_state::Exec::Move(_))) => CombatOrder::Moving,
             Some(_) => CombatOrder::Stationary,
+            None if self.clamped_move_motions.contains_key(&id) => CombatOrder::Stationary,
             None => CombatOrder::Idle,
         }
     }
@@ -330,11 +346,9 @@ impl IntentManager {
                         if let Some((stop, fraction)) = motion.arrival {
                             entity.pos = Some(stop);
                             entity.vel = Some(pb::Vec2::default());
-                            if fraction > 0.0 {
-                                self.clamped_move_motions.insert(*eid, crate::combat::ClampedMove {
-                                    start, stop, fraction: f64::from(fraction),
-                                });
-                            }
+                            self.clamped_move_motions.insert(*eid, crate::combat::ClampedMove {
+                                start, stop, fraction: f64::from(fraction),
+                            });
                             finished.push(*eid);
                         } else {
                             entity.vel = Some(motion.velocity);
@@ -768,12 +782,15 @@ mod tests {
             technologies: Default::default(),
         };
 
-        manager.follow_targets(&mut state, 90.0, 0.2);
+        let start = 1.05;
+        state.entities[0].pos.as_mut().unwrap().y = start;
+        let finished = manager.follow_targets(&mut state, 90.0, 0.2);
+        assert_eq!(finished.len(), 1);
         assert_eq!(state.entities[0].pos.unwrap().y, 0.75);
         let motion = manager.clamped_move_motions()[&entity_id];
-        assert_eq!(motion.start.y, 10.0);
+        assert_eq!(motion.start.y, start);
         assert_eq!(motion.stop.y, 0.75);
-        assert!((motion.fraction - 9.25 / 16.0).abs() < 1e-6);
+        assert!((motion.fraction - f64::from((start - 0.75) / 0.4)).abs() < 1e-6);
     }
 
     #[test]
