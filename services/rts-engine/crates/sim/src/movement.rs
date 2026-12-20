@@ -21,7 +21,9 @@ pub fn braking_distance(speed: f32, acceleration: f32, floor: f32) -> f32 {
 pub fn stopping_speed_limit(distance: f32, max_speed: f32, acceleration: f32, dt: f32) -> f32 {
     let floor = floor_speed(max_speed);
     let step = acceleration * dt;
-    if step <= 0.0 { return max_speed; }
+    if step <= 0.0 {
+        return max_speed;
+    }
     if step >= max_speed {
         let reserve = floor * dt;
         return (floor * floor + 2.0 * acceleration * (distance - reserve).max(0.0)).sqrt().min(max_speed);
@@ -35,10 +37,7 @@ pub fn stopping_speed_limit(distance: f32, max_speed: f32, acceleration: f32, dt
 }
 
 pub fn brake_target(distance: f32, max_speed: f32, acceleration: f32, dt: f32) -> BrakeTarget {
-    BrakeTarget {
-        speed: stopping_speed_limit(distance, max_speed, acceleration, dt),
-        floor: floor_speed(max_speed),
-    }
+    BrakeTarget { speed: stopping_speed_limit(distance, max_speed, acceleration, dt), floor: floor_speed(max_speed) }
 }
 
 pub fn closing_step(velocity: Vec2, direction: Vec2, dt: f32) -> f32 {
@@ -50,28 +49,31 @@ pub fn closing_step(velocity: Vec2, direction: Vec2, dt: f32) -> f32 {
 }
 
 pub fn arrival_fraction(direction: Vec2, remaining: f32, radius: f32, velocity: Vec2, dt: f32) -> Option<f32> {
-        if remaining <= 0.0 { return Some(0.0); }
-        let forward = (velocity.x * direction.x + velocity.y * direction.y) * dt;
-        if forward < remaining { return None; }
-        let lateral = (velocity.x * direction.y - velocity.y * direction.x) * dt;
-        let gap = remaining + radius;
-        let cross = gap * lateral;
-        let discriminant = (forward * radius).powi(2) - (cross - lateral * radius) * (cross + lateral * radius);
-        if discriminant < 0.0 {
-            return (lateral.abs() <= 4.0 * f32::EPSILON * forward).then_some(remaining / forward);
-        }
-        let fraction = remaining * (gap + radius) / (gap * forward + discriminant.sqrt());
-        (fraction <= 1.0).then_some(fraction)
+    if remaining <= 0.0 {
+        return Some(0.0);
     }
+    let forward = (velocity.x * direction.x + velocity.y * direction.y) * dt;
+    if forward < remaining {
+        return None;
+    }
+    let lateral = (velocity.x * direction.y - velocity.y * direction.x) * dt;
+    let gap = remaining + radius;
+    let cross = gap * lateral;
+    let discriminant = (forward * radius).powi(2) - (cross - lateral * radius) * (cross + lateral * radius);
+    if discriminant < 0.0 {
+        return (lateral.abs() <= 4.0 * f32::EPSILON * forward).then_some(remaining / forward);
+    }
+    let fraction = remaining * (gap + radius) / (gap * forward + discriminant.sqrt());
+    (fraction <= 1.0).then_some(fraction)
+}
 
 pub fn steer(velocity: Vec2, command: Vec2, distance: Option<f32>, max_speed: f32, acceleration: f32, dt: f32) -> Vec2 {
     let current = velocity.x.hypot(velocity.y);
     let requested = command.x.hypot(command.y);
     let commanded = requested.min(max_speed);
     let step = acceleration * dt;
-    let target = distance.map_or(commanded, |remaining| {
-        commanded.min(stopping_speed_limit(remaining, max_speed, acceleration, dt))
-    });
+    let target = distance
+        .map_or(commanded, |remaining| commanded.min(stopping_speed_limit(remaining, max_speed, acceleration, dt)));
     let speed = rate_limit(current, target, step);
     let desired = if requested > 0.0 {
         Vec2 { x: command.x / requested * speed, y: command.y / requested * speed }
@@ -87,20 +89,28 @@ fn redirect(velocity: Vec2, desired: Vec2, step: f32) -> Vec2 {
     let dx = desired.x - velocity.x;
     let dy = desired.y - velocity.y;
     let delta = dx.hypot(dy);
-    if delta <= step || delta == 0.0 { return desired; }
+    if delta <= step || delta == 0.0 {
+        return desired;
+    }
     let scale = step / delta;
     Vec2 { x: velocity.x + dx * scale, y: velocity.y + dy * scale }
 }
 
 fn clamp_speed(velocity: Vec2, ceiling: f32) -> Vec2 {
     let magnitude = velocity.x.hypot(velocity.y);
-    if magnitude <= ceiling || magnitude == 0.0 { return velocity; }
+    if magnitude <= ceiling || magnitude == 0.0 {
+        return velocity;
+    }
     let scale = ceiling / magnitude;
     Vec2 { x: velocity.x * scale, y: velocity.y * scale }
 }
 
 fn rate_limit(current: f32, target: f32, step: f32) -> f32 {
-    if target >= current { (current + step).min(target) } else { (current - step).max(target) }
+    if target >= current {
+        (current + step).min(target)
+    } else {
+        (current - step).max(target)
+    }
 }
 
 #[cfg(test)]
@@ -172,15 +182,26 @@ mod tests {
             } else {
                 assert!((stopping_distance(cap, floor) - distance).abs() < 0.001);
             }
-            assert_eq!(stopping_speed_limit(0.0, max_speed, A, DT), floor,
-                "a zero-distance cap is the floor for {max_speed}");
-            assert_eq!(stopping_speed_limit(floor * DT, max_speed, A, DT), floor,
-                "the cap reserves one floor step for {max_speed}");
-            assert_eq!(stopping_speed_limit(floor * DT * 0.25, max_speed, A, DT), floor,
-                "inside the reserve the cap never falls below the floor for {max_speed}");
+            assert_eq!(
+                stopping_speed_limit(0.0, max_speed, A, DT),
+                floor,
+                "a zero-distance cap is the floor for {max_speed}"
+            );
+            assert_eq!(
+                stopping_speed_limit(floor * DT, max_speed, A, DT),
+                floor,
+                "the cap reserves one floor step for {max_speed}"
+            );
+            assert_eq!(
+                stopping_speed_limit(floor * DT * 0.25, max_speed, A, DT),
+                floor,
+                "inside the reserve the cap never falls below the floor for {max_speed}"
+            );
             let reserved = stopping_speed_limit(stopping_distance(max_speed, floor), max_speed, A, DT);
-            assert!((reserved - max_speed).abs() < 1e-3,
-                "the cap at the full braking distance plus one floor step is max speed for {max_speed}: {reserved}");
+            assert!(
+                (reserved - max_speed).abs() < 1e-3,
+                "the cap at the discrete braking distance is max speed for {max_speed}: {reserved}"
+            );
             let mut previous = 0.0;
             for step in 0..200 {
                 let cap = stopping_speed_limit(step as f32, max_speed, A, DT);
@@ -197,11 +218,17 @@ mod tests {
         for (max_speed, floor) in SPEEDS.into_iter().zip(FLOORS) {
             for distance in [0.0f32, floor * DT * 0.5, floor * DT, 1.0, full_braking_distance(max_speed), 1e6] {
                 let cap = stopping_speed_limit(distance, max_speed, A, DT);
-                assert!(cap >= floor - 1e-6,
-                    "a caller cannot obtain a cap {cap} below the floor {floor} at {distance} for {max_speed}");
-                let held = steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
-                assert!(speed(held) >= cap.min(floor) - 1e-4,
-                    "steer holds {} below the derived cap {cap} at {distance} for {max_speed}", speed(held));
+                assert!(
+                    cap >= floor - 1e-6,
+                    "a caller cannot obtain a cap {cap} below the floor {floor} at {distance} for {max_speed}"
+                );
+                let held =
+                    steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
+                assert!(
+                    speed(held) >= cap.min(floor) - 1e-4,
+                    "steer holds {} below the derived cap {cap} at {distance} for {max_speed}",
+                    speed(held)
+                );
                 let target = brake_target(distance, max_speed, A, DT);
                 assert_eq!(target.floor, floor, "the brake target pairs the derived floor for {max_speed}");
                 assert_eq!(target.speed, cap, "the brake target speed is the derived cap for {max_speed}");
@@ -213,14 +240,26 @@ mod tests {
     fn braking_starts_at_the_full_braking_distance() {
         for max_speed in SPEEDS {
             let distance = full_braking_distance(max_speed);
-            let before = steer(Vec2 { x: max_speed, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 },
-                Some(stopping_distance(max_speed, floor_speed(max_speed)) + 1e-3), max_speed, A, DT);
-            assert!((speed(before) - max_speed).abs() < 1e-3,
-                "no braking beyond the discrete brake start for {max_speed}: {}", speed(before));
-            let at = steer(Vec2 { x: max_speed, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 },
-                Some(distance), max_speed, A, DT);
-            assert!(speed(at) < max_speed,
-                "a destination at the full braking distance brakes on the first tick for {max_speed}: {}", speed(at));
+            let before = steer(
+                Vec2 { x: max_speed, y: 0.0 },
+                Vec2 { x: max_speed, y: 0.0 },
+                Some(stopping_distance(max_speed, floor_speed(max_speed)) + 1e-3),
+                max_speed,
+                A,
+                DT,
+            );
+            assert!(
+                (speed(before) - max_speed).abs() < 1e-3,
+                "no braking beyond the discrete brake start for {max_speed}: {}",
+                speed(before)
+            );
+            let at =
+                steer(Vec2 { x: max_speed, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
+            assert!(
+                speed(at) < max_speed,
+                "a destination at the full braking distance brakes on the first tick for {max_speed}: {}",
+                speed(at)
+            );
         }
     }
 
@@ -241,10 +280,16 @@ mod tests {
                 ramp.push(speed(velocity));
                 assert!(speed(velocity) <= max_speed + 1e-3, "speed exceeds max {max_speed}: {ramp:?}");
             }
-            assert!((ramp[ticks - 1] - max_speed).abs() < 1e-3, "max {max_speed} not reached at tick {ticks}: {ramp:?}");
+            assert!(
+                (ramp[ticks - 1] - max_speed).abs() < 1e-3,
+                "max {max_speed} not reached at tick {ticks}: {ramp:?}"
+            );
             for (index, value) in ramp.iter().enumerate().take(ticks - 1) {
-                assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-3,
-                    "tick {} is acceleration times dt for {max_speed}: {ramp:?}", index + 1);
+                assert!(
+                    (value - 20.0 * (index + 1) as f32).abs() < 1e-3,
+                    "tick {} is acceleration times dt for {max_speed}: {ramp:?}",
+                    index + 1
+                );
             }
             if ticks > 1 {
                 assert!(ramp[ticks - 2] < max_speed, "max {max_speed} reached before tick {ticks}: {ramp:?}");
@@ -254,7 +299,7 @@ mod tests {
 
     #[test]
     fn discrete_approaches_respect_the_entire_braking_curve() {
-        for (max_speed, ticks) in SPEEDS.into_iter().zip([[1,1], [7,6], [9,7], [29,21], [57,41]]) {
+        for (max_speed, ticks) in SPEEDS.into_iter().zip([[1, 1], [7, 6], [9, 7], [29, 21], [57, 41]]) {
             for (initial, expected_ticks) in [0.0, max_speed].into_iter().zip(ticks) {
                 let mut remaining = full_braking_distance(max_speed);
                 let result = approach(max_speed, remaining, initial);
@@ -271,7 +316,9 @@ mod tests {
                     previous = actual;
                     remaining -= actual * DT;
                 }
-                if max_speed > A * DT { assert_eq!(previous, floor); }
+                if max_speed > A * DT {
+                    assert_eq!(previous, floor);
+                }
                 assert!(result.closing >= result.remaining && result.remaining > 0.0);
                 assert!(result.speeds.len() <= max_speed as usize + 3);
                 assert_eq!(result.speeds.len(), expected_ticks);
@@ -288,8 +335,11 @@ mod tests {
             for _ in 0..10_000 {
                 let cap = stopping_speed_limit(remaining, max_speed, A, DT);
                 velocity = steer(velocity, Vec2 { x: max_speed, y: 0.0 }, Some(remaining), max_speed, A, DT);
-                assert!(speed(velocity) <= cap + 0.003,
-                    "tick speed {} exceeds the cap {cap} at {remaining} for {max_speed}", speed(velocity));
+                assert!(
+                    speed(velocity) <= cap + 0.003,
+                    "tick speed {} exceeds the cap {cap} at {remaining} for {max_speed}",
+                    speed(velocity)
+                );
                 let closing = closing_step(velocity, Vec2 { x: 1.0, y: 0.0 }, DT);
                 if closing >= remaining {
                     break;
@@ -303,17 +353,29 @@ mod tests {
     fn floor_hold_is_reachable_inside_the_final_floor_step() {
         for (max_speed, floor) in SPEEDS.into_iter().zip(FLOORS) {
             for remaining in [floor * DT * 0.9, floor * DT * 0.5, floor * DT * 0.25] {
-                let held = steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(remaining), max_speed, A, DT);
+                let held =
+                    steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(remaining), max_speed, A, DT);
                 let coasted = rate_limit(floor, 0.0, A * DT);
                 assert!(coasted < floor, "the coast path falls below the floor for {max_speed}");
-                assert!((speed(held) - floor).abs() < 1e-4,
-                    "the brake path holds the floor at {remaining} for {max_speed}: {}", speed(held));
+                assert!(
+                    (speed(held) - floor).abs() < 1e-4,
+                    "the brake path holds the floor at {remaining} for {max_speed}: {}",
+                    speed(held)
+                );
                 assert!(speed(held) * DT >= remaining, "the floor step closes {remaining} for {max_speed}");
             }
-            let boundary = steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(floor * DT), max_speed, A, DT);
+            let boundary =
+                steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(floor * DT), max_speed, A, DT);
             assert!((speed(boundary) - floor).abs() < 1e-4, "one floor step out holds the floor for {max_speed}");
-            let beyond = steer(Vec2 { x: floor, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(floor * DT * 8.0), max_speed, A, DT);
-            assert!(speed(beyond) > floor, "the floor never caps a mover beyond one floor step for {max_speed}");
+            let beyond = steer(
+                Vec2 { x: floor, y: 0.0 },
+                Vec2 { x: max_speed, y: 0.0 },
+                Some(floor * DT * 8.0),
+                max_speed,
+                A,
+                DT,
+            );
+            assert!(speed(beyond) > floor, "the floor does not cap a mover eight floor steps out for {max_speed}");
         }
     }
 
@@ -321,7 +383,12 @@ mod tests {
     fn arrival_takes_one_tick_from_one_floor_step_out() {
         for (max_speed, floor) in SPEEDS.into_iter().zip(FLOORS) {
             let result = approach(max_speed, floor * DT, floor);
-            assert_eq!(result.speeds.len(), 1, "one floor step out arrives on the tick for {max_speed}: {:?}", result.speeds);
+            assert_eq!(
+                result.speeds.len(),
+                1,
+                "one floor step out arrives on the tick for {max_speed}: {:?}",
+                result.speeds
+            );
             assert!((result.speeds[0] - floor).abs() < 1e-4, "the arrival tick holds the floor for {max_speed}");
         }
     }
@@ -338,10 +405,15 @@ mod tests {
             assert_eq!(speeds.len(), ticks);
             assert_eq!(speeds[ticks - 1], 0.0, "coast must reach zero without the floor for {max_speed}: {speeds:?}");
             let steps: Vec<f32> = speeds.windows(2).map(|pair| pair[0] - pair[1]).collect();
-            assert!(steps.iter().all(|delta| *delta <= 20.0 + 1e-3 && *delta > 0.0),
-                "coast never exceeds acceleration times dt per tick for {max_speed}: {speeds:?}");
-            assert_eq!(speed(steer(velocity, Vec2 { x: 0.0, y: 0.0 }, None, max_speed, A, DT)), 0.0,
-                "coasted entity rests instead of holding the floor for {max_speed}");
+            assert!(
+                steps.iter().all(|delta| *delta <= 20.0 + 1e-3 && *delta > 0.0),
+                "coast never exceeds acceleration times dt per tick for {max_speed}: {speeds:?}"
+            );
+            assert_eq!(
+                speed(steer(velocity, Vec2 { x: 0.0, y: 0.0 }, None, max_speed, A, DT)),
+                0.0,
+                "coasted entity rests instead of holding the floor for {max_speed}"
+            );
         }
     }
 
@@ -382,14 +454,30 @@ mod tests {
         for max_speed in SPEEDS {
             let start = max_speed + A * DT;
             let travel = steer(Vec2 { x: start, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, None, max_speed, A, DT);
-            assert!(speed(travel) <= max_speed + 1e-3, "an overspeed travel entry exceeds max {max_speed}: {}", speed(travel));
-            assert!(speed(travel) >= start - A * DT - 1e-3, "an overspeed travel entry drops faster than one step: {}", speed(travel));
+            assert!(
+                speed(travel) <= max_speed + 1e-3,
+                "an overspeed travel entry exceeds max {max_speed}: {}",
+                speed(travel)
+            );
+            assert!(
+                speed(travel) >= start - A * DT - 1e-3,
+                "an overspeed travel entry drops faster than one step: {}",
+                speed(travel)
+            );
             let distance = full_braking_distance(max_speed);
             let cap = stopping_speed_limit(distance, max_speed, A, DT);
-            let brake = steer(Vec2 { x: start, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
-            assert!(speed(brake) <= max_speed + 1e-3, "an overspeed brake entry exceeds max {max_speed}: {}", speed(brake));
-            assert!(speed(brake) >= start - A * DT - (max_speed - cap) - 1e-3,
-                "an overspeed brake entry drops below the brake target for {max_speed}: {}", speed(brake));
+            let brake =
+                steer(Vec2 { x: start, y: 0.0 }, Vec2 { x: max_speed, y: 0.0 }, Some(distance), max_speed, A, DT);
+            assert!(
+                speed(brake) <= max_speed + 1e-3,
+                "an overspeed brake entry exceeds max {max_speed}: {}",
+                speed(brake)
+            );
+            assert!(
+                speed(brake) >= start - A * DT - (max_speed - cap) - 1e-3,
+                "an overspeed brake entry drops below the brake target for {max_speed}: {}",
+                speed(brake)
+            );
         }
     }
 
@@ -405,7 +493,6 @@ mod tests {
             assert!(speed(next) <= 90.0 + 1e-3, "output {} exceeds max speed", speed(next));
         }
     }
-
 }
 
 #[test]
@@ -417,9 +504,11 @@ fn braking_and_redirects_respect_one_vector_step() {
                 let mut d = braking_distance(speed, 400.0, floor_speed(speed));
                 for _ in 0..400 {
                     let next = steer(v, Vec2 { x: speed, y: 0.0 }, Some(d), speed, 400.0, dt);
-                    assert!((next.x-v.x).hypot(next.y-v.y) <= 400.0 * dt + 0.001, "{v:?} -> {next:?}");
+                    assert!((next.x - v.x).hypot(next.y - v.y) <= 400.0 * dt + 0.001, "{v:?} -> {next:?}");
                     d -= next.x * dt;
-                    if d <= 0.0 { break; }
+                    if d <= 0.0 {
+                        break;
+                    }
                     v = next;
                 }
                 assert!(d <= 0.0);

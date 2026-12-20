@@ -59,7 +59,11 @@ pub(crate) fn destination(from: Vec2, velocity: Vec2, dt: f32) -> Vec2 {
 
 pub(crate) fn heading(delta: Vec2) -> Vec2 {
     let distance = delta.x.hypot(delta.y);
-    if distance > 0.0 { divide(delta, distance) } else { Vec2::default() }
+    if distance > 0.0 {
+        divide(delta, distance)
+    } else {
+        Vec2::default()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -126,24 +130,42 @@ mod tests {
                 let mut engine_arrival = None;
                 let mut sim_arrival = None;
                 for tick in 0..10_000 {
-                    engine_velocity = steer(engine_velocity, Vec2 { x: 0.0, y: max_speed },
-                        Some(engine_remaining), max_speed, A, DT);
-                    sim_velocity = sim::movement::steer(sim_velocity, sim::movement::Vec2 { x: 0.0, y: max_speed },
-                        Some(sim_remaining), max_speed, A, DT);
-                    assert!((engine_velocity.x - sim_velocity.x).abs() < 1e-3,
-                        "sim and engine disagree on x at {max_speed}/{heading}: {} vs {}", engine_velocity.x, sim_velocity.x);
-                    assert!((engine_velocity.y - sim_velocity.y).abs() < 1e-3,
-                        "sim and engine disagree on y at {max_speed}/{heading}: {} vs {}", engine_velocity.y, sim_velocity.y);
+                    engine_velocity =
+                        steer(engine_velocity, Vec2 { x: 0.0, y: max_speed }, Some(engine_remaining), max_speed, A, DT);
+                    sim_velocity = sim::movement::steer(
+                        sim_velocity,
+                        sim::movement::Vec2 { x: 0.0, y: max_speed },
+                        Some(sim_remaining),
+                        max_speed,
+                        A,
+                        DT,
+                    );
+                    assert!(
+                        (engine_velocity.x - sim_velocity.x).abs() < 1e-3,
+                        "sim and engine disagree on x at {max_speed}/{heading}: {} vs {}",
+                        engine_velocity.x,
+                        sim_velocity.x
+                    );
+                    assert!(
+                        (engine_velocity.y - sim_velocity.y).abs() < 1e-3,
+                        "sim and engine disagree on y at {max_speed}/{heading}: {} vs {}",
+                        engine_velocity.y,
+                        sim_velocity.y
+                    );
                     engine_position.x += engine_velocity.x * DT;
                     engine_position.y += engine_velocity.y * DT;
                     sim_position.x += sim_velocity.x * DT;
                     sim_position.y += sim_velocity.y * DT;
-                    assert!((engine_position.x - sim_position.x).abs() < 1e-3
-                        && (engine_position.y - sim_position.y).abs() < 1e-3,
+                    assert!(
+                        (engine_position.x - sim_position.x).abs() < 1e-3
+                            && (engine_position.y - sim_position.y).abs() < 1e-3,
                         "sim and engine disagree on position at {max_speed}/{heading}: {:?} vs {:?}",
-                        engine_position, sim_position);
+                        engine_position,
+                        sim_position
+                    );
                     let engine_closing = closing_step(engine_velocity, Vec2 { x: 0.0, y: 1.0 }, DT);
-                    let sim_closing = sim::movement::closing_step(sim_velocity, sim::movement::Vec2 { x: 0.0, y: 1.0 }, DT);
+                    let sim_closing =
+                        sim::movement::closing_step(sim_velocity, sim::movement::Vec2 { x: 0.0, y: 1.0 }, DT);
                     assert!((engine_closing - sim_closing).abs() < 1e-6);
                     if engine_arrival.is_none() && engine_closing >= engine_remaining {
                         engine_arrival = Some(tick);
@@ -152,8 +174,10 @@ mod tests {
                         sim_arrival = Some(tick);
                     }
                     if engine_arrival.is_some() || sim_arrival.is_some() {
-                        assert_eq!(engine_arrival, sim_arrival,
-                            "sim and engine arrive on different ticks at {max_speed}/{heading}");
+                        assert_eq!(
+                            engine_arrival, sim_arrival,
+                            "sim and engine arrive on different ticks at {max_speed}/{heading}"
+                        );
                         break;
                     }
                     engine_remaining -= engine_closing;
@@ -176,11 +200,16 @@ mod tests {
                 published.push(velocity.x.hypot(velocity.y));
             }
             for (index, value) in published.iter().enumerate().take(ticks - 1) {
-                assert!((value - 20.0 * (index + 1) as f32).abs() < 1e-4,
-                    "tick {} at {max_speed} must build speed at exactly the authored acceleration: {published:?}", index + 1);
+                assert!(
+                    (value - 20.0 * (index + 1) as f32).abs() < 1e-4,
+                    "tick {} at {max_speed} must build speed at exactly the authored acceleration: {published:?}",
+                    index + 1
+                );
             }
-            assert!((published[ticks - 1] - max_speed).abs() < 1e-4,
-                "the authored maximum {max_speed} is reached on tick {ticks}: {published:?}");
+            assert!(
+                (published[ticks - 1] - max_speed).abs() < 1e-4,
+                "the authored maximum {max_speed} is reached on tick {ticks}: {published:?}"
+            );
         }
     }
 }

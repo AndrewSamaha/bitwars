@@ -44,26 +44,26 @@ was red; the mover suite also checks short/duplicate legs, turn-rate limits,
 route delta cursor, final arrival exactly once, both collection-band directions,
 legacy and mid-ramp anchor recovery, and five cancel ticks with no floor. A
 shipped worker Move and standalone sim agree tick-for-tick on positions and
-velocities and both arrive at x=40 on tick 12; a tick-three engine checkpoint
+velocities and both arrive at x=40 on tick 14; a tick-three engine checkpoint
 reproduces the remaining trajectory and arrival tick. The sandbox's fixed-pack
 replay and production-parity assertions remain exact.
 
 | Existing witness | Updated expectation or setup and reason |
 | --- | --- |
-| `clamped_move_records_pre_snap_path_for_projectile_sweeps` | Snap still at y=0.75. Fraction is `9.25 / 16`, because the first 0.2 s tick from rest uses 80 u/s, not 90. |
+| `clamped_move_records_pre_snap_path_for_projectile_sweeps` | Snap still at y=0.75. The 0.3 unit gap from y=1.05 consumes 0.75 of a 0.4 unit floor step. |
 | `server_advances_legs_without_finishing_or_replacing_root_order`, `checkpoint_preserves_route_identity_and_cursor`, `multi_leg_move_starts_at_first_via_and_keeps_one_root_order` | The same cursor, exact arrival positions, and lifecycle assertion now run the normal integration phase between movement commands; no intermediate pre-integration position snap is expected. |
 | `arrivals_can_advance_a_ping_pong_route_without_releasing_members` | Intermediate speed is 2 u/s, not zero. Use distance/2-sized ticks to verify each original exact boundary/offset (the artificial 100 s tick formerly discarded its entire surplus). The separate short-leg test exercises surplus and duplicate caps. |
 | `suspension_preserves_combat_motion_and_navigation_anchor` | Exercised at the Sentry order seam: integration with the supplied combat velocity 8 u/s moves 0.4 units, preserves the anchor and route, and resets the virtual anchor speed. |
 | `convoy_shared_motion_is_not_distorted_by_ordinary_physics_damping`, `formation_following_is_independent_of_physics_damping` | The same position, speed, and damping assertions use the production division between ordinary and formation integration. Escort's manually moved leader publishes the velocity matching its fixture displacement. |
 | `catches_up_then_matches_worker_and_stops_without_overshoot`, `slow_guards_fall_behind_without_slowing_worker`, `combat_keeps_slot_and_other_members_follow_then_guard_returns_to_moving_leader` | The test leader supplies 2 u/s while traveling, zero for hold, and -2 on the reversal. Existing slot equality, catch-up windows, and overshoot checks are unchanged. |
 | `follows_depot_then_waits_for_missing_stock_and_resumes` | The distant approach starts at +20 u/s, reaches 0 on the first reversal tick, and reaches -20 u/s on the next; hold/transfer amounts and eligibility are unchanged. |
-| `replay_records_a_pursuit_snap_before_integration` | Use a same-type defender holding its position to isolate the original x=5 pursuit snap. Ticks 1 and 2 reach x=1 and x=3, the next slows just short, and the floor closes the distance on tick 4. Simultaneously approaching hulls would otherwise enter range before either hull can produce this specific snap. |
+| `replay_records_a_pursuit_snap_before_integration` | Use a same-type defender holding its position to isolate the original x=5 pursuit snap. Ticks 1 and 2 reach x=1 and x=3, the next two brake, and the snap occurs on tick 5. Simultaneously approaching hulls would otherwise enter range before either hull can produce this specific snap. |
 | `replay_records_the_wall_stop_before_a_nonlethal_kinetic_hit` | Start at x=149.5 rather than 137 so the flee ramp at 37 TPS still reaches the same wall at x=150 during tick 2, before the same projectile contact. Wall and impact assertions are unchanged. |
 | `sandbox_matches_the_production_laser_and_kinetic_phases` | The production-side fixture uses production velocity preparation. Exact entity, firing, and impact equality is unchanged. |
-| `short_legs_bound_travel_without_cutting_speed_or_finishing_early` | The third tick still reaches x=3 without overshoot, but enters the final leg at `sqrt(724)` u/s instead of 90: the 1 u remaining distance and 0.1 u floor-step reserve set the brake cap. The order finishes exactly once on the next tick and velocity is then zero. The first two carried speeds (60 and 80) and all cursor and endpoint checks remain. |
+| `short_legs_bound_travel_without_cutting_speed_or_finishing_early` | After two cursor changes at 60 and 80 units/s, the third tick reaches x=3, stops and emits exactly one completion. Duplicate waypoints still advance at most one cursor per tick. |
 | `idle_player_combatant_coasts_when_no_hostile_is_nearby` (formerly `player_combatant_preserves_velocity_when_no_hostile_is_nearby`) | With acquisition resolved, the combat loop now owns the idle coast that live physics previously applied before combat. The fixture starts at `(7,-3)` u/s; its 400 u/s² limit with a 1 s tick consumes all momentum in one step, giving zero instead of unchanged velocity. |
 
-The immutable correction probes run against both SHAs:
+The following archived Tesselate probes describe the earlier handoff only. They inject source into older implementations and some assert superseded braking behavior. The Rust suites contain the current regressions.
 
 - `node .tesselate-regressions/acceleration-route-trajectory.cjs`: 3 failures
   on `67bb904`, then 3 passes. The baseline omits the 60 u/s corner and
@@ -77,11 +77,37 @@ The immutable correction probes run against both SHAs:
   theta collector at x=1600, and never emits the low-acceleration velocity.
   The delta probe also compares repeat-run protobuf bytes and final state.
 
-The previously reviewed standalone sim golden hashes were not changed. The
-shipped-worker and battle/production parity tests still pin positions,
-velocities, arrival ticks, and combat events. Rendered browser behavior, live
-gameplay, and cross-surface behavior remain unverified and deferred to human
-testing.
+## Deterministic fixtures
+
+The movement fixtures retain exact hashes and arrival assertions. Arrival and
+two equal-distance movers now finish at loop index 6, the short approach takes
+three ticks, and the different speed caps finish at 15 and 35. This changes the
+tick serialized after waiting at rest. The replacement fixture now checks the
+target cleared after the turn and hashes the final position from the revised
+approach direction. Stationary state is unchanged.
+
+The chaos suite serializes five ticks. Each hash below records a particular
+order history. Duplicate and reorder cases still require exact equality.
+
+| Golden | Reason for the change from main |
+| --- | --- |
+| GOLDEN_TWO_ENTITY | Both movers accelerate from rest. The shorter trip is already braking by tick five. |
+| GOLDEN_DROP_ENTITY2 | Only the first hull follows the new braking tail. The second stays at its spawn. |
+| GOLDEN_SAME_ENTITY_LAST_B | The last order toward (20, 15) wins. The initial ramp limits progress after five ticks. |
+| GOLDEN_SAME_ENTITY_LAST_A | The last order toward (10, 5) wins. The short trip is still braking. |
+| GOLDEN_DUPE_BARRAGE | The repeated long move toward (42, 99) yields one uninterrupted acceleration ramp. |
+| GOLDEN_THREE_ENTITY_ALL | Three equal diagonal trips brake over the revised final steps. |
+| GOLDEN_THREE_ENTITY_DROP_B | The outer pair follow the same revised diagonal trips while the middle hull stays put. |
+
+## Browser smoke test
+
+A disposable 20 Hz match on 2026-12-20 initialized with 946 entities. Worker
+951 accepted a Move at tick 3135, reached speed 90, then stopped at the
+0.75-unit boundary with no active order. A second Move at tick 3501 was
+redirected at tick 3533. The browser displayed the replacement target and
+the game-query snapshot at tick 3640 showed zero velocity and no remaining
+Move order. This covers browser selection, pending and active feedback, travel,
+replacement and completion. Formation and combat coverage is automated.
 
 ## Tick cost
 

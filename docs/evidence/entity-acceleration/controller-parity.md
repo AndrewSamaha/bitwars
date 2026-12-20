@@ -1,22 +1,41 @@
 # Entity acceleration controller parity
 
-`services/rts-engine/crates/sim` cannot depend on `rts-engine`, so the shared
-velocity controller is mirrored in `crates/sim/src/movement.rs`. The duplication
-is deliberate and is pinned by tests on both sides:
+The engine depends on the standalone sim crate. Both call the same
+`sim::movement::steer` and `arrival_fraction` functions. The engine adapts its
+protobuf vectors without allocating. Both execution paths use the same
+distance calculation, swept circle test and final boundary snap.
 
-- `services/rts-engine/src/movement.rs` and `crates/sim/src/movement.rs` both
-  carry `floor_speed`, `braking_distance`, `stopping_speed_limit`,
-  `brake_target`, `closing_step`, `steer`, `redirect`, `clamp_speed` and
-  `rate_limit`, and both test modules run the same tick tables: floors
-  2/2/2.2/8/16, full braking distances 0.4950/10.1200/15.1189/199.92/799.68,
-  the flat +20 u/s ramp at ticks 1/5/6/20/40, the full-speed and from-rest
-  approach tables, the floor hold, one-tick arrival, cancel-coast, the dt-only
-  scaling, and the brake target's derived floor.
-- `movement::tests::engine_and_sim_agree_on_a_misaligned_brake` runs the same
-  misaligned-heading scenario through both controllers tick by tick and asserts
-  the same velocity components and the same arrival tick.
-- `physics::tests::the_commanded_ramp_matches_the_sim_crate_tick_for_tick`
-  asserts the damped engine ramp matches the sim ramp at 400 and 800 u/s.
-- `sim/tests/determinism.rs` and `sim/tests/chaos.rs` pin the fixed-pack replay
-  goldens, so a divergence in the mirror fails a determinism assertion rather
-  than drifting silently.
+## Braking
+
+At 20 Hz an acceleration of 400 allows a velocity change of 20 per tick.
+A continuous stopping curve can require larger changes when integration
+advances by the new speed for the entire tick. The shared controller instead
+inverts a sum of whole steps. With floor speed f and step a × dt, the distance
+for n braking steps is
+
+    dt × (1.5 × f + n × f + step × n × (n + 1) / 2)
+
+The first term reserves one floor step and half a step of margin. Interpolating
+between adjacent integer values of n gives the speed target. The controller
+solves the quadratic once and interpolates in constant time. Subtracting
+one tick of travel takes an aligned mover to the next lower step on the curve.
+When the full speed range fits in one update the continuous curve with a
+single floor step reserved suffices.
+
+A close replacement order can request more braking than one tick allows.
+Steering respects the vector limit even then. A geometric arrival ends the
+order immediately and clears velocity. An entity missing the circle keeps
+steering. No second subsystem may move it after the final snap that tick.
+
+## Verification
+
+- The sim approach tests independently sum braking steps, check each speed
+  change, and pin arrival ticks from rest and full speed at five speed caps.
+  Redirect tests cover 10, 20 and 40 Hz.
+- Engine navigation tests run both execution paths from the same snapshot.
+  A worker with velocity (50, 75) misses a radius 0.75 target at (1.15, 0)
+  on its first tick even though forward displacement exceeds the gap.
+- A separate checkpoint test saves a turn with a nonzero cursor, restores
+  the order, and compares every entity, order and completion record through
+  80 ticks. A floor test enters the final approach at 22, holds 2 for one
+  tick, then snaps and emits exactly one completion.

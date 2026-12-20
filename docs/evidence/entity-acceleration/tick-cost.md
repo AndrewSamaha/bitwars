@@ -2,11 +2,10 @@
 
 ## Scaling and allocations
 
-Velocity preparation is one `O(E)` pass over entities, replacing the original
-post-command damping with pre-combat selection and the usual integration pass.
-Its membership checks are constant-time hash probes. It resolves a definition
-only for a live, uncommanded hull with momentum; eligible combatants defer their
-coast decision until the combat loop has acquired or ruled out a target. The
+In the live engine the existing combat traversal prepares velocities in
+`O(E)` and shares the attacker's definition with the coasting decision. Target
+construction also reuses its definition for hull radius. Without content the
+engine uses the standalone linear preparation pass. The
 combat loop reads the current intent and formation membership instead of
 building commanded, moving, and maintained ID sets. Sentry motion reads the
 existing current-tick engagement map. Neither the previous engagement keys nor
@@ -76,22 +75,16 @@ row contains 1,200 samples at a 50 ms budget.
 
 | Revision | p95 (ms) | p99 (ms) | Missed | Mean Rust allocation calls | Mean requested bytes | Mean encoded delta bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original `d448285` | 5.6771 | 6.1177 | 0 | 9,667 | 4,030,317 | 17,922 |
-| Rejected `67bb904` | 5.7169 | 6.2052 | 0 | 9,638 | 4,020,306 | 16,778 |
-| Corrected `7a4b2ca` | 5.7205 | 6.1348 | 0 | 9,605 | 4,002,176 | 20,939 |
+| Original `d448285` | 6.1865 | 6.4658 | 0 | 9,654 | 4,028,793 | 17,941 |
+| Rejected `67bb904` | 6.2741 | 6.5904 | 0 | 9,630 | 4,019,296 | 16,778 |
+| Corrected `01a6113` | 6.1422 | 6.5000 | 0 | 9,602 | 4,001,696 | 21,120 |
 
-Every row averaged 288 combat engagements and 24 scripted IDs per measured
-tick. The corrected build emitted 8,960 Move and 10,240 formation order updates
-across the run. Relative to original, corrected p95 was 0.0434 ms higher and
-p99 was 0.0171 ms higher, with roughly 0.7% fewer requested Rust allocation
-bytes. Relative to the rejected candidate, p95 was 0.0036 ms higher and p99
-0.0704 ms lower. These small timing differences do not establish a speedup;
-the observed budgets were unchanged. Encoded delta bytes rose about 25% over
-the rejected build in this workload, which deliberately includes moving
-hulls and drifting entities. This measures the combined trajectory and exact
-velocity-publication change, not the isolated cost of the delta predicate.
-
-The measured code predates `ba2367b`, which adjusts only the wireless
-zero-yield boundary's rounding. This fixture does not run collection. The
-release comparison initially encountered stale build artifacts when revisions
-shared a target directory; the checked-in runner uses isolated build outputs.
+The 2026-12-20 serial rerun used the release binaries after stopping the
+dev stack. In the first run the baseline overlapped browser compilation and
+missed one budget. The table compares the three reruns under the same idle
+conditions. All averaged 288 engagements and 24 scripted IDs. The candidate
+emitted 8,960 Move and 10,240 group updates. Relative to main the p95 fell
+0.0443 ms and p99 rose 0.0342 ms. Neither difference establishes a material
+timing change. Mean encoded delta size increased 17.7%. The workload includes
+exact velocity publication and changed trajectories, so it cannot isolate
+the cost of either. Collection is outside the fixture.

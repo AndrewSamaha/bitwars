@@ -1,6 +1,6 @@
 # Entity acceleration and braking
 
-Status: Proposed. No implementation commissioned.
+Status: Implemented in draft PR #91. See the [controller evidence](../evidence/entity-acceleration/controller-parity.md).
 Date: 2026-12-17
 Scope: simulation movement. Related: [Entities and Abilities](./entities-and-abilities.md),
 [Entity Intent System](./entity-intents.md), [Destination chaining](./destination-chaining.md),
@@ -227,9 +227,7 @@ Suggested home: a pure module in `services/rts-engine/src/physics.rs`
 
 The functions take parameters explicitly (no globals) so unit tests, the battle
 simulation, the tick path, and the `sim` crate can share the same definitions.
-Where `sim` cannot depend on `rts-engine`, mirror the algorithm there behind the
-same tests and record the deliberate duplication; do not let the two diverge
-silently.
+The engine imports the pure controller from `sim` and adapts protobuf vectors.
 
 ### Parameters
 
@@ -260,62 +258,27 @@ a desired speed (travel) or a stop.
 3. **Rate-limit the speed toward the target.** If `s_target >= v`, the new
    scalar speed is `min(v + acceleration × dt, s_target)`. Otherwise it is
    `max(v − acceleration × dt, s_target)`.
-4. **Apply the floor only to brake-limited speed.** When the brake rule is what
-   capped `s_target`, a nonzero stopping distance remains (`d > v_floor × dt`),
-   and the rate-limited speed would fall below `v_floor`, hold `v_floor` instead.
-   This prevents an asymptotic approach to zero and bounds the final approach to
-   one tick. The floor never overrides a command: an entity commanded below the
-   floor, or a cancelled entity with no stopping point, simply travels or coasts
-   at the commanded speed and stops in place at the authored rate.
-5. **Detect the arrival tick.** Arrival keeps its existing definition: the
-   entity's position is within `stop_radius` of the target, or this tick's step
-   would reach the boundary (`v × dt >= d`). The hold at `v_floor` guarantees
-   that `v × dt >= d` happens within a bounded number of ticks, instead of `v`
-   shrinking toward zero forever. The final tick's speed is at most `v_floor`,
-   which is itself below the continuous braking curve at that distance. The
-   owning system then snaps the position to the stop boundary exactly as today
-   and reports arrival; the controller does not rely on integration to land
-   exactly on the boundary.
-6. **Reorient without a full-speed swing.** A direction change is a reduction in
-   the velocity aligned with the old heading plus a build-up along the new one.
-   Rate-limit the vector change to `acceleration × dt` per tick, so a heading
-   change or reversal sweeps down through lower speeds instead of snapping a
-   full-speed vector. A full reversal therefore passes through zero and
-   re-accelerates. The floor does not apply here, because a turn is not a stop
-   and the entity keeps closing on (or leaving) its stopping point along the new
-   direction.
-7. **Write velocity.** Write the final vector; `integrate` advances the position
-   from it.
+4. **Use the floor for the braking target.** The speed target for a finite
+   approach stays at or above the floor unless the command itself is slower.
+   Coasting to rest and changing direction can take speed below the floor.
+5. **Limit the vector change.** Move toward the desired velocity by at most
+   `acceleration × dt`. A replacement order may be too close for a full stop.
+   Keep the rate limit until the arrival event, even when the current speed
+   exceeds the braking target. Enforce the authored maximum speed.
+6. **Detect arrival.** Check the actual steered segment against the stop
+   circle. A forward projection alone can miss a sideways turn. A final
+   arrival snaps to the boundary, clears velocity and finishes once. The
+   completed Move owns the remainder of that tick.
+7. **Integrate.** Advance from the resulting velocity for the active fraction
+   of the tick. Use the same fraction for projectile sweeps.
 
 ### Braking math
 
-With constant deceleration `a` from speed `v` down to the floor `v_f`, the
-distance covered is `(v² − v_f²) / (2a)`. The speed from which the entity can
-still brake within distance `d` is therefore
-
-```text
-stopping_speed_limit(d) = min(v, sqrt(v_f² + 2 × a × d))
-```
-
-At `d = 0` the limit is the floor speed, so a brake-limited entity never enters
-its boundary at more than `v_f` beyond the ideal curve. The floor step then
-guarantees that `d` reaches zero, and the existing arrival condition
-(`v × dt >= d`) and snap still fire no later than the tick the entity reaches
-the boundary. The brake rule only changes how much speed the entity carries into
-that tick.
-
-Worked example, worker (`max_speed = 90`, `a = 400`, `v_f = 2.0`). The full
-braking distance from top speed is `(90² − 2²) / (2 × 400) = 10.1 u`, and the
-ramp to the floor takes `(90 − 2) / 400 = 0.22 s`, about 4.4 ticks. A worker that
-is already at top speed when the stop boundary comes within 10.1 u therefore
-starts slowing that leg; a worker starting from rest on a short leg never reaches
-top speed at all, which is the intended short-hop behavior. Both are bounded and
-deterministic, and neither depends on a tick count hard-coded for one TPS.
-
-The floor only applies while braking toward a stopping point. An entity commanded
-to travel below the floor (for example a slow formation member) may hold that
-speed indefinitely; the floor is a property of braking, not a minimum cruise
-speed.
+The continuous reference distance is `(v² − v_floor²) / (2a)`. A worker at
+90 units/s with acceleration 400 and floor 2 has a reference distance of
+10.12 units. The [discrete braking curve](../evidence/entity-acceleration/controller-parity.md)
+accounts for the whole tick at each new velocity and reserves final approach
+time. At 20 Hz a worker starting at rest travels 40 units and stops on tick 14.
 
 ### Interaction with damping and random forces
 
@@ -366,7 +329,7 @@ The expected touch points, to be confirmed by the architect before coding:
 | `services/rts-engine/src/engine/navigation.rs` | Leg selection that can cross one waypoint in the same tick. |
 | `services/rts-engine/src/npc_scripting.rs` | Apply the limit to script-returned velocities; optionally expose acceleration in the script context. |
 | `services/rts-engine/src/battle/simulation.rs` | Verify the shared path and replay determinism. |
-| `services/rts-engine/crates/sim/src/lib.rs`, `systems.rs` | `SimEntityTypeDef.acceleration` and the mirrored controller. |
+| `services/rts-engine/crates/sim/src/lib.rs`, `systems.rs` | `SimEntityTypeDef.acceleration` and the shared controller. |
 | `apps/web/src/features/content/contentManager.ts` | `acceleration?: number` on the client definition. |
 | `docs/requirements/entity-acceleration.md` | This specification; `docs/README.md` indexes it. |
 

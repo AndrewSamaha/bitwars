@@ -213,7 +213,6 @@ pub(super) fn steer_route(
     }
     let travel_fraction = if !inside && forward <= 0.0 { crossing } else { end.unwrap_or(1.0) };
     RouteMotion { velocity: carried, arrival: None, crossed: true, travel_fraction }
-
 }
 
 impl IntentManager {
@@ -663,6 +662,24 @@ mod tests {
         assert_eq!(finished.len(), 1);
         assert_eq!(finished[0].1.intent_id, metadata.intent_id);
         assert_eq!(state.entities[0].pos, Some(point(3.0)));
+        assert_eq!(state.entities[0].vel, Some(point(0.0)));
+        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+    }
+
+    #[test]
+    fn enters_the_floor_before_the_last_step_and_finishes_only_on_arrival() {
+        let (mut manager, mut state) = fixture();
+        manager.default_speed = 90.0;
+        state.entities[0].pos = Some(point(9.875));
+        state.entities[0].vel = Some(point(22.0));
+        let root = manager.active_intents()[&1].metadata.clone();
+        assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
+        manager.advance_ordinary_entities(&mut state, 0.05);
+        assert_eq!(state.entities[0].vel, Some(point(2.0)));
+        assert_eq!(state.entities[0].pos, Some(point(9.975)));
+        assert_eq!(manager.follow_targets(&mut state, 90.0, 0.05), [(1, root)]);
+        manager.advance_ordinary_entities(&mut state, 0.05);
+        assert_eq!(state.entities[0].pos, Some(point(10.0)));
         assert_eq!(state.entities[0].vel, Some(point(0.0)));
         assert!(manager.follow_targets(&mut state, 90.0, 0.05).is_empty());
     }
